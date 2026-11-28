@@ -1,0 +1,510 @@
+import { useState } from "react"
+import { CheckCircle2, Eye, ShieldCheck, Users, XCircle } from "lucide-react"
+import { API_BASE } from "@/api/client"
+import { useApproveSubmission, useRejectSubmission, useSubmissions } from "@/api/queries"
+import {
+  CATEGORIES,
+  formatEnumLabel,
+  type AccessType,
+  type CheckpointCategory,
+  type Facility,
+  type GeoPoint,
+  type SafetyLevel,
+  type Submission,
+  type SubmissionStatus,
+  type TrustLevel,
+} from "@/api/types"
+import { CambodiaMap } from "@/components/CambodiaMap"
+import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { Textarea } from "@/components/ui/textarea"
+
+const ACCESS_OPTIONS: { value: AccessType; label: string }[] = [
+  { value: "ACCESS_TYPE_CAR", label: "Car" },
+  { value: "ACCESS_TYPE_MOTORBIKE", label: "Motorbike" },
+  { value: "ACCESS_TYPE_FOUR_BY_FOUR", label: "4x4 Only" },
+  { value: "ACCESS_TYPE_HIKE_ONLY", label: "Hike Only" },
+  { value: "ACCESS_TYPE_BOAT", label: "Boat" },
+]
+
+const FACILITY_OPTIONS: { value: Facility; label: string }[] = [
+  { value: "FACILITY_PARKING", label: "Parking" },
+  { value: "FACILITY_RESTROOM", label: "Restroom" },
+  { value: "FACILITY_DRINKING_WATER", label: "Drinking Water" },
+  { value: "FACILITY_FOOD_STALL", label: "Food Stall" },
+  { value: "FACILITY_CAMPING_ALLOWED", label: "Camping Allowed" },
+  { value: "FACILITY_GUIDE_REQUIRED", label: "Guide Required" },
+]
+
+const STATUS_LABELS: Record<SubmissionStatus | "ALL", string> = {
+  SUBMISSION_STATUS_PENDING: "Pending Review",
+  SUBMISSION_STATUS_APPROVED: "Approved",
+  SUBMISSION_STATUS_REJECTED: "Rejected",
+  ALL: "All Requests",
+}
+
+const TRUST_LABELS: Record<TrustLevel, string> = {
+  TRUST_LEVEL_COMMUNITY_REPORTED: "Community Reported",
+  TRUST_LEVEL_VERIFIED: "Officially Verified",
+}
+
+const SAFETY_LABELS: Record<SafetyLevel, string> = {
+  SAFETY_LEVEL_SAFE: "Safe",
+  SAFETY_LEVEL_CAUTION: "Caution",
+  SAFETY_LEVEL_RESTRICTED: "Restricted",
+}
+
+export function ApprovalsPage() {
+  const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "ALL">("SUBMISSION_STATUS_PENDING")
+  const { data, isLoading } = useSubmissions(statusFilter === "ALL" ? undefined : statusFilter)
+  const approveMut = useApproveSubmission()
+  const rejectMut = useRejectSubmission()
+
+  const [reviewing, setReviewing] = useState<Submission | null>(null)
+  const [reviewNote, setReviewNote] = useState("")
+  const [trustLevel, setTrustLevel] = useState<TrustLevel>("TRUST_LEVEL_COMMUNITY_REPORTED")
+
+  // Editable checkpoint/zone fields pre-populated from submission payload
+  const [editNameEn, setEditNameEn] = useState("")
+  const [editNameKm, setEditNameKm] = useState("")
+  const [editCategory, setEditCategory] = useState<CheckpointCategory>("CHECKPOINT_CATEGORY_ATTRACTION")
+  const [editSafety, setEditSafety] = useState<SafetyLevel>("SAFETY_LEVEL_CAUTION")
+  const [editSummaryEn, setEditSummaryEn] = useState("")
+  const [editNotesEn, setEditNotesEn] = useState("")
+  const [editLocation, setEditLocation] = useState<GeoPoint | null>(null)
+  const [editAccess, setEditAccess] = useState<AccessType[]>([])
+  const [editFacilities, setEditFacilities] = useState<Facility[]>([])
+
+  const submissions = data?.submissions ?? []
+
+  const openReview = (sub: Submission) => {
+    setReviewing(sub)
+    setReviewNote("")
+    setTrustLevel("TRUST_LEVEL_COMMUNITY_REPORTED")
+    setEditNameEn(sub.payload?.name?.en ?? "")
+    setEditNameKm(sub.payload?.name?.km ?? "")
+    setEditCategory(sub.payload?.category ?? "CHECKPOINT_CATEGORY_ATTRACTION")
+    setEditSafety(sub.payload?.safety_level ?? "SAFETY_LEVEL_CAUTION")
+    setEditSummaryEn(sub.payload?.safety_summary?.en ?? "")
+    setEditNotesEn(sub.payload?.notes?.en ?? "")
+    setEditLocation(sub.payload?.location ?? null)
+    setEditAccess(sub.payload?.access_types ?? [])
+    setEditFacilities(sub.payload?.facilities ?? [])
+  }
+
+  const toggleAccess = (val: AccessType) => {
+    setEditAccess((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]))
+  }
+
+  const toggleFacility = (val: Facility) => {
+    setEditFacilities((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]))
+  }
+
+  const handleApprove = async () => {
+    if (!reviewing) return
+    await approveMut.mutateAsync({
+      id: reviewing.id,
+      reviewNote: reviewNote.trim() || "Reviewed and published",
+      trustLevel,
+      overridePayload: {
+        name: { en: editNameEn.trim(), km: editNameKm.trim() },
+        category: editCategory,
+        safety_level: editSafety,
+        safety_summary: { en: editSummaryEn.trim() },
+        notes: { en: editNotesEn.trim() },
+        location: editLocation ?? undefined,
+        access_types: editAccess,
+        facilities: editFacilities,
+      },
+    })
+    setReviewing(null)
+  }
+
+  const handleReject = async () => {
+    if (!reviewing || !reviewNote.trim()) return
+    await rejectMut.mutateAsync({
+      id: reviewing.id,
+      reviewNote: reviewNote.trim(),
+    })
+    setReviewing(null)
+  }
+
+  const isPending = reviewing?.status === "SUBMISSION_STATUS_PENDING"
+  const isCheckpointSub = reviewing?.type !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Approval Queue</h1>
+          <p className="text-sm text-muted-foreground">
+            Review and refine incoming tourist & local guide requests before publishing to the live map.
+          </p>
+        </div>
+
+        <Select
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter((v ?? "SUBMISSION_STATUS_PENDING") as SubmissionStatus | "ALL")}
+        >
+          <SelectTrigger className="w-48">
+            <SelectValue>{STATUS_LABELS[statusFilter]}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="SUBMISSION_STATUS_PENDING">Pending Review</SelectItem>
+            <SelectItem value="SUBMISSION_STATUS_APPROVED">Approved</SelectItem>
+            <SelectItem value="SUBMISSION_STATUS_REJECTED">Rejected</SelectItem>
+            <SelectItem value="ALL">All Requests</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Incoming Submissions ({submissions.length})</CardTitle>
+          <CardDescription>
+            Pending items are isolated from <code>GET /v1/map-bundle</code> until explicitly approved.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Type</TableHead>
+                <TableHead>Proposed Name / Area</TableHead>
+                <TableHead>Province</TableHead>
+                <TableHead>Safety</TableHead>
+                <TableHead>Submitter</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {submissions.map((sub) => (
+                <TableRow key={sub.id}>
+                  <TableCell>
+                    <Badge variant="outline">{formatEnumLabel(sub.type)}</Badge>
+                  </TableCell>
+                  <TableCell className="font-medium">{sub.payload?.name?.en || "(Safety Update)"}</TableCell>
+                  <TableCell>{formatEnumLabel(sub.province)}</TableCell>
+                  <TableCell>
+                    {sub.payload?.safety_level ? (
+                      <SafetyBadge level={sub.payload.safety_level} />
+                    ) : (
+                      "—"
+                    )}
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {sub.submitter?.name || "Anonymous"}
+                    {sub.submitter?.contact ? ` · ${sub.submitter.contact}` : ""}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant={
+                        sub.status === "SUBMISSION_STATUS_APPROVED"
+                          ? "default"
+                          : sub.status === "SUBMISSION_STATUS_REJECTED"
+                            ? "destructive"
+                            : "secondary"
+                      }
+                    >
+                      {formatEnumLabel(sub.status)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button size="sm" variant="outline" onClick={() => openReview(sub)}>
+                      <Eye className="mr-1.5 size-3.5" />
+                      Review
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+              {!isLoading && submissions.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                    No submissions in this queue.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+
+      <Dialog open={!!reviewing} onOpenChange={(open) => !open && setReviewing(null)}>
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+          {reviewing && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Review & Edit Submission</DialogTitle>
+                <DialogDescription>
+                  {formatEnumLabel(reviewing.type)} · {formatEnumLabel(reviewing.province)} · Submitted by{" "}
+                  {reviewing.submitter?.name || "Anonymous"}
+                  {reviewing.submitter?.contact ? ` (${reviewing.submitter.contact})` : ""}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4">
+                {reviewing.submitter?.note && (
+                  <div className="rounded-2xl bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
+                    <strong>Submitter note:</strong> “{reviewing.submitter.note}”
+                  </div>
+                )}
+
+                {reviewing.payload?.photos && reviewing.payload.photos.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label>Submitted Photo Evidence</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {reviewing.payload.photos.map((ph, idx) => (
+                        <img
+                          key={idx}
+                          src={ph.url.startsWith("http") ? ph.url : `${API_BASE}${ph.url}`}
+                          alt={ph.caption?.en || "Submitted evidence"}
+                          className="h-32 w-full rounded-2xl border object-cover"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Editable Checkpoint / Zone Fields */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Name (EN)</Label>
+                    <Input
+                      disabled={!isPending}
+                      value={editNameEn}
+                      onChange={(e) => setEditNameEn(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Name (Khmer)</Label>
+                    <Input
+                      disabled={!isPending}
+                      value={editNameKm}
+                      onChange={(e) => setEditNameKm(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {isCheckpointSub && (
+                    <div className="space-y-1.5">
+                      <Label>Category</Label>
+                      <Select
+                        disabled={!isPending}
+                        value={editCategory}
+                        onValueChange={(v) => v && setEditCategory(v as CheckpointCategory)}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue>
+                            {CATEGORIES.find((c) => c.value === editCategory)?.label ?? formatEnumLabel(editCategory)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CATEGORIES.map((c) => (
+                            <SelectItem key={c.value} value={c.value}>
+                              {c.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label>Safety Level</Label>
+                    <Select
+                      disabled={!isPending}
+                      value={editSafety}
+                      onValueChange={(v) => v && setEditSafety(v as SafetyLevel)}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue>{SAFETY_LABELS[editSafety]}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
+                        <SelectItem value="SAFETY_LEVEL_CAUTION">Caution</SelectItem>
+                        <SelectItem value="SAFETY_LEVEL_RESTRICTED">Restricted</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Safety Summary / Advisory (EN)</Label>
+                    <Textarea
+                      disabled={!isPending}
+                      value={editSummaryEn}
+                      onChange={(e) => setEditSummaryEn(e.target.value)}
+                      rows={2}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Field Notes (EN)</Label>
+                    <Textarea
+                      disabled={!isPending}
+                      value={editNotesEn}
+                      onChange={(e) => setEditNotesEn(e.target.value)}
+                      rows={2}
+                    />
+                  </div>
+                </div>
+
+                {isCheckpointSub && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Access Types</Label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ACCESS_OPTIONS.map((opt) => (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            size="sm"
+                            disabled={!isPending}
+                            variant={editAccess.includes(opt.value) ? "default" : "outline"}
+                            onClick={() => toggleAccess(opt.value)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Facilities</Label>
+                      <div className="flex flex-wrap gap-1.5">
+                        {FACILITY_OPTIONS.map((opt) => (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            size="sm"
+                            disabled={!isPending}
+                            variant={editFacilities.includes(opt.value) ? "default" : "outline"}
+                            onClick={() => toggleFacility(opt.value)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {editLocation && (
+                  <div className="space-y-1.5">
+                    <Label>
+                      Satellite & Terrain Verification ({editLocation.lat.toFixed(5)}, {editLocation.lng.toFixed(5)})
+                      {isPending ? " — click map to adjust pin" : ""}
+                    </Label>
+                    <div className="h-52 overflow-hidden rounded-2xl border">
+                      <CambodiaMap
+                        defaultSatellite
+                        selectedPoint={editLocation}
+                        previewRadiusM={reviewing.payload?.radius_m}
+                        focusTarget={{
+                          lng: editLocation.lng,
+                          lat: editLocation.lat,
+                          zoom: 13,
+                        }}
+                        onPickLocation={isPending ? setEditLocation : undefined}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {isPending && (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label>Approval Trust Badge</Label>
+                      <Select
+                        value={trustLevel}
+                        onValueChange={(v) =>
+                          setTrustLevel((v ?? "TRUST_LEVEL_COMMUNITY_REPORTED") as TrustLevel)
+                        }
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue>{TRUST_LABELS[trustLevel]}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="TRUST_LEVEL_COMMUNITY_REPORTED">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Users className="size-3.5 text-blue-600" /> Community Reported
+                            </span>
+                          </SelectItem>
+                          <SelectItem value="TRUST_LEVEL_VERIFIED">
+                            <span className="inline-flex items-center gap-1.5">
+                              <ShieldCheck className="size-3.5 text-emerald-600" /> Officially Verified
+                            </span>
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label>Reviewer Note (required to reject)</Label>
+                      <Input
+                        value={reviewNote}
+                        onChange={(e) => setReviewNote(e.target.value)}
+                        placeholder="Verified on satellite / duplicate..."
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <DialogFooter>
+                {isPending ? (
+                  <>
+                    <Button
+                      variant="destructive"
+                      disabled={rejectMut.isPending || !reviewNote.trim()}
+                      onClick={handleReject}
+                    >
+                      <XCircle className="mr-1.5 size-4" />
+                      Reject
+                    </Button>
+                    <Button disabled={approveMut.isPending} onClick={handleApprove}>
+                      <CheckCircle2 className="mr-1.5 size-4" />
+                      Approve & Publish
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="outline" onClick={() => setReviewing(null)}>
+                    Close
+                  </Button>
+                )}
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

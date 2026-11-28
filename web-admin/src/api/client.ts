@@ -1,0 +1,282 @@
+import { DEMO_MAP_BUNDLE } from "./demo-data"
+import type {
+  Checkpoint,
+  MapBundle,
+  Province,
+  SafetyLevel,
+  SafetyZone,
+  Submission,
+  SubmissionPayload,
+  SubmissionStatus,
+  SubmissionType,
+  SubmitterInfo,
+  TrustLevel,
+  UserProfile,
+} from "./types"
+
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8080"
+
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(init?.headers ?? {}),
+    },
+  })
+
+  if (!res.ok) {
+    let msg = `Request failed (${res.status})`
+    try {
+      const errBody = (await res.json()) as { message?: string; error?: string }
+      msg = errBody.message || errBody.error || msg
+    } catch {
+      // ignore JSON parse failure
+    }
+    throw new ApiError(res.status, msg)
+  }
+
+  if (res.status === 204) {
+    return {} as T
+  }
+  return (await res.json()) as T
+}
+
+export const api = {
+  // Public map bundle (falls back to DEMO_MAP_BUNDLE if backend is unreachable)
+  async getMapBundle(province?: Province): Promise<MapBundle> {
+    const qs = province ? `?province=${encodeURIComponent(province)}` : ""
+    try {
+      const data = await request<MapBundle>(`/v1/map-bundle${qs}`)
+      return {
+        checkpoints: data.checkpoints ?? [],
+        safety_zones: data.safety_zones ?? [],
+        synced_at: data.synced_at ?? new Date().toISOString(),
+        etag: data.etag,
+        is_demo: false,
+      }
+    } catch {
+      return DEMO_MAP_BUNDLE
+    }
+  },
+
+  // Auth
+  async login(email: string, password: string): Promise<{ user: UserProfile }> {
+    return request<{ user: UserProfile }>("/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    })
+  },
+
+  async googleSignIn(idToken: string): Promise<{ user: UserProfile }> {
+    return request<{ user: UserProfile }>("/v1/auth/google", {
+      method: "POST",
+      body: JSON.stringify({ id_token: idToken }),
+    })
+  },
+
+  async logout(): Promise<void> {
+    await request("/v1/auth/logout", { method: "POST", body: JSON.stringify({}) })
+  },
+
+  async getMe(): Promise<UserProfile | null> {
+    try {
+      const res = await request<{ user: UserProfile }>("/v1/auth/me")
+      return res.user
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return null
+      }
+      return null
+    }
+  },
+
+  // Checkpoints
+  async listCheckpoints(params?: { includeUnpublished?: boolean; search?: string }): Promise<{
+    checkpoints: Checkpoint[]
+    total_count: number
+  }> {
+    const qs = new URLSearchParams()
+    if (params?.includeUnpublished) qs.set("include_unpublished", "true")
+    if (params?.search) qs.set("search", params.search)
+    qs.set("page_size", "200")
+    const data = await request<{ checkpoints?: Checkpoint[]; total_count?: string | number }>(
+      `/v1/checkpoints?${qs.toString()}`
+    )
+    return {
+      checkpoints: data.checkpoints ?? [],
+      total_count: Number(data.total_count ?? 0),
+    }
+  },
+
+  async createCheckpoint(body: Record<string, unknown>): Promise<Checkpoint> {
+    const data = await request<{ checkpoint: Checkpoint }>("/v1/checkpoints", {
+      method: "POST",
+      body: JSON.stringify(body),
+    })
+    return data.checkpoint
+  },
+
+  async updateCheckpoint(id: string, checkpoint: Partial<Checkpoint>, paths: string[]): Promise<Checkpoint> {
+    const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ checkpoint, update_mask: paths.join(",") }),
+    })
+    return data.checkpoint
+  },
+
+  async verifyCheckpoint(id: string, safetyLevel?: SafetyLevel, summaryEn?: string): Promise<Checkpoint> {
+    const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}:verify`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...(safetyLevel ? { safety_level: safetyLevel } : {}),
+        ...(summaryEn ? { safety_summary: { en: summaryEn } } : {}),
+      }),
+    })
+    return data.checkpoint
+  },
+
+  async confirmCheckpoint(id: string): Promise<Checkpoint> {
+    const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}:confirm`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    })
+    return data.checkpoint
+  },
+
+  async deleteCheckpoint(id: string): Promise<void> {
+    await request(`/v1/checkpoints/${id}`, { method: "DELETE" })
+  },
+
+  // Safety Zones
+  async listSafetyZones(includeInactive = true): Promise<SafetyZone[]> {
+    const qs = includeInactive ? "?include_inactive=true" : ""
+    const data = await request<{ safety_zones?: SafetyZone[] }>(`/v1/safety-zones${qs}`)
+    return data.safety_zones ?? []
+  },
+
+  async createSafetyZone(body: Record<string, unknown>): Promise<SafetyZone> {
+    const data = await request<{ safety_zone: SafetyZone }>("/v1/safety-zones", {
+      method: "POST",
+      body: JSON.stringify(body),
+    })
+    return data.safety_zone
+  },
+
+  async verifySafetyZone(id: string, validUntilISO?: string): Promise<SafetyZone> {
+    const data = await request<{ safety_zone: SafetyZone }>(`/v1/safety-zones/${id}:verify`, {
+      method: "POST",
+      body: JSON.stringify(validUntilISO ? { valid_until: validUntilISO } : {}),
+    })
+    return data.safety_zone
+  },
+
+  async deleteSafetyZone(id: string): Promise<void> {
+    await request(`/v1/safety-zones/${id}`, { method: "DELETE" })
+  },
+
+  // Submissions (Maker-Checker Approval Queue)
+  async createSubmission(body: {
+    type: SubmissionType
+    target_id?: string
+    province: Province
+    payload: SubmissionPayload
+    submitter?: SubmitterInfo
+  }): Promise<Submission> {
+    const data = await request<{ submission: Submission }>("/v1/submissions", {
+      method: "POST",
+      body: JSON.stringify(body),
+    })
+    return data.submission
+  },
+
+  async listSubmissions(status?: SubmissionStatus): Promise<{
+    submissions: Submission[]
+    pending_count: number
+  }> {
+    const qs = new URLSearchParams({ page_size: "100" })
+    if (status) qs.set("status", status)
+    const data = await request<{ submissions?: Submission[]; pending_count?: string | number }>(
+      `/v1/submissions?${qs.toString()}`
+    )
+    return {
+      submissions: data.submissions ?? [],
+      pending_count: Number(data.pending_count ?? 0),
+    }
+  },
+
+  async approveSubmission(
+    id: string,
+    reviewNote: string,
+    overridePayload?: SubmissionPayload,
+    trustLevel?: TrustLevel
+  ): Promise<Submission> {
+    const data = await request<{ submission: Submission }>(`/v1/submissions/${id}:approve`, {
+      method: "POST",
+      body: JSON.stringify({
+        review_note: reviewNote,
+        ...(overridePayload ? { override_payload: overridePayload } : {}),
+        ...(trustLevel ? { trust_level: trustLevel } : {}),
+      }),
+    })
+    return data.submission
+  },
+
+  async rejectSubmission(id: string, reviewNote: string): Promise<Submission> {
+    const data = await request<{ submission: Submission }>(`/v1/submissions/${id}:reject`, {
+      method: "POST",
+      body: JSON.stringify({ review_note: reviewNote }),
+    })
+    return data.submission
+  },
+
+  // Bookmarks (Authenticated USER / APPROVER / ADMIN)
+  async listBookmarks(): Promise<string[]> {
+    const data = await request<{ checkpoint_ids?: string[] }>("/v1/bookmarks")
+    return data.checkpoint_ids ?? []
+  },
+
+  async addBookmark(checkpointId: string): Promise<void> {
+    await request(`/v1/bookmarks/${encodeURIComponent(checkpointId)}`, { method: "POST" })
+  },
+
+  async removeBookmark(checkpointId: string): Promise<void> {
+    await request(`/v1/bookmarks/${encodeURIComponent(checkpointId)}`, { method: "DELETE" })
+  },
+
+  async syncBookmarks(checkpointIds: string[]): Promise<string[]> {
+    const data = await request<{ checkpoint_ids?: string[] }>("/v1/bookmarks:sync", {
+      method: "POST",
+      body: JSON.stringify({ checkpoint_ids: checkpointIds }),
+    })
+    return data.checkpoint_ids ?? []
+  },
+
+  // Media Upload
+  async uploadMedia(file: File): Promise<{ url: string }> {
+    const form = new FormData()
+    form.append("file", file)
+    return request<{ url: string }>("/v1/media", {
+      method: "POST",
+      body: form,
+    })
+  },
+
+  async uploadPublicMedia(file: File): Promise<{ url: string }> {
+    const form = new FormData()
+    form.append("file", file)
+    return request<{ url: string }>("/v1/media/public", {
+      method: "POST",
+      body: form,
+    })
+  },
+}
