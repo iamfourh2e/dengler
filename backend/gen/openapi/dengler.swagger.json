@@ -1,0 +1,2120 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "dengler/v1/common.proto",
+    "version": "version not set"
+  },
+  "tags": [
+    {
+      "name": "AuthService"
+    },
+    {
+      "name": "BookmarkService"
+    },
+    {
+      "name": "CheckpointService"
+    },
+    {
+      "name": "SafetyZoneService"
+    },
+    {
+      "name": "MapService"
+    },
+    {
+      "name": "SubmissionService"
+    }
+  ],
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ],
+  "paths": {
+    "/v1/auth/google": {
+      "post": {
+        "operationId": "AuthService_GoogleSignIn",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GoogleSignInResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1GoogleSignInRequest"
+            }
+          }
+        ],
+        "tags": [
+          "AuthService"
+        ]
+      }
+    },
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "AuthService_Login",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1LoginResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1LoginRequest"
+            }
+          }
+        ],
+        "tags": [
+          "AuthService"
+        ]
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "operationId": "AuthService_Logout",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1LogoutResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1LogoutRequest"
+            }
+          }
+        ],
+        "tags": [
+          "AuthService"
+        ]
+      }
+    },
+    "/v1/auth/me": {
+      "get": {
+        "operationId": "AuthService_GetMe",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GetMeResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "AuthService"
+        ]
+      }
+    },
+    "/v1/bookmarks": {
+      "get": {
+        "operationId": "BookmarkService_ListBookmarks",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListBookmarksResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "BookmarkService"
+        ]
+      }
+    },
+    "/v1/bookmarks/{checkpointId}": {
+      "delete": {
+        "operationId": "BookmarkService_RemoveBookmark",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1RemoveBookmarkResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "checkpointId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "BookmarkService"
+        ]
+      },
+      "post": {
+        "operationId": "BookmarkService_AddBookmark",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1AddBookmarkResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "checkpointId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "BookmarkService"
+        ]
+      }
+    },
+    "/v1/bookmarks:sync": {
+      "post": {
+        "operationId": "BookmarkService_SyncBookmarks",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1SyncBookmarksResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1SyncBookmarksRequest"
+            }
+          }
+        ],
+        "tags": [
+          "BookmarkService"
+        ]
+      }
+    },
+    "/v1/checkpoints": {
+      "get": {
+        "operationId": "CheckpointService_ListCheckpoints",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListCheckpointsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "province",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "PROVINCE_UNSPECIFIED",
+              "PROVINCE_KAMPOT",
+              "PROVINCE_MONDULKIRI",
+              "PROVINCE_SIEM_REAP",
+              "PROVINCE_KOH_KONG",
+              "PROVINCE_PREAH_SIHANOUK",
+              "PROVINCE_KEP",
+              "PROVINCE_RATANAKIRI",
+              "PROVINCE_KAMPONG_SPEU",
+              "PROVINCE_PHNOM_PENH",
+              "PROVINCE_BATTAMBANG",
+              "PROVINCE_OTHER"
+            ],
+            "default": "PROVINCE_UNSPECIFIED"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "CHECKPOINT_CATEGORY_UNSPECIFIED",
+              "CHECKPOINT_CATEGORY_ATTRACTION",
+              "CHECKPOINT_CATEGORY_TRAILHEAD",
+              "CHECKPOINT_CATEGORY_REST_STOP",
+              "CHECKPOINT_CATEGORY_CAMPING",
+              "CHECKPOINT_CATEGORY_RANGER_STATION",
+              "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL",
+              "CHECKPOINT_CATEGORY_POLICE_TOURIST",
+              "CHECKPOINT_CATEGORY_WATER_SOURCE",
+              "CHECKPOINT_CATEGORY_FUEL_CHARGING",
+              "CHECKPOINT_CATEGORY_HAZARD"
+            ],
+            "default": "CHECKPOINT_CATEGORY_UNSPECIFIED"
+          },
+          {
+            "name": "safetyLevel",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "SAFETY_LEVEL_UNSPECIFIED",
+              "SAFETY_LEVEL_SAFE",
+              "SAFETY_LEVEL_CAUTION",
+              "SAFETY_LEVEL_RESTRICTED"
+            ],
+            "default": "SAFETY_LEVEL_UNSPECIFIED"
+          },
+          {
+            "name": "includeUnpublished",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      },
+      "post": {
+        "operationId": "CheckpointService_CreateCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1CreateCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1CreateCheckpointRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      }
+    },
+    "/v1/checkpoints/{id}": {
+      "get": {
+        "operationId": "CheckpointService_GetCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GetCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      },
+      "delete": {
+        "operationId": "CheckpointService_DeleteCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      },
+      "patch": {
+        "operationId": "CheckpointService_UpdateCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UpdateCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CheckpointServiceUpdateCheckpointBody"
+            }
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      }
+    },
+    "/v1/checkpoints/{id}:confirm": {
+      "post": {
+        "operationId": "CheckpointService_ConfirmCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ConfirmCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CheckpointServiceConfirmCheckpointBody"
+            }
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      }
+    },
+    "/v1/checkpoints/{id}:verify": {
+      "post": {
+        "operationId": "CheckpointService_VerifyCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1VerifyCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CheckpointServiceVerifyCheckpointBody"
+            }
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      }
+    },
+    "/v1/checkpoints:by-slug/{slug}": {
+      "get": {
+        "operationId": "CheckpointService_GetCheckpointBySlug",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GetCheckpointBySlugResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CheckpointService"
+        ]
+      }
+    },
+    "/v1/map-bundle": {
+      "get": {
+        "operationId": "MapService_GetMapBundle",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GetMapBundleResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "province",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "PROVINCE_UNSPECIFIED",
+              "PROVINCE_KAMPOT",
+              "PROVINCE_MONDULKIRI",
+              "PROVINCE_SIEM_REAP",
+              "PROVINCE_KOH_KONG",
+              "PROVINCE_PREAH_SIHANOUK",
+              "PROVINCE_KEP",
+              "PROVINCE_RATANAKIRI",
+              "PROVINCE_KAMPONG_SPEU",
+              "PROVINCE_PHNOM_PENH",
+              "PROVINCE_BATTAMBANG",
+              "PROVINCE_OTHER"
+            ],
+            "default": "PROVINCE_UNSPECIFIED"
+          }
+        ],
+        "tags": [
+          "MapService"
+        ]
+      }
+    },
+    "/v1/safety-zones": {
+      "get": {
+        "operationId": "SafetyZoneService_ListSafetyZones",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListSafetyZonesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "province",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "PROVINCE_UNSPECIFIED",
+              "PROVINCE_KAMPOT",
+              "PROVINCE_MONDULKIRI",
+              "PROVINCE_SIEM_REAP",
+              "PROVINCE_KOH_KONG",
+              "PROVINCE_PREAH_SIHANOUK",
+              "PROVINCE_KEP",
+              "PROVINCE_RATANAKIRI",
+              "PROVINCE_KAMPONG_SPEU",
+              "PROVINCE_PHNOM_PENH",
+              "PROVINCE_BATTAMBANG",
+              "PROVINCE_OTHER"
+            ],
+            "default": "PROVINCE_UNSPECIFIED"
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "SAFETY_LEVEL_UNSPECIFIED",
+              "SAFETY_LEVEL_SAFE",
+              "SAFETY_LEVEL_CAUTION",
+              "SAFETY_LEVEL_RESTRICTED"
+            ],
+            "default": "SAFETY_LEVEL_UNSPECIFIED"
+          },
+          {
+            "name": "includeInactive",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "tags": [
+          "SafetyZoneService"
+        ]
+      },
+      "post": {
+        "operationId": "SafetyZoneService_CreateSafetyZone",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1CreateSafetyZoneResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1CreateSafetyZoneRequest"
+            }
+          }
+        ],
+        "tags": [
+          "SafetyZoneService"
+        ]
+      }
+    },
+    "/v1/safety-zones/{id}": {
+      "delete": {
+        "operationId": "SafetyZoneService_DeleteSafetyZone",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteSafetyZoneResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "SafetyZoneService"
+        ]
+      },
+      "patch": {
+        "operationId": "SafetyZoneService_UpdateSafetyZone",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UpdateSafetyZoneResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SafetyZoneServiceUpdateSafetyZoneBody"
+            }
+          }
+        ],
+        "tags": [
+          "SafetyZoneService"
+        ]
+      }
+    },
+    "/v1/safety-zones/{id}:verify": {
+      "post": {
+        "operationId": "SafetyZoneService_VerifySafetyZone",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1VerifySafetyZoneResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SafetyZoneServiceVerifySafetyZoneBody"
+            }
+          }
+        ],
+        "tags": [
+          "SafetyZoneService"
+        ]
+      }
+    },
+    "/v1/submissions": {
+      "get": {
+        "operationId": "SubmissionService_ListSubmissions",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListSubmissionsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "SUBMISSION_STATUS_UNSPECIFIED",
+              "SUBMISSION_STATUS_PENDING",
+              "SUBMISSION_STATUS_APPROVED",
+              "SUBMISSION_STATUS_REJECTED"
+            ],
+            "default": "SUBMISSION_STATUS_UNSPECIFIED"
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "SUBMISSION_TYPE_UNSPECIFIED",
+              "SUBMISSION_TYPE_NEW_CHECKPOINT",
+              "SUBMISSION_TYPE_UPDATE_CHECKPOINT",
+              "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+            ],
+            "default": "SUBMISSION_TYPE_UNSPECIFIED"
+          },
+          {
+            "name": "province",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "enum": [
+              "PROVINCE_UNSPECIFIED",
+              "PROVINCE_KAMPOT",
+              "PROVINCE_MONDULKIRI",
+              "PROVINCE_SIEM_REAP",
+              "PROVINCE_KOH_KONG",
+              "PROVINCE_PREAH_SIHANOUK",
+              "PROVINCE_KEP",
+              "PROVINCE_RATANAKIRI",
+              "PROVINCE_KAMPONG_SPEU",
+              "PROVINCE_PHNOM_PENH",
+              "PROVINCE_BATTAMBANG",
+              "PROVINCE_OTHER"
+            ],
+            "default": "PROVINCE_UNSPECIFIED"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "SubmissionService"
+        ]
+      },
+      "post": {
+        "operationId": "SubmissionService_CreateSubmission",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1CreateSubmissionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1CreateSubmissionRequest"
+            }
+          }
+        ],
+        "tags": [
+          "SubmissionService"
+        ]
+      }
+    },
+    "/v1/submissions/{id}": {
+      "get": {
+        "operationId": "SubmissionService_GetSubmission",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1GetSubmissionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "SubmissionService"
+        ]
+      }
+    },
+    "/v1/submissions/{id}:approve": {
+      "post": {
+        "operationId": "SubmissionService_ApproveSubmission",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ApproveSubmissionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SubmissionServiceApproveSubmissionBody"
+            }
+          }
+        ],
+        "tags": [
+          "SubmissionService"
+        ]
+      }
+    },
+    "/v1/submissions/{id}:reject": {
+      "post": {
+        "operationId": "SubmissionService_RejectSubmission",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1RejectSubmissionResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/SubmissionServiceRejectSubmissionBody"
+            }
+          }
+        ],
+        "tags": [
+          "SubmissionService"
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "CheckpointServiceConfirmCheckpointBody": {
+      "type": "object"
+    },
+    "CheckpointServiceUpdateCheckpointBody": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        },
+        "updateMask": {
+          "type": "string"
+        }
+      }
+    },
+    "CheckpointServiceVerifyCheckpointBody": {
+      "type": "object",
+      "properties": {
+        "safetyLevel": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "safetySummary": {
+          "$ref": "#/definitions/v1LocalizedText"
+        }
+      }
+    },
+    "SafetyZoneServiceUpdateSafetyZoneBody": {
+      "type": "object",
+      "properties": {
+        "safetyZone": {
+          "$ref": "#/definitions/v1SafetyZone"
+        },
+        "updateMask": {
+          "type": "string"
+        }
+      }
+    },
+    "SafetyZoneServiceVerifySafetyZoneBody": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "reason": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "SubmissionServiceApproveSubmissionBody": {
+      "type": "object",
+      "properties": {
+        "overridePayload": {
+          "$ref": "#/definitions/v1SubmissionPayload"
+        },
+        "reviewNote": {
+          "type": "string"
+        },
+        "trustLevel": {
+          "$ref": "#/definitions/v1TrustLevel"
+        }
+      }
+    },
+    "SubmissionServiceRejectSubmissionBody": {
+      "type": "object",
+      "properties": {
+        "reviewNote": {
+          "type": "string"
+        }
+      }
+    },
+    "protobufAny": {
+      "type": "object",
+      "properties": {
+        "@type": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": {}
+    },
+    "rpcStatus": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "message": {
+          "type": "string"
+        },
+        "details": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/protobufAny"
+          }
+        }
+      }
+    },
+    "v1AccessType": {
+      "type": "string",
+      "enum": [
+        "ACCESS_TYPE_UNSPECIFIED",
+        "ACCESS_TYPE_CAR",
+        "ACCESS_TYPE_MOTORBIKE",
+        "ACCESS_TYPE_FOUR_BY_FOUR",
+        "ACCESS_TYPE_HIKE_ONLY",
+        "ACCESS_TYPE_BOAT"
+      ],
+      "default": "ACCESS_TYPE_UNSPECIFIED"
+    },
+    "v1AddBookmarkResponse": {
+      "type": "object",
+      "properties": {
+        "added": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1ApproveSubmissionResponse": {
+      "type": "object",
+      "properties": {
+        "submission": {
+          "$ref": "#/definitions/v1Submission"
+        }
+      }
+    },
+    "v1Checkpoint": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "slug": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "notes": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "category": {
+          "$ref": "#/definitions/v1CheckpointCategory"
+        },
+        "location": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "safety": {
+          "$ref": "#/definitions/v1CheckpointSafety"
+        },
+        "accessTypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1AccessType"
+          }
+        },
+        "facilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1Facility"
+          }
+        },
+        "entryFee": {
+          "$ref": "#/definitions/v1EntryFee"
+        },
+        "signalCoverage": {
+          "$ref": "#/definitions/v1SignalCoverage"
+        },
+        "emergencyContacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1EmergencyContact"
+          }
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Photo"
+          }
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1CheckpointCategory": {
+      "type": "string",
+      "enum": [
+        "CHECKPOINT_CATEGORY_UNSPECIFIED",
+        "CHECKPOINT_CATEGORY_ATTRACTION",
+        "CHECKPOINT_CATEGORY_TRAILHEAD",
+        "CHECKPOINT_CATEGORY_REST_STOP",
+        "CHECKPOINT_CATEGORY_CAMPING",
+        "CHECKPOINT_CATEGORY_RANGER_STATION",
+        "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL",
+        "CHECKPOINT_CATEGORY_POLICE_TOURIST",
+        "CHECKPOINT_CATEGORY_WATER_SOURCE",
+        "CHECKPOINT_CATEGORY_FUEL_CHARGING",
+        "CHECKPOINT_CATEGORY_HAZARD"
+      ],
+      "default": "CHECKPOINT_CATEGORY_UNSPECIFIED"
+    },
+    "v1CheckpointSafety": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "summary": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "lastVerifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "verifiedBy": {
+          "type": "string"
+        },
+        "isStale": {
+          "type": "boolean"
+        },
+        "trustLevel": {
+          "$ref": "#/definitions/v1TrustLevel"
+        },
+        "confirmCount": {
+          "type": "integer",
+          "format": "int32"
+        }
+      }
+    },
+    "v1ConfirmCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        }
+      }
+    },
+    "v1CreateCheckpointRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "notes": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "category": {
+          "$ref": "#/definitions/v1CheckpointCategory"
+        },
+        "location": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "safetyLevel": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "safetySummary": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "accessTypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1AccessType"
+          }
+        },
+        "facilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1Facility"
+          }
+        },
+        "entryFee": {
+          "$ref": "#/definitions/v1EntryFee"
+        },
+        "signalCoverage": {
+          "$ref": "#/definitions/v1SignalCoverage"
+        },
+        "emergencyContacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1EmergencyContact"
+          }
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Photo"
+          }
+        },
+        "isPublished": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1CreateCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        }
+      }
+    },
+    "v1CreateSafetyZoneRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "level": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "reason": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "center": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "radiusM": {
+          "type": "number",
+          "format": "double"
+        },
+        "validFrom": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "isActive": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1CreateSafetyZoneResponse": {
+      "type": "object",
+      "properties": {
+        "safetyZone": {
+          "$ref": "#/definitions/v1SafetyZone"
+        }
+      }
+    },
+    "v1CreateSubmissionRequest": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "$ref": "#/definitions/v1SubmissionType"
+        },
+        "targetId": {
+          "type": "string"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "payload": {
+          "$ref": "#/definitions/v1SubmissionPayload"
+        },
+        "submitter": {
+          "$ref": "#/definitions/v1SubmitterInfo"
+        }
+      }
+    },
+    "v1CreateSubmissionResponse": {
+      "type": "object",
+      "properties": {
+        "submission": {
+          "$ref": "#/definitions/v1Submission"
+        }
+      }
+    },
+    "v1DeleteCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1DeleteSafetyZoneResponse": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1EmergencyContact": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "phone": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/v1EmergencyContactType"
+        }
+      }
+    },
+    "v1EmergencyContactType": {
+      "type": "string",
+      "enum": [
+        "EMERGENCY_CONTACT_TYPE_UNSPECIFIED",
+        "EMERGENCY_CONTACT_TYPE_RANGER",
+        "EMERGENCY_CONTACT_TYPE_POLICE_TOURIST",
+        "EMERGENCY_CONTACT_TYPE_MEDICAL",
+        "EMERGENCY_CONTACT_TYPE_LOCAL_AUTHORITY"
+      ],
+      "default": "EMERGENCY_CONTACT_TYPE_UNSPECIFIED"
+    },
+    "v1EntryFee": {
+      "type": "object",
+      "properties": {
+        "localKhr": {
+          "type": "string",
+          "format": "int64"
+        },
+        "foreignerUsd": {
+          "type": "number",
+          "format": "double"
+        },
+        "note": {
+          "$ref": "#/definitions/v1LocalizedText"
+        }
+      }
+    },
+    "v1Facility": {
+      "type": "string",
+      "enum": [
+        "FACILITY_UNSPECIFIED",
+        "FACILITY_PARKING",
+        "FACILITY_RESTROOM",
+        "FACILITY_DRINKING_WATER",
+        "FACILITY_FOOD_STALL",
+        "FACILITY_CAMPING_ALLOWED",
+        "FACILITY_GUIDE_REQUIRED"
+      ],
+      "default": "FACILITY_UNSPECIFIED"
+    },
+    "v1GeoPoint": {
+      "type": "object",
+      "properties": {
+        "lng": {
+          "type": "number",
+          "format": "double"
+        },
+        "lat": {
+          "type": "number",
+          "format": "double"
+        }
+      }
+    },
+    "v1GetCheckpointBySlugResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        }
+      }
+    },
+    "v1GetCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        }
+      }
+    },
+    "v1GetMapBundleResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Checkpoint"
+          }
+        },
+        "safetyZones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1SafetyZone"
+          }
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "etag": {
+          "type": "string"
+        }
+      }
+    },
+    "v1GetMeResponse": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/definitions/v1UserProfile"
+        }
+      }
+    },
+    "v1GetSubmissionResponse": {
+      "type": "object",
+      "properties": {
+        "submission": {
+          "$ref": "#/definitions/v1Submission"
+        }
+      }
+    },
+    "v1GoogleSignInRequest": {
+      "type": "object",
+      "properties": {
+        "idToken": {
+          "type": "string"
+        }
+      }
+    },
+    "v1GoogleSignInResponse": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/definitions/v1UserProfile"
+        },
+        "accessToken": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1ListBookmarksResponse": {
+      "type": "object",
+      "properties": {
+        "checkpointIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "v1ListCheckpointsResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Checkpoint"
+          }
+        },
+        "nextPageToken": {
+          "type": "string"
+        },
+        "totalCount": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
+    "v1ListSafetyZonesResponse": {
+      "type": "object",
+      "properties": {
+        "safetyZones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1SafetyZone"
+          }
+        }
+      }
+    },
+    "v1ListSubmissionsResponse": {
+      "type": "object",
+      "properties": {
+        "submissions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Submission"
+          }
+        },
+        "nextPageToken": {
+          "type": "string"
+        },
+        "pendingCount": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
+    "v1LocalizedText": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "type": "string"
+        },
+        "km": {
+          "type": "string"
+        }
+      }
+    },
+    "v1LoginRequest": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string"
+        },
+        "password": {
+          "type": "string"
+        }
+      }
+    },
+    "v1LoginResponse": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "$ref": "#/definitions/v1UserProfile"
+        },
+        "accessToken": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1LogoutRequest": {
+      "type": "object"
+    },
+    "v1LogoutResponse": {
+      "type": "object",
+      "properties": {
+        "revoked": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1Photo": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "caption": {
+          "$ref": "#/definitions/v1LocalizedText"
+        }
+      }
+    },
+    "v1Province": {
+      "type": "string",
+      "enum": [
+        "PROVINCE_UNSPECIFIED",
+        "PROVINCE_KAMPOT",
+        "PROVINCE_MONDULKIRI",
+        "PROVINCE_SIEM_REAP",
+        "PROVINCE_KOH_KONG",
+        "PROVINCE_PREAH_SIHANOUK",
+        "PROVINCE_KEP",
+        "PROVINCE_RATANAKIRI",
+        "PROVINCE_KAMPONG_SPEU",
+        "PROVINCE_PHNOM_PENH",
+        "PROVINCE_BATTAMBANG",
+        "PROVINCE_OTHER"
+      ],
+      "default": "PROVINCE_UNSPECIFIED"
+    },
+    "v1RejectSubmissionResponse": {
+      "type": "object",
+      "properties": {
+        "submission": {
+          "$ref": "#/definitions/v1Submission"
+        }
+      }
+    },
+    "v1RemoveBookmarkResponse": {
+      "type": "object",
+      "properties": {
+        "removed": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1ReviewState": {
+      "type": "string",
+      "enum": [
+        "REVIEW_STATE_UNSPECIFIED",
+        "REVIEW_STATE_ACTIVE",
+        "REVIEW_STATE_EXPIRED_PENDING_REVIEW"
+      ],
+      "default": "REVIEW_STATE_UNSPECIFIED"
+    },
+    "v1SafetyLevel": {
+      "type": "string",
+      "enum": [
+        "SAFETY_LEVEL_UNSPECIFIED",
+        "SAFETY_LEVEL_SAFE",
+        "SAFETY_LEVEL_CAUTION",
+        "SAFETY_LEVEL_RESTRICTED"
+      ],
+      "default": "SAFETY_LEVEL_UNSPECIFIED"
+    },
+    "v1SafetyZone": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "level": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "reason": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "geometryType": {
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "radiusM": {
+          "type": "number",
+          "format": "double"
+        },
+        "validFrom": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "validUntil": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastVerifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "verifiedBy": {
+          "type": "string"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "reviewState": {
+          "$ref": "#/definitions/v1ReviewState"
+        },
+        "isStale": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1SignalCoverage": {
+      "type": "object",
+      "properties": {
+        "smart": {
+          "$ref": "#/definitions/v1SignalStrength"
+        },
+        "cellcard": {
+          "$ref": "#/definitions/v1SignalStrength"
+        },
+        "metfone": {
+          "$ref": "#/definitions/v1SignalStrength"
+        }
+      }
+    },
+    "v1SignalStrength": {
+      "type": "string",
+      "enum": [
+        "SIGNAL_STRENGTH_UNSPECIFIED",
+        "SIGNAL_STRENGTH_NONE",
+        "SIGNAL_STRENGTH_WEAK",
+        "SIGNAL_STRENGTH_GOOD"
+      ],
+      "default": "SIGNAL_STRENGTH_UNSPECIFIED"
+    },
+    "v1Submission": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/v1SubmissionType"
+        },
+        "status": {
+          "$ref": "#/definitions/v1SubmissionStatus"
+        },
+        "targetId": {
+          "type": "string"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "payload": {
+          "$ref": "#/definitions/v1SubmissionPayload"
+        },
+        "submitter": {
+          "$ref": "#/definitions/v1SubmitterInfo"
+        },
+        "reviewedBy": {
+          "type": "string"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewNote": {
+          "type": "string"
+        },
+        "resultingEntityId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1SubmissionPayload": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "notes": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "category": {
+          "$ref": "#/definitions/v1CheckpointCategory"
+        },
+        "location": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "radiusM": {
+          "type": "number",
+          "format": "double"
+        },
+        "safetyLevel": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "safetySummary": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "accessTypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1AccessType"
+          }
+        },
+        "facilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1Facility"
+          }
+        },
+        "signalCoverage": {
+          "$ref": "#/definitions/v1SignalCoverage"
+        },
+        "emergencyContacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1EmergencyContact"
+          }
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Photo"
+          }
+        }
+      }
+    },
+    "v1SubmissionStatus": {
+      "type": "string",
+      "enum": [
+        "SUBMISSION_STATUS_UNSPECIFIED",
+        "SUBMISSION_STATUS_PENDING",
+        "SUBMISSION_STATUS_APPROVED",
+        "SUBMISSION_STATUS_REJECTED"
+      ],
+      "default": "SUBMISSION_STATUS_UNSPECIFIED"
+    },
+    "v1SubmissionType": {
+      "type": "string",
+      "enum": [
+        "SUBMISSION_TYPE_UNSPECIFIED",
+        "SUBMISSION_TYPE_NEW_CHECKPOINT",
+        "SUBMISSION_TYPE_UPDATE_CHECKPOINT",
+        "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+      ],
+      "default": "SUBMISSION_TYPE_UNSPECIFIED"
+    },
+    "v1SubmitterInfo": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "contact": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "v1SyncBookmarksRequest": {
+      "type": "object",
+      "properties": {
+        "checkpointIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "v1SyncBookmarksResponse": {
+      "type": "object",
+      "properties": {
+        "checkpointIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "v1TrustLevel": {
+      "type": "string",
+      "enum": [
+        "TRUST_LEVEL_UNSPECIFIED",
+        "TRUST_LEVEL_COMMUNITY_REPORTED",
+        "TRUST_LEVEL_VERIFIED"
+      ],
+      "default": "TRUST_LEVEL_UNSPECIFIED"
+    },
+    "v1UpdateCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        }
+      }
+    },
+    "v1UpdateSafetyZoneResponse": {
+      "type": "object",
+      "properties": {
+        "safetyZone": {
+          "$ref": "#/definitions/v1SafetyZone"
+        }
+      }
+    },
+    "v1UserProfile": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "avatarUrl": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/definitions/v1UserRole"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1UserRole": {
+      "type": "string",
+      "enum": [
+        "USER_ROLE_UNSPECIFIED",
+        "USER_ROLE_USER",
+        "USER_ROLE_APPROVER",
+        "USER_ROLE_ADMIN"
+      ],
+      "default": "USER_ROLE_UNSPECIFIED"
+    },
+    "v1VerifyCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1Checkpoint"
+        }
+      }
+    },
+    "v1VerifySafetyZoneResponse": {
+      "type": "object",
+      "properties": {
+        "safetyZone": {
+          "$ref": "#/definitions/v1SafetyZone"
+        }
+      }
+    }
+  }
+}

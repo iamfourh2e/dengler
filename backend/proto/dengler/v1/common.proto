@@ -1,0 +1,141 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+message LocalizedText {
+  string en = 1;
+  string km = 2;
+}
+
+message GeoPoint {
+  double lng = 1;
+  double lat = 2;
+}
+
+message EntryFee {
+  int64 local_khr = 1;
+  double foreigner_usd = 2;
+  LocalizedText note = 3;
+}
+
+message SignalCoverage {
+  SignalStrength smart = 1;
+  SignalStrength cellcard = 2;
+  SignalStrength metfone = 3;
+}
+
+message EmergencyContact {
+  LocalizedText label = 1;
+  string phone = 2;
+  EmergencyContactType type = 3;
+}
+
+message Photo {
+  string url = 1;
+  LocalizedText caption = 2;
+}
+
+enum Province {
+  PROVINCE_UNSPECIFIED = 0;
+  PROVINCE_KAMPOT = 1;
+  PROVINCE_MONDULKIRI = 2;
+  PROVINCE_SIEM_REAP = 3;
+  PROVINCE_KOH_KONG = 4;
+  PROVINCE_PREAH_SIHANOUK = 5;
+  PROVINCE_KEP = 6;
+  PROVINCE_RATANAKIRI = 7;
+  PROVINCE_KAMPONG_SPEU = 8;
+  PROVINCE_PHNOM_PENH = 9;
+  PROVINCE_BATTAMBANG = 10;
+  PROVINCE_OTHER = 11;
+}
+
+enum CheckpointCategory {
+  CHECKPOINT_CATEGORY_UNSPECIFIED = 0;
+  CHECKPOINT_CATEGORY_ATTRACTION = 1;
+  CHECKPOINT_CATEGORY_TRAILHEAD = 2;
+  CHECKPOINT_CATEGORY_REST_STOP = 3;
+  CHECKPOINT_CATEGORY_CAMPING = 4;
+  CHECKPOINT_CATEGORY_RANGER_STATION = 5;
+  CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL = 6;
+  CHECKPOINT_CATEGORY_POLICE_TOURIST = 7;
+  CHECKPOINT_CATEGORY_WATER_SOURCE = 8;
+  CHECKPOINT_CATEGORY_FUEL_CHARGING = 9;
+  CHECKPOINT_CATEGORY_HAZARD = 10;
+}
+
+enum SafetyLevel {
+  SAFETY_LEVEL_UNSPECIFIED = 0;
+  SAFETY_LEVEL_SAFE = 1;
+  SAFETY_LEVEL_CAUTION = 2;
+  SAFETY_LEVEL_RESTRICTED = 3;
+}
+
+enum ReviewState {
+  REVIEW_STATE_UNSPECIFIED = 0;
+  REVIEW_STATE_ACTIVE = 1;
+  REVIEW_STATE_EXPIRED_PENDING_REVIEW = 2;
+}
+
+enum AccessType {
+  ACCESS_TYPE_UNSPECIFIED = 0;
+  ACCESS_TYPE_CAR = 1;
+  ACCESS_TYPE_MOTORBIKE = 2;
+  ACCESS_TYPE_FOUR_BY_FOUR = 3;
+  ACCESS_TYPE_HIKE_ONLY = 4;
+  ACCESS_TYPE_BOAT = 5;
+}
+
+enum Facility {
+  FACILITY_UNSPECIFIED = 0;
+  FACILITY_PARKING = 1;
+  FACILITY_RESTROOM = 2;
+  FACILITY_DRINKING_WATER = 3;
+  FACILITY_FOOD_STALL = 4;
+  FACILITY_CAMPING_ALLOWED = 5;
+  FACILITY_GUIDE_REQUIRED = 6;
+}
+
+enum SignalStrength {
+  SIGNAL_STRENGTH_UNSPECIFIED = 0;
+  SIGNAL_STRENGTH_NONE = 1;
+  SIGNAL_STRENGTH_WEAK = 2;
+  SIGNAL_STRENGTH_GOOD = 3;
+}
+
+enum EmergencyContactType {
+  EMERGENCY_CONTACT_TYPE_UNSPECIFIED = 0;
+  EMERGENCY_CONTACT_TYPE_RANGER = 1;
+  EMERGENCY_CONTACT_TYPE_POLICE_TOURIST = 2;
+  EMERGENCY_CONTACT_TYPE_MEDICAL = 3;
+  EMERGENCY_CONTACT_TYPE_LOCAL_AUTHORITY = 4;
+}
+
+enum SubmissionType {
+  SUBMISSION_TYPE_UNSPECIFIED = 0;
+  SUBMISSION_TYPE_NEW_CHECKPOINT = 1;
+  SUBMISSION_TYPE_UPDATE_CHECKPOINT = 2;
+  SUBMISSION_TYPE_NEW_SAFETY_ZONE = 3;
+}
+
+enum SubmissionStatus {
+  SUBMISSION_STATUS_UNSPECIFIED = 0;
+  SUBMISSION_STATUS_PENDING = 1;
+  SUBMISSION_STATUS_APPROVED = 2;
+  SUBMISSION_STATUS_REJECTED = 3;
+}
+
+enum UserRole {
+  USER_ROLE_UNSPECIFIED = 0;
+  USER_ROLE_USER = 1;
+  USER_ROLE_APPROVER = 2;
+  USER_ROLE_ADMIN = 3;
+}
+
+enum TrustLevel {
+  TRUST_LEVEL_UNSPECIFIED = 0;
+  TRUST_LEVEL_COMMUNITY_REPORTED = 1;
+  TRUST_LEVEL_VERIFIED = 2;
+}

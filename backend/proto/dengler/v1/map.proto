@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+import "dengler/v1/checkpoint.proto";
+import "dengler/v1/common.proto";
+import "dengler/v1/safety_zone.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+message GetMapBundleRequest {
+  Province province = 1;
+}
+
+message GetMapBundleResponse {
+  repeated Checkpoint checkpoints = 1;
+  repeated SafetyZone safety_zones = 2;
+  google.protobuf.Timestamp synced_at = 3;
+  string etag = 4;
+}
+
+service MapService {
+  rpc GetMapBundle(GetMapBundleRequest) returns (GetMapBundleResponse) {
+    option (google.api.http) = {get: "/v1/map-bundle"};
+  }
+}

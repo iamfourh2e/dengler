@@ -1,0 +1,309 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	denglerv1 "github.com/dengler/backend/gen/go/dengler/v1"
+	"github.com/dengler/backend/internal/auth"
+	"github.com/dengler/backend/internal/bookmark"
+	"github.com/dengler/backend/internal/checkpoint"
+	"github.com/dengler/backend/internal/config"
+	"github.com/dengler/backend/internal/interceptor"
+	"github.com/dengler/backend/internal/mapbundle"
+	"github.com/dengler/backend/internal/media"
+	"github.com/dengler/backend/internal/safetyzone"
+	"github.com/dengler/backend/internal/submission"
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+)
+
+type Dependencies struct {
+	Config       config.Config
+	Logger       *slog.Logger
+	AuthSvc      *auth.Service
+	CheckpointSvc *checkpoint.Service
+	SafetyZoneSvc *safetyzone.Service
+	SubmissionSvc *submission.Service
+	BookmarkRepo bookmark.Repository
+	MediaStorage media.MediaStorage
+	MediaHandler http.Handler
+	ReadyCheck   func(ctx context.Context) error
+}
+
+// App bundles the gRPC server and loopback gRPC-Gateway HTTP server.
+type App struct {
+	GRPCServer *grpc.Server
+	HTTPServer *http.Server
+	GRPCAddr   string
+	HTTPAddr   string
+	grpcLis    net.Listener
+	httpLis    net.Listener
+	logger     *slog.Logger
+}
+
+func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
+	if deps.Logger == nil {
+		deps.Logger = slog.Default()
+	}
+
+	grpcServer := grpc.NewServer(
+		grpc.ChainUnaryInterceptor(
+			interceptor.RecoveryUnaryInterceptor(deps.Logger),
+			interceptor.LoggingUnaryInterceptor(deps.Logger),
+			interceptor.AuthUnaryInterceptor(deps.AuthSvc),
+		),
+	)
+
+	denglerv1.RegisterAuthServiceServer(grpcServer, auth.NewHandler(deps.AuthSvc))
+	denglerv1.RegisterCheckpointServiceServer(grpcServer, checkpoint.NewHandler(deps.CheckpointSvc))
+	denglerv1.RegisterSafetyZoneServiceServer(grpcServer, safetyzone.NewHandler(deps.SafetyZoneSvc))
+	denglerv1.RegisterSubmissionServiceServer(grpcServer, submission.NewHandler(deps.SubmissionSvc))
+	denglerv1.RegisterMapServiceServer(grpcServer, mapbundle.NewHandler(deps.CheckpointSvc, deps.SafetyZoneSvc))
+	denglerv1.RegisterBookmarkServiceServer(grpcServer, bookmark.NewHandler(deps.BookmarkRepo))
+
+	grpcLis, err := net.Listen("tcp", deps.Config.GRPCAddr)
+	if err != nil {
+		return nil, fmt.Errorf("listen grpc %s: %w", deps.Config.GRPCAddr, err)
+	}
+
+	// CRITICAL: Dial loopback gRPC endpoint so all HTTP/JSON requests execute gRPC interceptors.
+	loopbackTarget := grpcLis.Addr().String()
+	dialOpts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+
+	gwMux := runtime.NewServeMux(
+		runtime.WithMarshalerOption(runtime.MIMEWildcard, &runtime.JSONPb{
+			MarshalOptions: protojson.MarshalOptions{
+				UseProtoNames:   true,
+				EmitUnpopulated: false,
+			},
+			UnmarshalOptions: protojson.UnmarshalOptions{
+				DiscardUnknown: true,
+			},
+		}),
+		runtime.WithMetadata(func(_ context.Context, r *http.Request) metadata.MD {
+			pairs := []string{}
+			if c, err := r.Cookie(auth.SessionCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+				pairs = append(pairs, auth.MetadataSessionToken, strings.TrimSpace(c.Value))
+			}
+			if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+				pairs = append(pairs, "x-forwarded-for", xff)
+			} else if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+				pairs = append(pairs, "x-forwarded-for", host)
+			}
+			return metadata.Pairs(pairs...)
+		}),
+		runtime.WithForwardResponseOption(func(ctx context.Context, w http.ResponseWriter, _ proto.Message) error {
+			md, ok := runtime.ServerMetadataFromContext(ctx)
+			if !ok {
+				return nil
+			}
+			if vals := md.HeaderMD.Get(auth.HeaderSetSession); len(vals) > 0 && vals[0] != "" {
+				http.SetCookie(w, &http.Cookie{
+					Name:     auth.SessionCookieName,
+					Value:    vals[0],
+					Path:     "/",
+					HttpOnly: true,
+					Secure:   deps.Config.SecureCookie,
+					SameSite: http.SameSiteLaxMode,
+					MaxAge:   int(deps.Config.JWTExpiry.Seconds()),
+				})
+			}
+			if vals := md.HeaderMD.Get(auth.HeaderClearSession); len(vals) > 0 {
+				http.SetCookie(w, &http.Cookie{
+					Name:     auth.SessionCookieName,
+					Value:    "",
+					Path:     "/",
+					HttpOnly: true,
+					Secure:   deps.Config.SecureCookie,
+					SameSite: http.SameSiteLaxMode,
+					MaxAge:   -1,
+				})
+			}
+			if vals := md.HeaderMD.Get(mapbundle.HeaderETag); len(vals) > 0 && vals[0] != "" {
+				w.Header().Set("ETag", vals[0])
+				w.Header().Set("Cache-Control", "public, max-age=30")
+			}
+			return nil
+		}),
+	)
+
+	if err := denglerv1.RegisterAuthServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register auth gateway: %w", err)
+	}
+	if err := denglerv1.RegisterCheckpointServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register checkpoint gateway: %w", err)
+	}
+	if err := denglerv1.RegisterSafetyZoneServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register safetyzone gateway: %w", err)
+	}
+	if err := denglerv1.RegisterSubmissionServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register submission gateway: %w", err)
+	}
+	if err := denglerv1.RegisterMapServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register map gateway: %w", err)
+	}
+	if err := denglerv1.RegisterBookmarkServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register bookmark gateway: %w", err)
+	}
+
+	rootMux := http.NewServeMux()
+	rootMux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	rootMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
+		if deps.ReadyCheck != nil {
+			if err := deps.ReadyCheck(r.Context()); err != nil {
+				http.Error(w, `{"status":"not_ready"}`, http.StatusServiceUnavailable)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ready"}`))
+	})
+	if deps.MediaStorage != nil {
+		rootMux.HandleFunc("/v1/media", media.UploadHandler(deps.AuthSvc, deps.MediaStorage))
+		rootMux.HandleFunc("/v1/media/public", media.PublicUploadHandler(deps.MediaStorage))
+	}
+	if deps.MediaHandler != nil {
+		rootMux.Handle("/media/", deps.MediaHandler)
+	}
+	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
+	rootMux.Handle("/", etagMiddleware(gwMux))
+
+	httpLis, err := net.Listen("tcp", deps.Config.HTTPAddr)
+	if err != nil {
+		_ = grpcLis.Close()
+		return nil, fmt.Errorf("listen http %s: %w", deps.Config.HTTPAddr, err)
+	}
+
+	httpServer := &http.Server{
+		Handler:           corsMiddleware(deps.Config.AdminOrigins, !deps.Config.SecureCookie, rootMux),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	return &App{
+		GRPCServer: grpcServer,
+		HTTPServer: httpServer,
+		GRPCAddr:   grpcLis.Addr().String(),
+		HTTPAddr:   httpLis.Addr().String(),
+		grpcLis:    grpcLis,
+		httpLis:    httpLis,
+		logger:     deps.Logger,
+	}, nil
+}
+
+func (a *App) Start() error {
+	errCh := make(chan error, 2)
+	go func() {
+		a.logger.Info("starting gRPC server", "addr", a.GRPCAddr)
+		if err := a.GRPCServer.Serve(a.grpcLis); err != nil {
+			errCh <- fmt.Errorf("grpc serve: %w", err)
+		}
+	}()
+	go func() {
+		a.logger.Info("starting HTTP gRPC-Gateway server", "addr", a.HTTPAddr)
+		if err := a.HTTPServer.Serve(a.httpLis); err != nil && err != http.ErrServerClosed {
+			errCh <- fmt.Errorf("http serve: %w", err)
+		}
+	}()
+	return <-errCh
+}
+
+func (a *App) StartAsync() {
+	go func() {
+		_ = a.GRPCServer.Serve(a.grpcLis)
+	}()
+	go func() {
+		_ = a.HTTPServer.Serve(a.httpLis)
+	}()
+}
+
+func (a *App) Shutdown(ctx context.Context) error {
+	a.GRPCServer.GracefulStop()
+	return a.HTTPServer.Shutdown(ctx)
+}
+
+func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.Handler) http.Handler {
+	allowed := make(map[string]struct{}, len(allowedOrigins))
+	for _, o := range allowedOrigins {
+		allowed[o] = struct{}{}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" {
+			_, ok := allowed[origin]
+			if !ok && allowLocalhostDev &&
+				(strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
+				ok = true
+			}
+			if ok {
+				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Access-Control-Allow-Credentials", "true")
+				w.Header().Set("Vary", "Origin")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
+			}
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type etagCaptureWriter struct {
+	http.ResponseWriter
+	reqIfNoneMatch string
+	statusCode     int
+	notModified    bool
+	wroteHeader    bool
+}
+
+func (w *etagCaptureWriter) WriteHeader(code int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	w.statusCode = code
+	if code == http.StatusOK && w.reqIfNoneMatch != "" && w.Header().Get("ETag") == w.reqIfNoneMatch {
+		w.notModified = true
+		w.ResponseWriter.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *etagCaptureWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.notModified {
+		return len(b), nil
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func etagMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/map-bundle" {
+			if inm := strings.TrimSpace(r.Header.Get("If-None-Match")); inm != "" {
+				cw := &etagCaptureWriter{ResponseWriter: w, reqIfNoneMatch: inm}
+				next.ServeHTTP(cw, r)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}

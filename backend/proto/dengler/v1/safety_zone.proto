@@ -1,0 +1,116 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+import "dengler/v1/common.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message SafetyZone {
+  string id = 1;
+  LocalizedText name = 2;
+  Province province = 3;
+  SafetyLevel level = 4;
+  LocalizedText reason = 5;
+  string geometry_type = 6;
+  GeoPoint center = 7;
+  double radius_m = 8;
+  google.protobuf.Timestamp valid_from = 9;
+  google.protobuf.Timestamp valid_until = 10;
+  google.protobuf.Timestamp last_verified_at = 11;
+  string verified_by = 12;
+  bool is_active = 13;
+  ReviewState review_state = 14;
+  bool is_stale = 15;
+  google.protobuf.Timestamp created_at = 16;
+  google.protobuf.Timestamp updated_at = 17;
+}
+
+message ListSafetyZonesRequest {
+  Province province = 1;
+  SafetyLevel level = 2;
+  bool include_inactive = 3;
+}
+
+message ListSafetyZonesResponse {
+  repeated SafetyZone safety_zones = 1;
+}
+
+message CreateSafetyZoneRequest {
+  LocalizedText name = 1;
+  Province province = 2;
+  SafetyLevel level = 3;
+  LocalizedText reason = 4;
+  GeoPoint center = 5;
+  double radius_m = 6;
+  google.protobuf.Timestamp valid_from = 7;
+  google.protobuf.Timestamp valid_until = 8;
+  bool is_active = 9;
+}
+
+message CreateSafetyZoneResponse {
+  SafetyZone safety_zone = 1;
+}
+
+message UpdateSafetyZoneRequest {
+  string id = 1;
+  SafetyZone safety_zone = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+message UpdateSafetyZoneResponse {
+  SafetyZone safety_zone = 1;
+}
+
+message VerifySafetyZoneRequest {
+  string id = 1;
+  SafetyLevel level = 2;
+  LocalizedText reason = 3;
+  google.protobuf.Timestamp valid_until = 4;
+}
+
+message VerifySafetyZoneResponse {
+  SafetyZone safety_zone = 1;
+}
+
+message DeleteSafetyZoneRequest {
+  string id = 1;
+}
+
+message DeleteSafetyZoneResponse {
+  bool deleted = 1;
+}
+
+service SafetyZoneService {
+  rpc ListSafetyZones(ListSafetyZonesRequest) returns (ListSafetyZonesResponse) {
+    option (google.api.http) = {get: "/v1/safety-zones"};
+  }
+
+  rpc CreateSafetyZone(CreateSafetyZoneRequest) returns (CreateSafetyZoneResponse) {
+    option (google.api.http) = {
+      post: "/v1/safety-zones"
+      body: "*"
+    };
+  }
+
+  rpc UpdateSafetyZone(UpdateSafetyZoneRequest) returns (UpdateSafetyZoneResponse) {
+    option (google.api.http) = {
+      patch: "/v1/safety-zones/{id}"
+      body: "*"
+    };
+  }
+
+  rpc VerifySafetyZone(VerifySafetyZoneRequest) returns (VerifySafetyZoneResponse) {
+    option (google.api.http) = {
+      post: "/v1/safety-zones/{id}:verify"
+      body: "*"
+    };
+  }
+
+  rpc DeleteSafetyZone(DeleteSafetyZoneRequest) returns (DeleteSafetyZoneResponse) {
+    option (google.api.http) = {delete: "/v1/safety-zones/{id}"};
+  }
+}

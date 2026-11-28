@@ -1,0 +1,90 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/dengler/backend/internal/auth"
+	"github.com/dengler/backend/internal/bookmark"
+	"github.com/dengler/backend/internal/checkpoint"
+	"github.com/dengler/backend/internal/config"
+	"github.com/dengler/backend/internal/db"
+	"github.com/dengler/backend/internal/media"
+	"github.com/dengler/backend/internal/safetyzone"
+	"github.com/dengler/backend/internal/server"
+	"github.com/dengler/backend/internal/submission"
+	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
+)
+
+func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	cfg := config.Load()
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	mongoClient, database, err := db.Connect(ctx, cfg.MongoURI, cfg.MongoDB)
+	if err != nil {
+		logger.Error("failed to connect to mongodb", "err", err)
+		os.Exit(1)
+	}
+	defer func() {
+		_ = mongoClient.Disconnect(context.Background())
+	}()
+
+	if err := db.EnsureIndexes(ctx, database); err != nil {
+		logger.Error("failed to ensure mongodb indexes", "err", err)
+		os.Exit(1)
+	}
+
+	localMedia, err := media.NewLocalStorage(cfg.MediaDir)
+	if err != nil {
+		logger.Error("failed to initialize local media storage", "err", err)
+		os.Exit(1)
+	}
+
+	authRepo := auth.NewMongoRepository(database)
+	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.GoogleClientID, logger)
+	authSvc := auth.NewService(authRepo, cfg.JWTSecret, cfg.JWTExpiry, verifier)
+
+	cpSvc := checkpoint.NewService(checkpoint.NewMongoRepository(database))
+	szSvc := safetyzone.NewService(safetyzone.NewMongoRepository(database))
+	subSvc := submission.NewService(submission.NewMongoRepository(database), cpSvc, szSvc)
+	bmRepo := bookmark.NewMongoRepository(database)
+
+	app, err := server.NewApp(ctx, server.Dependencies{
+		Config:        cfg,
+		Logger:        logger,
+		AuthSvc:       authSvc,
+		CheckpointSvc: cpSvc,
+		SafetyZoneSvc: szSvc,
+		SubmissionSvc: subSvc,
+		BookmarkRepo:  bmRepo,
+		MediaStorage:  localMedia,
+		MediaHandler:  localMedia.FileServer(),
+		ReadyCheck: func(c context.Context) error {
+			return mongoClient.Ping(c, readpref.Primary())
+		},
+	})
+	if err != nil {
+		logger.Error("failed to initialize server", "err", err)
+		os.Exit(1)
+	}
+
+	go func() {
+		<-ctx.Done()
+		logger.Info("shutting down dengler server")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = app.Shutdown(shutdownCtx)
+	}()
+
+	if err := app.Start(); err != nil {
+		logger.Error("server exited with error", "err", err)
+		os.Exit(1)
+	}
+}

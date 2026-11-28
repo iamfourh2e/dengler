@@ -1,0 +1,247 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"google.golang.org/api/idtoken"
+)
+
+// GoogleIdentity is the verified identity extracted from a Google ID token.
+type GoogleIdentity struct {
+	Sub       string
+	Email     string
+	Name      string
+	AvatarURL string
+}
+
+// GoogleTokenVerifier verifies a Google ID token and returns its identity claims.
+type GoogleTokenVerifier interface {
+	Verify(ctx context.Context, idToken string) (*GoogleIdentity, error)
+}
+
+type DefaultGoogleVerifier struct {
+	clientID string
+}
+
+func NewDefaultGoogleVerifier(clientID string) *DefaultGoogleVerifier {
+	return &DefaultGoogleVerifier{clientID: strings.TrimSpace(clientID)}
+}
+
+func (v *DefaultGoogleVerifier) Verify(ctx context.Context, rawToken string) (*GoogleIdentity, error) {
+	if v.clientID == "" {
+		return nil, fmt.Errorf("google sign-in is not configured (GOOGLE_CLIENT_ID is empty)")
+	}
+	payload, err := idtoken.Validate(ctx, rawToken, v.clientID)
+	if err != nil {
+		return nil, fmt.Errorf("invalid google id token: %w", err)
+	}
+	email, _ := payload.Claims["email"].(string)
+	name, _ := payload.Claims["name"].(string)
+	picture, _ := payload.Claims["picture"].(string)
+	if email == "" || payload.Subject == "" {
+		return nil, fmt.Errorf("google token missing required claims")
+	}
+	if name == "" {
+		name = strings.Split(email, "@")[0]
+	}
+	return &GoogleIdentity{
+		Sub:       payload.Subject,
+		Email:     strings.ToLower(email),
+		Name:      name,
+		AvatarURL: picture,
+	}, nil
+}
+
+type jwtClaims struct {
+	Role string `json:"role"`
+	jwt.RegisteredClaims
+}
+
+type Service struct {
+	repo           Repository
+	jwtSecret      []byte
+	jwtExpiry      time.Duration
+	googleVerifier GoogleTokenVerifier
+	loginLimiter   *SlidingWindowLimiter
+}
+
+func NewService(repo Repository, jwtSecret string, jwtExpiry time.Duration, verifier GoogleTokenVerifier) *Service {
+	if jwtExpiry <= 0 {
+		jwtExpiry = 24 * time.Hour
+	}
+	return &Service{
+		repo:           repo,
+		jwtSecret:      []byte(jwtSecret),
+		jwtExpiry:      jwtExpiry,
+		googleVerifier: verifier,
+		loginLimiter:   NewSlidingWindowLimiter(5, 15*time.Minute),
+	}
+}
+
+type AuthResult struct {
+	User        *User
+	AccessToken string
+	ExpiresAt   time.Time
+}
+
+func (s *Service) Login(ctx context.Context, email, password, rateLimitKey string) (*AuthResult, error) {
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if normEmail == "" || password == "" {
+		return nil, ErrInvalidCredentials
+	}
+	if !s.loginLimiter.Allow(rateLimitKey + ":" + normEmail) {
+		return nil, ErrRateLimited
+	}
+
+	user, err := s.repo.GetUserByEmail(ctx, normEmail)
+	if err != nil {
+		return nil, ErrInvalidCredentials
+	}
+	if !user.IsActive || user.PasswordHash == "" || !VerifyPassword(password, user.PasswordHash) {
+		return nil, ErrInvalidCredentials
+	}
+
+	return s.issueSession(ctx, user)
+}
+
+func (s *Service) GoogleSignIn(ctx context.Context, rawIDToken string) (*AuthResult, error) {
+	if strings.TrimSpace(rawIDToken) == "" {
+		return nil, ErrInvalidCredentials
+	}
+	if s.googleVerifier == nil {
+		return nil, fmt.Errorf("google sign-in verifier not configured")
+	}
+
+	ident, err := s.googleVerifier.Verify(ctx, rawIDToken)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidCredentials, err)
+	}
+
+	user, err := s.repo.GetUserByGoogleSub(ctx, ident.Sub)
+	if errors.Is(err, ErrUserNotFound) {
+		// Check if an account with the same email already exists (e.g., seeded Approver/Admin).
+		user, err = s.repo.GetUserByEmail(ctx, ident.Email)
+		if errors.Is(err, ErrUserNotFound) {
+			user, err = s.repo.UpsertUser(ctx, &User{
+				Email:       ident.Email,
+				GoogleSub:   ident.Sub,
+				DisplayName: ident.Name,
+				AvatarURL:   ident.AvatarURL,
+				Role:        RoleUser,
+				IsActive:    true,
+			})
+			if err != nil {
+				return nil, err
+			}
+		} else if err != nil {
+			return nil, err
+		} else {
+			user.GoogleSub = ident.Sub
+			if user.AvatarURL == "" {
+				user.AvatarURL = ident.AvatarURL
+			}
+			user, err = s.repo.UpsertUser(ctx, user)
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else if err != nil {
+		return nil, err
+	}
+
+	if !user.IsActive {
+		return nil, ErrInvalidCredentials
+	}
+	return s.issueSession(ctx, user)
+}
+
+func (s *Service) Logout(ctx context.Context, tokenHash string) error {
+	if tokenHash == "" {
+		return nil
+	}
+	return s.repo.RevokeSession(ctx, tokenHash)
+}
+
+func (s *Service) GetUserByID(ctx context.Context, id string) (*User, error) {
+	return s.repo.GetUserByID(ctx, id)
+}
+
+func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (*Principal, error) {
+	token, err := jwt.ParseWithClaims(rawToken, &jwtClaims{}, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
+		}
+		return s.jwtSecret, nil
+	})
+	if err != nil || !token.Valid {
+		return nil, ErrSessionRevoked
+	}
+
+	claims, ok := token.Claims.(*jwtClaims)
+	if !ok || claims.ID == "" || claims.Subject == "" {
+		return nil, ErrSessionRevoked
+	}
+
+	tokenHash := HashToken(claims.ID)
+	sess, err := s.repo.GetSessionByTokenHash(ctx, tokenHash)
+	if err != nil {
+		return nil, ErrSessionRevoked
+	}
+	if sess.RevokedAt != nil || time.Now().UTC().After(sess.ExpiresAt) {
+		return nil, ErrSessionRevoked
+	}
+
+	user, err := s.repo.GetUserByID(ctx, claims.Subject)
+	if err != nil || !user.IsActive {
+		return nil, ErrSessionRevoked
+	}
+
+	return &Principal{
+		UserID:    user.ID,
+		Email:     user.Email,
+		Role:      user.Role,
+		TokenHash: tokenHash,
+	}, nil
+}
+
+func (s *Service) issueSession(ctx context.Context, user *User) (*AuthResult, error) {
+	now := time.Now().UTC()
+	expiresAt := now.Add(s.jwtExpiry)
+	jti := uuid.NewString()
+
+	claims := jwtClaims{
+		Role: user.Role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        jti,
+			Subject:   user.ID,
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
+		},
+	}
+
+	rawToken, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.jwtSecret)
+	if err != nil {
+		return nil, fmt.Errorf("sign jwt: %w", err)
+	}
+
+	if err := s.repo.CreateSession(ctx, &Session{
+		UserID:    user.ID,
+		TokenHash: HashToken(jti),
+		ExpiresAt: expiresAt,
+		CreatedAt: now,
+	}); err != nil {
+		return nil, fmt.Errorf("persist session: %w", err)
+	}
+
+	return &AuthResult{
+		User:        user,
+		AccessToken: rawToken,
+		ExpiresAt:   expiresAt,
+	}, nil
+}

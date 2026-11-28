@@ -1,0 +1,45 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: dengler-mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: dengler-backend
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+      - "50051:50051"
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      MONGO_DB: dengler
+      GRPC_ADDR: :50051
+      HTTP_ADDR: :8080
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-min-32-chars}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      FIREBASE_CREDENTIALS_FILE: /secrets/firebase-admin.json
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:5173}
+      MEDIA_DIR: /data/media
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+    volumes:
+      - media_data:/data/media
+      - ./backend/secrets:/secrets:ro
+
+volumes:
+  mongo_data:
+  media_data:

@@ -1,0 +1,132 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+import "dengler/v1/common.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+message SubmissionPayload {
+  LocalizedText name = 1;
+  LocalizedText notes = 2;
+  CheckpointCategory category = 3;
+  GeoPoint location = 4;
+  double radius_m = 5;
+  SafetyLevel safety_level = 6;
+  LocalizedText safety_summary = 7;
+  repeated AccessType access_types = 8;
+  repeated Facility facilities = 9;
+  SignalCoverage signal_coverage = 10;
+  repeated EmergencyContact emergency_contacts = 11;
+  repeated Photo photos = 12;
+}
+
+message SubmitterInfo {
+  string user_id = 1;
+  string name = 2;
+  string contact = 3;
+  string note = 4;
+}
+
+message Submission {
+  string id = 1;
+  SubmissionType type = 2;
+  SubmissionStatus status = 3;
+  string target_id = 4;
+  Province province = 5;
+  SubmissionPayload payload = 6;
+  SubmitterInfo submitter = 7;
+  string reviewed_by = 8;
+  google.protobuf.Timestamp reviewed_at = 9;
+  string review_note = 10;
+  string resulting_entity_id = 11;
+  google.protobuf.Timestamp created_at = 12;
+  google.protobuf.Timestamp updated_at = 13;
+}
+
+message CreateSubmissionRequest {
+  SubmissionType type = 1;
+  string target_id = 2;
+  Province province = 3;
+  SubmissionPayload payload = 4;
+  SubmitterInfo submitter = 5;
+}
+
+message CreateSubmissionResponse {
+  Submission submission = 1;
+}
+
+message ListSubmissionsRequest {
+  SubmissionStatus status = 1;
+  SubmissionType type = 2;
+  Province province = 3;
+  int32 page_size = 4;
+  string page_token = 5;
+}
+
+message ListSubmissionsResponse {
+  repeated Submission submissions = 1;
+  string next_page_token = 2;
+  int64 pending_count = 3;
+}
+
+message GetSubmissionRequest {
+  string id = 1;
+}
+
+message GetSubmissionResponse {
+  Submission submission = 1;
+}
+
+message ApproveSubmissionRequest {
+  string id = 1;
+  SubmissionPayload override_payload = 2;
+  string review_note = 3;
+  TrustLevel trust_level = 4;
+}
+
+message ApproveSubmissionResponse {
+  Submission submission = 1;
+}
+
+message RejectSubmissionRequest {
+  string id = 1;
+  string review_note = 2;
+}
+
+message RejectSubmissionResponse {
+  Submission submission = 1;
+}
+
+service SubmissionService {
+  rpc CreateSubmission(CreateSubmissionRequest) returns (CreateSubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v1/submissions"
+      body: "*"
+    };
+  }
+
+  rpc ListSubmissions(ListSubmissionsRequest) returns (ListSubmissionsResponse) {
+    option (google.api.http) = {get: "/v1/submissions"};
+  }
+
+  rpc GetSubmission(GetSubmissionRequest) returns (GetSubmissionResponse) {
+    option (google.api.http) = {get: "/v1/submissions/{id}"};
+  }
+
+  rpc ApproveSubmission(ApproveSubmissionRequest) returns (ApproveSubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v1/submissions/{id}:approve"
+      body: "*"
+    };
+  }
+
+  rpc RejectSubmission(RejectSubmissionRequest) returns (RejectSubmissionResponse) {
+    option (google.api.http) = {
+      post: "/v1/submissions/{id}:reject"
+      body: "*"
+    };
+  }
+}

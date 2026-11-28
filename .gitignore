@@ -1,0 +1,26 @@
+# Environment & Secrets
+.env
+.env.local
+*.local
+backend/secrets/
+*firebase-admin*.json
+*service-account*.json
+
+# Go
+backend/bin/
+backend/data/
+backend/tmp/
+*.test
+coverage.out
+
+# Node / Web Admin
+web-admin/node_modules/
+web-admin/dist/
+web-admin/.vite/
+
+# Flutter
+mobile/.dart_tool/
+mobile/build/
+
+# OS
+.DS_Store

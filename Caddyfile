@@ -1,0 +1,15 @@
+# Production reverse proxy example (TLS + caching + security headers)
+api.dengler.app {
+    encode gzip zstd
+
+    @mapbundle path /v1/map-bundle
+    header @mapbundle Cache-Control "public, max-age=60, stale-while-revalidate=300"
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+
+    reverse_proxy backend:8080
+}

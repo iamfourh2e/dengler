@@ -1,0 +1,286 @@
+package submission
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/dengler/backend/internal/auth"
+	"github.com/dengler/backend/internal/checkpoint"
+	"github.com/dengler/backend/internal/domain"
+	"github.com/dengler/backend/internal/safetyzone"
+	"github.com/google/uuid"
+)
+
+type Service struct {
+	repo       Repository
+	cpSvc      *checkpoint.Service
+	szSvc      *safetyzone.Service
+	rateLimit  *auth.SlidingWindowLimiter
+	now        func() time.Time
+}
+
+func NewService(repo Repository, cpSvc *checkpoint.Service, szSvc *safetyzone.Service) *Service {
+	return &Service{
+		repo:      repo,
+		cpSvc:     cpSvc,
+		szSvc:     szSvc,
+		rateLimit: auth.NewSlidingWindowLimiter(5, time.Hour),
+		now:       func() time.Time { return time.Now().UTC() },
+	}
+}
+
+type CreateInput struct {
+	Type      string
+	TargetID  string
+	Province  string
+	Payload   Payload
+	Submitter SubmitterInfo
+	ClientKey string
+}
+
+func (s *Service) Create(ctx context.Context, in CreateInput) (*Submission, error) {
+	if !s.rateLimit.Allow(in.ClientKey) {
+		return nil, ErrRateLimited
+	}
+	if in.Type != TypeNewCheckpoint && in.Type != TypeUpdateCheckpoint && in.Type != TypeNewSafetyZone {
+		return nil, fmt.Errorf("invalid submission type: %s", in.Type)
+	}
+	if in.Province == "" || in.Province == "UNSPECIFIED" {
+		return nil, fmt.Errorf("province is required")
+	}
+
+	switch in.Type {
+	case TypeNewCheckpoint:
+		if strings.TrimSpace(in.Payload.Name.EN) == "" {
+			return nil, fmt.Errorf("payload.name.en is required for NEW_CHECKPOINT")
+		}
+		if in.Payload.Location == nil {
+			return nil, fmt.Errorf("payload.location is required for NEW_CHECKPOINT")
+		}
+		if err := domain.ValidateCoords(in.Payload.Location.Lng(), in.Payload.Location.Lat()); err != nil {
+			return nil, err
+		}
+	case TypeUpdateCheckpoint:
+		if strings.TrimSpace(in.TargetID) == "" {
+			return nil, fmt.Errorf("target_id is required for UPDATE_CHECKPOINT")
+		}
+		if _, err := s.cpSvc.GetByID(ctx, in.TargetID, true); err != nil {
+			return nil, fmt.Errorf("target checkpoint not found")
+		}
+	case TypeNewSafetyZone:
+		if strings.TrimSpace(in.Payload.Name.EN) == "" {
+			return nil, fmt.Errorf("payload.name.en is required for NEW_SAFETY_ZONE")
+		}
+		if in.Payload.Location == nil {
+			return nil, fmt.Errorf("payload.location (center) is required for NEW_SAFETY_ZONE")
+		}
+		if err := domain.ValidateCoords(in.Payload.Location.Lng(), in.Payload.Location.Lat()); err != nil {
+			return nil, err
+		}
+		if in.Payload.RadiusM < safetyzone.MinRadiusMeters || in.Payload.RadiusM > safetyzone.MaxRadiusMeters {
+			return nil, fmt.Errorf("payload.radius_m must be between %.0f and %.0f meters", safetyzone.MinRadiusMeters, safetyzone.MaxRadiusMeters)
+		}
+	}
+
+	now := s.now()
+	sub := &Submission{
+		ID:        uuid.NewString(),
+		Type:      in.Type,
+		Status:    StatusPending,
+		TargetID:  strings.TrimSpace(in.TargetID),
+		Province:  in.Province,
+		Payload:   in.Payload,
+		Submitter: in.Submitter,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := s.repo.Create(ctx, sub); err != nil {
+		return nil, err
+	}
+	return sub, nil
+}
+
+func (s *Service) GetByID(ctx context.Context, id string) (*Submission, error) {
+	return s.repo.GetByID(ctx, id)
+}
+
+func (s *Service) List(ctx context.Context, filter ListFilter, pageToken string) ([]*Submission, string, int64, error) {
+	if filter.PageSize <= 0 {
+		filter.PageSize = 50
+	}
+	if filter.PageSize > 200 {
+		filter.PageSize = 200
+	}
+	if pageToken != "" {
+		if offset, err := strconv.Atoi(pageToken); err == nil && offset >= 0 {
+			filter.Offset = offset
+		}
+	}
+	items, pendingCount, total, err := s.repo.List(ctx, filter)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	var nextToken string
+	if int64(filter.Offset+len(items)) < total {
+		nextToken = strconv.Itoa(filter.Offset + len(items))
+	}
+	return items, nextToken, pendingCount, nil
+}
+
+func (s *Service) Approve(ctx context.Context, id, approverID string, override *Payload, reviewNote, trustLevel string) (*Submission, error) {
+	sub, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if sub.Status != StatusPending {
+		return nil, ErrAlreadyProcessed
+	}
+
+	effective := mergePayload(sub.Payload, override)
+	if trustLevel == "" || trustLevel == "UNSPECIFIED" {
+		trustLevel = "COMMUNITY_REPORTED"
+	}
+	now := s.now()
+
+	// Atomically claim PENDING -> APPROVED first so concurrent approvers cannot duplicate live entities.
+	claimed, err := s.repo.TransitionFromPending(ctx, id, StatusApproved, approverID, strings.TrimSpace(reviewNote), "", now)
+	if err != nil {
+		return nil, err
+	}
+
+	var resultingID string
+	switch sub.Type {
+	case TypeNewCheckpoint:
+		cat := effective.Category
+		if cat == "" || cat == "UNSPECIFIED" {
+			cat = "ATTRACTION"
+		}
+		level := effective.SafetyLevel
+		if level == "" || level == "UNSPECIFIED" {
+			level = "CAUTION"
+		}
+		if effective.Location == nil {
+			return nil, fmt.Errorf("location is required to publish checkpoint")
+		}
+		cp, createErr := s.cpSvc.Create(ctx, checkpoint.CreateInput{
+			Name:              effective.Name,
+			Notes:             effective.Notes,
+			Province:          sub.Province,
+			Category:          cat,
+			Location:          *effective.Location,
+			SafetyLevel:       level,
+			SafetySummary:     effective.SafetySummary,
+			AccessTypes:       effective.AccessTypes,
+			Facilities:        effective.Facilities,
+			SignalCoverage:    effective.SignalCoverage,
+			EmergencyContacts: effective.EmergencyContacts,
+			Photos:            effective.Photos,
+			IsPublished:       true,
+			VerifiedBy:        approverID,
+			TrustLevel:        trustLevel,
+		})
+		if createErr != nil {
+			return nil, fmt.Errorf("publish checkpoint from submission: %w", createErr)
+		}
+		resultingID = cp.ID
+
+	case TypeUpdateCheckpoint:
+		var summaryPtr *domain.LocalizedText
+		if effective.SafetySummary.EN != "" || effective.SafetySummary.KM != "" {
+			tmp := effective.SafetySummary
+			summaryPtr = &tmp
+		}
+		cp, verifyErr := s.cpSvc.Verify(ctx, sub.TargetID, approverID, effective.SafetyLevel, summaryPtr)
+		if verifyErr != nil {
+			return nil, fmt.Errorf("apply checkpoint safety update: %w", verifyErr)
+		}
+		resultingID = cp.ID
+
+	case TypeNewSafetyZone:
+		level := effective.SafetyLevel
+		if level == "" || level == "UNSPECIFIED" {
+			level = "CAUTION"
+		}
+		if effective.Location == nil {
+			return nil, fmt.Errorf("center location is required to publish safety zone")
+		}
+		radius := effective.RadiusM
+		if radius < safetyzone.MinRadiusMeters {
+			radius = 500
+		}
+		validUntil := now.Add(30 * 24 * time.Hour)
+		sz, createErr := s.szSvc.Create(ctx, safetyzone.CreateInput{
+			Name:       effective.Name,
+			Province:   sub.Province,
+			Level:      level,
+			Reason:     effective.SafetySummary,
+			Center:     *effective.Location,
+			RadiusM:    radius,
+			ValidUntil: &validUntil,
+			IsActive:   true,
+			VerifiedBy: approverID,
+		})
+		if createErr != nil {
+			return nil, fmt.Errorf("publish safety zone from submission: %w", createErr)
+		}
+		resultingID = sz.ID
+	}
+
+	claimed.ResultingEntityID = resultingID
+	return claimed, nil
+}
+
+func (s *Service) Reject(ctx context.Context, id, approverID, reviewNote string) (*Submission, error) {
+	note := strings.TrimSpace(reviewNote)
+	if note == "" {
+		return nil, fmt.Errorf("review_note is required when rejecting a submission")
+	}
+	return s.repo.TransitionFromPending(ctx, id, StatusRejected, approverID, note, "", s.now())
+}
+
+func mergePayload(base Payload, override *Payload) Payload {
+	if override == nil {
+		return base
+	}
+	out := base
+	if override.Name.EN != "" {
+		out.Name.EN = override.Name.EN
+	}
+	if override.Name.KM != "" {
+		out.Name.KM = override.Name.KM
+	}
+	if override.Notes.EN != "" {
+		out.Notes.EN = override.Notes.EN
+	}
+	if override.Notes.KM != "" {
+		out.Notes.KM = override.Notes.KM
+	}
+	if override.Category != "" && override.Category != "UNSPECIFIED" {
+		out.Category = override.Category
+	}
+	if override.Location != nil {
+		out.Location = override.Location
+	}
+	if override.RadiusM > 0 {
+		out.RadiusM = override.RadiusM
+	}
+	if override.SafetyLevel != "" && override.SafetyLevel != "UNSPECIFIED" {
+		out.SafetyLevel = override.SafetyLevel
+	}
+	if override.SafetySummary.EN != "" {
+		out.SafetySummary.EN = override.SafetySummary.EN
+	}
+	if override.SafetySummary.KM != "" {
+		out.SafetySummary.KM = override.SafetySummary.KM
+	}
+	if len(override.AccessTypes) > 0 {
+		out.AccessTypes = override.AccessTypes
+	}
+	if len(override.Facilities) > 0 {
+		out.Facilities = override.Facilities
+	}
+	return out
+}

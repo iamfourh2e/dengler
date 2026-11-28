@@ -1,0 +1,175 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+import "dengler/v1/common.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
+
+message CheckpointSafety {
+  SafetyLevel status = 1;
+  LocalizedText summary = 2;
+  google.protobuf.Timestamp last_verified_at = 3;
+  string verified_by = 4;
+  bool is_stale = 5;
+  TrustLevel trust_level = 6;
+  int32 confirm_count = 7;
+}
+
+message Checkpoint {
+  string id = 1;
+  string slug = 2;
+  LocalizedText name = 3;
+  LocalizedText notes = 4;
+  Province province = 5;
+  CheckpointCategory category = 6;
+  GeoPoint location = 7;
+  CheckpointSafety safety = 8;
+  repeated AccessType access_types = 9;
+  repeated Facility facilities = 10;
+  EntryFee entry_fee = 11;
+  SignalCoverage signal_coverage = 12;
+  repeated EmergencyContact emergency_contacts = 13;
+  repeated Photo photos = 14;
+  bool is_published = 15;
+  google.protobuf.Timestamp created_at = 16;
+  google.protobuf.Timestamp updated_at = 17;
+}
+
+message ListCheckpointsRequest {
+  Province province = 1;
+  CheckpointCategory category = 2;
+  SafetyLevel safety_level = 3;
+  bool include_unpublished = 4;
+  string search = 5;
+  int32 page_size = 6;
+  string page_token = 7;
+}
+
+message ListCheckpointsResponse {
+  repeated Checkpoint checkpoints = 1;
+  string next_page_token = 2;
+  int64 total_count = 3;
+}
+
+message GetCheckpointRequest {
+  string id = 1;
+}
+
+message GetCheckpointResponse {
+  Checkpoint checkpoint = 1;
+}
+
+message GetCheckpointBySlugRequest {
+  string slug = 1;
+}
+
+message GetCheckpointBySlugResponse {
+  Checkpoint checkpoint = 1;
+}
+
+message CreateCheckpointRequest {
+  LocalizedText name = 1;
+  LocalizedText notes = 2;
+  Province province = 3;
+  CheckpointCategory category = 4;
+  GeoPoint location = 5;
+  SafetyLevel safety_level = 6;
+  LocalizedText safety_summary = 7;
+  repeated AccessType access_types = 8;
+  repeated Facility facilities = 9;
+  EntryFee entry_fee = 10;
+  SignalCoverage signal_coverage = 11;
+  repeated EmergencyContact emergency_contacts = 12;
+  repeated Photo photos = 13;
+  bool is_published = 14;
+}
+
+message CreateCheckpointResponse {
+  Checkpoint checkpoint = 1;
+}
+
+message UpdateCheckpointRequest {
+  string id = 1;
+  Checkpoint checkpoint = 2;
+  google.protobuf.FieldMask update_mask = 3;
+}
+
+message UpdateCheckpointResponse {
+  Checkpoint checkpoint = 1;
+}
+
+message VerifyCheckpointRequest {
+  string id = 1;
+  SafetyLevel safety_level = 2;
+  LocalizedText safety_summary = 3;
+}
+
+message VerifyCheckpointResponse {
+  Checkpoint checkpoint = 1;
+}
+
+message ConfirmCheckpointRequest {
+  string id = 1;
+}
+
+message ConfirmCheckpointResponse {
+  Checkpoint checkpoint = 1;
+}
+
+message DeleteCheckpointRequest {
+  string id = 1;
+}
+
+message DeleteCheckpointResponse {
+  bool deleted = 1;
+}
+
+service CheckpointService {
+  rpc ListCheckpoints(ListCheckpointsRequest) returns (ListCheckpointsResponse) {
+    option (google.api.http) = {get: "/v1/checkpoints"};
+  }
+
+  rpc GetCheckpoint(GetCheckpointRequest) returns (GetCheckpointResponse) {
+    option (google.api.http) = {get: "/v1/checkpoints/{id}"};
+  }
+
+  rpc GetCheckpointBySlug(GetCheckpointBySlugRequest) returns (GetCheckpointBySlugResponse) {
+    option (google.api.http) = {get: "/v1/checkpoints:by-slug/{slug}"};
+  }
+
+  rpc CreateCheckpoint(CreateCheckpointRequest) returns (CreateCheckpointResponse) {
+    option (google.api.http) = {
+      post: "/v1/checkpoints"
+      body: "*"
+    };
+  }
+
+  rpc UpdateCheckpoint(UpdateCheckpointRequest) returns (UpdateCheckpointResponse) {
+    option (google.api.http) = {
+      patch: "/v1/checkpoints/{id}"
+      body: "*"
+    };
+  }
+
+  rpc VerifyCheckpoint(VerifyCheckpointRequest) returns (VerifyCheckpointResponse) {
+    option (google.api.http) = {
+      post: "/v1/checkpoints/{id}:verify"
+      body: "*"
+    };
+  }
+
+  rpc ConfirmCheckpoint(ConfirmCheckpointRequest) returns (ConfirmCheckpointResponse) {
+    option (google.api.http) = {
+      post: "/v1/checkpoints/{id}:confirm"
+      body: "*"
+    };
+  }
+
+  rpc DeleteCheckpoint(DeleteCheckpointRequest) returns (DeleteCheckpointResponse) {
+    option (google.api.http) = {delete: "/v1/checkpoints/{id}"};
+  }
+}

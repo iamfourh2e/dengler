@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+import "google/api/annotations.proto";
+
+message ListBookmarksRequest {}
+
+message ListBookmarksResponse {
+  repeated string checkpoint_ids = 1;
+}
+
+message AddBookmarkRequest {
+  string checkpoint_id = 1;
+}
+
+message AddBookmarkResponse {
+  bool added = 1;
+}
+
+message RemoveBookmarkRequest {
+  string checkpoint_id = 1;
+}
+
+message RemoveBookmarkResponse {
+  bool removed = 1;
+}
+
+message SyncBookmarksRequest {
+  repeated string checkpoint_ids = 1;
+}
+
+message SyncBookmarksResponse {
+  repeated string checkpoint_ids = 1;
+}
+
+service BookmarkService {
+  rpc ListBookmarks(ListBookmarksRequest) returns (ListBookmarksResponse) {
+    option (google.api.http) = {get: "/v1/bookmarks"};
+  }
+
+  rpc AddBookmark(AddBookmarkRequest) returns (AddBookmarkResponse) {
+    option (google.api.http) = {post: "/v1/bookmarks/{checkpoint_id}"};
+  }
+
+  rpc RemoveBookmark(RemoveBookmarkRequest) returns (RemoveBookmarkResponse) {
+    option (google.api.http) = {delete: "/v1/bookmarks/{checkpoint_id}"};
+  }
+
+  rpc SyncBookmarks(SyncBookmarksRequest) returns (SyncBookmarksResponse) {
+    option (google.api.http) = {
+      post: "/v1/bookmarks:sync"
+      body: "*"
+    };
+  }
+}
