@@ -1,6 +1,7 @@
 import { PhoneCall, Shield } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { t } from "@/lib/i18n"
 import { formatEnumLabel, localize, type EmergencyContact, type Locale } from "@/api/types"
 
 export interface EmergencyContactsCardProps {
@@ -18,7 +19,7 @@ export function EmergencyContactsCard({ contacts, locale = "en", onAction }: Eme
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm font-semibold text-red-700 dark:text-red-300">
           <Shield className="size-4" />
-          Emergency Contacts
+          {t(locale, "emergencyContacts")}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-2">
@@ -45,7 +46,7 @@ export function EmergencyContactsCard({ contacts, locale = "en", onAction }: Eme
               }}
             >
               <PhoneCall className="mr-1.5 size-3.5" />
-              Call
+              {t(locale, "call")}
             </Button>
           </div>
         ))}

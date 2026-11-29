@@ -1,11 +1,21 @@
 import { Signal, SignalLow, WifiOff } from "lucide-react"
-import type { SignalCoverage, SignalStrength } from "@/api/types"
+import { t } from "@/lib/i18n"
+import type { Locale, SignalCoverage, SignalStrength } from "@/api/types"
 
 export interface SignalCoverageBadgeProps {
   coverage?: SignalCoverage
+  locale?: Locale
 }
 
-function StrengthPill({ carrier, strength }: { carrier: string; strength?: SignalStrength }) {
+function StrengthPill({
+  carrier,
+  strength,
+  locale,
+}: {
+  carrier: string
+  strength?: SignalStrength
+  locale: Locale
+}) {
   const s = strength ?? "SIGNAL_STRENGTH_NONE"
   const styles =
     s === "SIGNAL_STRENGTH_GOOD"
@@ -15,7 +25,12 @@ function StrengthPill({ carrier, strength }: { carrier: string; strength?: Signa
         : "bg-muted text-muted-foreground border-border"
 
   const Icon = s === "SIGNAL_STRENGTH_GOOD" ? Signal : s === "SIGNAL_STRENGTH_WEAK" ? SignalLow : WifiOff
-  const label = s === "SIGNAL_STRENGTH_GOOD" ? "Good" : s === "SIGNAL_STRENGTH_WEAK" ? "Weak" : "None"
+  const label =
+    s === "SIGNAL_STRENGTH_GOOD"
+      ? t(locale, "signalGood")
+      : s === "SIGNAL_STRENGTH_WEAK"
+        ? t(locale, "signalWeak")
+        : t(locale, "signalNone")
 
   return (
     <div className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-1.5 text-xs font-medium ${styles}`}>
@@ -29,12 +44,12 @@ function StrengthPill({ carrier, strength }: { carrier: string; strength?: Signa
 }
 
 /** A2UI Catalog Component: SignalCoverageBadge */
-export function SignalCoverageBadge({ coverage }: SignalCoverageBadgeProps) {
+export function SignalCoverageBadge({ coverage, locale = "en" }: SignalCoverageBadgeProps) {
   return (
     <div className="grid grid-cols-3 gap-2">
-      <StrengthPill carrier="Smart" strength={coverage?.smart} />
-      <StrengthPill carrier="Cellcard" strength={coverage?.cellcard} />
-      <StrengthPill carrier="Metfone" strength={coverage?.metfone} />
+      <StrengthPill carrier="Smart" strength={coverage?.smart} locale={locale} />
+      <StrengthPill carrier="Cellcard" strength={coverage?.cellcard} locale={locale} />
+      <StrengthPill carrier="Metfone" strength={coverage?.metfone} locale={locale} />
     </div>
   )
 }

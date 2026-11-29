@@ -1,15 +1,18 @@
 import { AlertTriangle, CheckCircle2, ShieldAlert } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import type { ReviewState, SafetyLevel } from "@/api/types"
+import { t } from "@/lib/i18n"
+import type { Locale, ReviewState, SafetyLevel } from "@/api/types"
 
 export function SafetyBadge({
   level,
   reviewState,
   isStale,
+  locale = "en",
 }: {
   level: SafetyLevel
   reviewState?: ReviewState
   isStale?: boolean
+  locale?: Locale
 }) {
   if (reviewState === "REVIEW_STATE_EXPIRED_PENDING_REVIEW") {
     return (
@@ -18,7 +21,7 @@ export function SafetyBadge({
         className="gap-1 border border-dashed border-red-400 bg-red-500/15 text-red-700 dark:text-red-300"
       >
         <AlertTriangle className="size-3" />
-        Expired — Pending Review
+        {t(locale, "expiredPending")}
       </Badge>
     )
   }
@@ -28,21 +31,21 @@ export function SafetyBadge({
       return (
         <Badge className="gap-1 border border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 className="size-3" />
-          Safe{isStale ? " (Unverified)" : ""}
+          {t(locale, "safe")}{isStale ? ` (${t(locale, "unverified")})` : ""}
         </Badge>
       )
     case "SAFETY_LEVEL_CAUTION":
       return (
         <Badge className="gap-1 border border-amber-500/30 bg-amber-500/15 text-amber-800 dark:text-amber-300">
           <AlertTriangle className="size-3" />
-          Caution{isStale ? " (Stale)" : ""}
+          {t(locale, "caution")}
         </Badge>
       )
     case "SAFETY_LEVEL_RESTRICTED":
       return (
         <Badge className="gap-1 border border-red-500/30 bg-red-500/15 text-red-700 dark:text-red-300">
           <ShieldAlert className="size-3" />
-          Restricted
+          {t(locale, "restricted")}
         </Badge>
       )
     default:

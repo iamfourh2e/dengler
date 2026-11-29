@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import * as maplibregl from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { Layers } from "lucide-react"
+import { Layers, Maximize2, Minimize2 } from "lucide-react"
 import type { Checkpoint, GeoPoint, SafetyLevel, SafetyZone } from "@/api/types"
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
@@ -138,6 +138,7 @@ export function CambodiaMap({
   className = "h-full w-full",
 }: CambodiaMapProps) {
   const [satellite, setSatellite] = useState(defaultSatellite)
+  const [expanded, setExpanded] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null)
@@ -407,9 +408,22 @@ export function CambodiaMap({
     pickMarkerRef.current = null
 
     if (selectedPoint) {
-      pickMarkerRef.current = new maplibregl.Marker({ color: "#2563eb" })
+      const marker = new maplibregl.Marker({
+        color: "#2563eb",
+        draggable: Boolean(onPickRef.current),
+      })
         .setLngLat([selectedPoint.lng, selectedPoint.lat])
         .addTo(map)
+      if (onPickRef.current) {
+        marker.on("dragend", () => {
+          const pos = marker.getLngLat()
+          onPickRef.current?.({
+            lng: Number(pos.lng.toFixed(6)),
+            lat: Number(pos.lat.toFixed(6)),
+          })
+        })
+      }
+      pickMarkerRef.current = marker
     }
 
     const src = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
@@ -439,18 +453,43 @@ export function CambodiaMap({
     }
   }, [satellite])
 
+  // Resize MapLibre canvas when expanded/collapsed
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const timer = window.setTimeout(() => map.resize(), 60)
+    return () => window.clearTimeout(timer)
+  }, [expanded])
+
   return (
-    <div className={`relative ${className}`}>
+    <div
+      className={
+        expanded
+          ? "fixed inset-4 z-[60] overflow-hidden rounded-3xl border bg-background shadow-2xl"
+          : `relative ${className}`
+      }
+    >
       <div ref={containerRef} className="h-full w-full" />
-      <button
-        type="button"
-        onClick={() => setSatellite((s) => !s)}
-        className="absolute top-3 left-3 z-10 inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
-        title="Toggle Street / Satellite imagery"
-      >
-        <Layers className="size-3.5" />
-        {satellite ? "Street Map" : "Satellite"}
-      </button>
+      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setSatellite((s) => !s)}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
+          title="Toggle Street / Satellite imagery"
+        >
+          <Layers className="size-3.5" />
+          {satellite ? "Street Map" : "Satellite"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setExpanded((e) => !e)}
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
+          title={expanded ? "Exit large map" : "Expand map"}
+        >
+          {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
+          {expanded ? "Done" : "Expand"}
+        </button>
+      </div>
     </div>
   )
 }

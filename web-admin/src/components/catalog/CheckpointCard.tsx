@@ -2,7 +2,8 @@ import { Bookmark, Clock, MapPin, ShieldCheck, ThumbsUp, Users } from "lucide-re
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
+import { t } from "@/lib/i18n"
+import { PROVINCES, formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
 
 export interface CheckpointCardProps {
@@ -21,9 +22,15 @@ export function CheckpointCard({
 }: CheckpointCardProps) {
   const verifiedDate = checkpoint.safety?.last_verified_at
     ? new Date(checkpoint.safety.last_verified_at).toLocaleDateString()
-    : "Unverified"
+    : t(locale, "unverified")
   const isVerifiedTrust = checkpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
   const confirms = checkpoint.safety.confirm_count ?? 0
+  const provinceObj = PROVINCES.find((p) => p.value === checkpoint.province)
+  const provinceLabel = provinceObj
+    ? locale === "km"
+      ? provinceObj.km
+      : provinceObj.label
+    : formatEnumLabel(checkpoint.province)
 
   return (
     <Card
@@ -36,7 +43,7 @@ export function CheckpointCard({
             <CardTitle className="truncate text-base">{localize(checkpoint.name, locale)}</CardTitle>
             <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
               <MapPin className="size-3" />
-              {formatEnumLabel(checkpoint.province)} · {formatEnumLabel(checkpoint.category)}
+              {provinceLabel} · {formatEnumLabel(checkpoint.category)}
             </p>
           </div>
           <Button
@@ -55,10 +62,10 @@ export function CheckpointCard({
       </CardHeader>
       <CardContent className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <SafetyBadge level={checkpoint.safety.status} isStale={checkpoint.safety.is_stale} />
+          <SafetyBadge level={checkpoint.safety.status} isStale={checkpoint.safety.is_stale} locale={locale} />
           <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
             {isVerifiedTrust ? <ShieldCheck className="size-3 text-emerald-600" /> : <Users className="size-3 text-blue-600" />}
-            {isVerifiedTrust ? "Verified" : "Community Reported"}
+            {isVerifiedTrust ? t(locale, "verified") : t(locale, "communityReported")}
           </Badge>
           {confirms > 0 && (
             <Badge variant="outline" className="gap-1 text-[11px] font-normal">

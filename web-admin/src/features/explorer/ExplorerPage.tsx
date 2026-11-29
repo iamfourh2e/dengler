@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query"
 import {
   Bookmark,
   Compass,
+  Crosshair,
   Globe,
   LogIn,
   LogOut,
@@ -20,6 +21,7 @@ import {
 import { API_BASE, api } from "@/api/client"
 import { queryKeys, useConfirmCheckpoint, useCreateSubmission, useMapBundle, useMe } from "@/api/queries"
 import { isFirebaseConfigured, signInWithGooglePopup, signOutFirebase } from "@/lib/firebase"
+import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
 import {
   CATEGORIES,
   PROVINCES,
@@ -88,7 +90,14 @@ export function ExplorerPage() {
   const createSubmission = useCreateSubmission()
   const confirmCheckpoint = useConfirmCheckpoint()
 
-  const [locale, setLocale] = useState<Locale>("en")
+  const [locale, setLocale] = useState<Locale>(() => loadSavedLocale())
+  const toggleLocale = () => {
+    setLocale((prev) => {
+      const next: Locale = prev === "en" ? "km" : "en"
+      saveLocale(next)
+      return next
+    })
+  }
   const [search, setSearch] = useState("")
   const [provinceFilter, setProvinceFilter] = useState<string>("ALL")
   const [safetyFilter, setSafetyFilter] = useState<string>("ALL")
@@ -160,6 +169,7 @@ export function ExplorerPage() {
   const [subNotes, setSubNotes] = useState("")
   const [subRadius, setSubRadius] = useState("1500")
   const [subPoint, setSubPoint] = useState<GeoPoint>({ lng: 104.18, lat: 10.61 })
+  const [subMapFocus, setSubMapFocus] = useState<{ lng: number; lat: number; zoom?: number } | null>(null)
   const [subSubmitterName, setSubSubmitterName] = useState("")
   const [subSubmitterContact, setSubSubmitterContact] = useState("")
   const [subPhotos, setSubPhotos] = useState<string[]>([])
@@ -248,23 +258,19 @@ export function ExplorerPage() {
             <div className="flex items-center gap-2">
               <h1 className="text-base font-semibold tracking-tight">Dengler</h1>
               <Badge variant="secondary" className="text-[11px]">
-                Cambodia Outdoor Safety Map
+                {t(locale, "badgeRegion")}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Verified tourism checkpoints, safety zones & emergency contacts
+              {t(locale, "appSubtitle")}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setLocale((l) => (l === "en" ? "km" : "en"))}
-          >
+          <Button variant="outline" size="sm" onClick={toggleLocale}>
             <Globe className="mr-1.5 size-3.5" />
-            {locale === "en" ? "EN / ខ្មែរ" : "ខ្មែរ / EN"}
+            {locale === "en" ? "EN → ខ្មែរ" : "ខ្មែរ → EN"}
           </Button>
           <Button
             size="sm"
@@ -275,7 +281,7 @@ export function ExplorerPage() {
             }}
           >
             <MapPinPlus className="mr-1.5 size-3.5" />
-            Suggest Spot / Hazard
+            {t(locale, "suggestSpot")}
           </Button>
           {me ? (
             <Button variant="outline" size="sm" disabled={authBusy} onClick={handleSignOut}>
@@ -286,14 +292,14 @@ export function ExplorerPage() {
             isFirebaseConfigured && (
               <Button variant="outline" size="sm" disabled={authBusy} onClick={handleGoogleSignIn}>
                 <LogIn className="mr-1.5 size-3.5" />
-                {authBusy ? "Signing in..." : "Google Sign-In"}
+                {authBusy ? t(locale, "signingIn") : t(locale, "googleSignIn")}
               </Button>
             )
           )}
           <Link to="/admin/approvals">
             <Button variant="secondary" size="sm">
               <ShieldCheck className="mr-1.5 size-3.5" />
-              Admin Portal
+              {t(locale, "adminPortal")}
             </Button>
           </Link>
         </div>
@@ -323,7 +329,7 @@ export function ExplorerPage() {
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={locale === "km" ? "ស្វែងរកទីតាំង..." : "Search waterfalls, trails, rangers..."}
+                placeholder={t(locale, "searchPlaceholder")}
                 className="pl-9"
               />
             </div>
@@ -333,7 +339,7 @@ export function ExplorerPage() {
                 <SelectTrigger className="w-full">
                   <SelectValue>
                     {provinceFilter === "ALL"
-                      ? "All Provinces"
+                      ? t(locale, "allProvinces")
                       : (() => {
                           const found = PROVINCES.find((p) => p.value === provinceFilter)
                           return found ? (locale === "km" ? found.km : found.label) : provinceFilter
@@ -341,7 +347,7 @@ export function ExplorerPage() {
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">All Provinces</SelectItem>
+                  <SelectItem value="ALL">{t(locale, "allProvinces")}</SelectItem>
                   {PROVINCES.map((p) => (
                     <SelectItem key={p.value} value={p.value}>
                       {locale === "km" ? p.km : p.label}
@@ -353,21 +359,29 @@ export function ExplorerPage() {
               <Select value={safetyFilter} onValueChange={(v) => setSafetyFilter(v ?? "ALL")}>
                 <SelectTrigger className="w-full">
                   <SelectValue>
-                    {safetyFilter === "ALL" ? "All Safety" : formatEnumLabel(safetyFilter)}
+                    {safetyFilter === "ALL"
+                      ? t(locale, "allSafety")
+                      : safetyFilter === "SAFETY_LEVEL_SAFE"
+                        ? t(locale, "safe")
+                        : safetyFilter === "SAFETY_LEVEL_CAUTION"
+                          ? t(locale, "caution")
+                          : t(locale, "restricted")}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">All Safety</SelectItem>
-                  <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
-                  <SelectItem value="SAFETY_LEVEL_CAUTION">Caution</SelectItem>
-                  <SelectItem value="SAFETY_LEVEL_RESTRICTED">Restricted</SelectItem>
+                  <SelectItem value="ALL">{t(locale, "allSafety")}</SelectItem>
+                  <SelectItem value="SAFETY_LEVEL_SAFE">{t(locale, "safe")}</SelectItem>
+                  <SelectItem value="SAFETY_LEVEL_CAUTION">{t(locale, "caution")}</SelectItem>
+                  <SelectItem value="SAFETY_LEVEL_RESTRICTED">{t(locale, "restricted")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
 
             <div className="flex items-center justify-between">
               <span className="text-xs text-muted-foreground">
-                {isLoading ? "Loading..." : `${filteredCheckpoints.length} checkpoints · ${filteredZones.length} zones`}
+                {isLoading
+                  ? t(locale, "loading")
+                  : `${filteredCheckpoints.length} ${t(locale, "checkpoints")} · ${filteredZones.length} ${t(locale, "zones")}`}
               </span>
               <Button
                 size="sm"
@@ -375,7 +389,7 @@ export function ExplorerPage() {
                 onClick={() => setSavedOnly((s) => !s)}
               >
                 <Bookmark className={`mr-1.5 size-3.5 ${savedOnly ? "fill-current" : ""}`} />
-                Saved ({bookmarks.length})
+                {t(locale, "saved")} ({bookmarks.length})
               </Button>
             </div>
           </div>
@@ -383,8 +397,12 @@ export function ExplorerPage() {
           <Tabs defaultValue="checkpoints" className="flex min-h-0 flex-1 flex-col">
             <div className="px-4 pt-3">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="checkpoints">Checkpoints ({filteredCheckpoints.length})</TabsTrigger>
-                <TabsTrigger value="zones">Safety Zones ({filteredZones.length})</TabsTrigger>
+                <TabsTrigger value="checkpoints">
+                  {t(locale, "checkpoints")} ({filteredCheckpoints.length})
+                </TabsTrigger>
+                <TabsTrigger value="zones">
+                  {t(locale, "safetyZones")} ({filteredZones.length})
+                </TabsTrigger>
               </TabsList>
             </div>
 
@@ -445,13 +463,13 @@ export function ExplorerPage() {
           {/* Map Legend */}
           <div className="pointer-events-none absolute bottom-4 left-4 flex flex-wrap gap-2 rounded-3xl bg-card/90 px-3.5 py-2 text-xs shadow-lg ring-1 ring-border backdrop-blur-md">
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-emerald-500" /> Safe
+              <span className="size-2.5 rounded-full bg-emerald-500" /> {t(locale, "safe")}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-amber-500" /> Caution
+              <span className="size-2.5 rounded-full bg-amber-500" /> {t(locale, "caution")}
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-red-500" /> Restricted / Expired
+              <span className="size-2.5 rounded-full bg-red-500" /> {t(locale, "restrictedExpired")}
             </span>
           </div>
         </main>
@@ -478,7 +496,7 @@ export function ExplorerPage() {
                     <Bookmark
                       className={`mr-1.5 size-3.5 ${bookmarks.includes(selectedCheckpoint.id) ? "fill-current" : ""}`}
                     />
-                    {bookmarks.includes(selectedCheckpoint.id) ? "Saved" : "Save"}
+                    {bookmarks.includes(selectedCheckpoint.id) ? t(locale, "saved") : t(locale, "save")}
                   </Button>
                 </div>
               </SheetHeader>
@@ -489,6 +507,7 @@ export function ExplorerPage() {
                     <SafetyBadge
                       level={selectedCheckpoint.safety.status}
                       isStale={selectedCheckpoint.safety.is_stale}
+                      locale={locale}
                     />
                     <Badge variant="secondary" className="gap-1 text-[11px]">
                       {selectedCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? (
@@ -497,15 +516,15 @@ export function ExplorerPage() {
                         <Users className="size-3 text-blue-600" />
                       )}
                       {selectedCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
-                        ? "Verified"
-                        : "Community Reported"}
+                        ? t(locale, "verified")
+                        : t(locale, "communityReported")}
                     </Badge>
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    Verified:{" "}
+                    {t(locale, "verified")}:{" "}
                     {selectedCheckpoint.safety.last_verified_at
                       ? new Date(selectedCheckpoint.safety.last_verified_at).toLocaleDateString()
-                      : "Unverified"}
+                      : t(locale, "unverified")}
                   </span>
                 </div>
                 {selectedCheckpoint.safety.summary?.en && (
@@ -513,7 +532,7 @@ export function ExplorerPage() {
                 )}
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <span className="text-xs text-muted-foreground">
-                    {selectedCheckpoint.safety.confirm_count ?? 0} traveler confirmations
+                    {selectedCheckpoint.safety.confirm_count ?? 0} {t(locale, "travelerConfirmations")}
                   </span>
                   <Button
                     size="sm"
@@ -536,7 +555,7 @@ export function ExplorerPage() {
                     }}
                   >
                     <ThumbsUp className="mr-1.5 size-3.5" />
-                    {me ? "Confirm Accurate" : "Sign in & Confirm"}
+                    {me ? t(locale, "confirmAccurate") : t(locale, "signInAndConfirm")}
                   </Button>
                 </div>
                 {confirmFeedback && (
@@ -560,7 +579,7 @@ export function ExplorerPage() {
               {selectedCheckpoint.notes?.en && (
                 <div>
                   <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                    Overview & Field Notes
+                    {t(locale, "overviewNotes")}
                   </h3>
                   <p className="text-sm leading-relaxed">{localize(selectedCheckpoint.notes, locale)}</p>
                 </div>
@@ -568,16 +587,16 @@ export function ExplorerPage() {
 
               <div>
                 <h3 className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  Cambodia Mobile Signal Coverage
+                  {t(locale, "mobileSignal")}
                 </h3>
-                <SignalCoverageBadge coverage={selectedCheckpoint.signal_coverage} />
+                <SignalCoverageBadge coverage={selectedCheckpoint.signal_coverage} locale={locale} />
               </div>
 
               {(selectedCheckpoint.access_types?.length || selectedCheckpoint.facilities?.length) && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                      Access
+                      {t(locale, "access")}
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
                       {(selectedCheckpoint.access_types ?? []).map((a) => (
@@ -589,7 +608,7 @@ export function ExplorerPage() {
                   </div>
                   <div>
                     <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                      Facilities
+                      {t(locale, "facilities")}
                     </h3>
                     <div className="flex flex-wrap gap-1.5">
                       {(selectedCheckpoint.facilities ?? []).map((f) => (
@@ -604,9 +623,9 @@ export function ExplorerPage() {
 
               {selectedCheckpoint.entry_fee && (
                 <div className="rounded-2xl border p-3 text-xs">
-                  <span className="font-semibold">Entry Fee: </span>
-                  Local {selectedCheckpoint.entry_fee.local_khr?.toLocaleString() ?? 0} KHR · Foreigner $
-                  {selectedCheckpoint.entry_fee.foreigner_usd ?? 0} USD
+                  <span className="font-semibold">{t(locale, "entryFee")}: </span>
+                  {t(locale, "localFee")} {selectedCheckpoint.entry_fee.local_khr?.toLocaleString() ?? 0} KHR ·{" "}
+                  {t(locale, "foreignerFee")} ${selectedCheckpoint.entry_fee.foreigner_usd ?? 0} USD
                 </div>
               )}
 
@@ -619,7 +638,7 @@ export function ExplorerPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs text-muted-foreground">
-                  Coords: {selectedCheckpoint.location.lat.toFixed(4)}, {selectedCheckpoint.location.lng.toFixed(4)}
+                  {t(locale, "coords")}: {selectedCheckpoint.location.lat.toFixed(4)}, {selectedCheckpoint.location.lng.toFixed(4)}
                 </span>
                 <div className="flex items-center gap-2">
                   <Button
@@ -634,7 +653,7 @@ export function ExplorerPage() {
                     }}
                   >
                     <Navigation className="mr-1.5 size-3.5" />
-                    Get Directions
+                    {t(locale, "getDirections")}
                   </Button>
                   <Button
                     variant="outline"
@@ -648,7 +667,7 @@ export function ExplorerPage() {
                       setSuggestOpen(true)
                     }}
                   >
-                    Report Update
+                    {t(locale, "reportUpdate")}
                   </Button>
                 </div>
               </div>
@@ -659,197 +678,259 @@ export function ExplorerPage() {
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
       <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle>Suggest a Checkpoint or Safety Update</DialogTitle>
             <DialogDescription>
-              All public requests go to our authorized Approval Queue for ranger/admin verification before appearing on the map.
+              Click or drag the blue pin on the map (or click Expand for full screen). All requests go to our Approval Queue before publishing.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Request Type</Label>
-                <Select value={subType} onValueChange={(v) => v && setSubType(v as SubmissionType)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">New Checkpoint</SelectItem>
-                    <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">Update Checkpoint Safety</SelectItem>
-                    <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">New Hazard / Safety Zone</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Province</Label>
-                <Select value={subProvince} onValueChange={(v) => v && setSubProvince(v as Province)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PROVINCES.map((p) => (
-                      <SelectItem key={p.value} value={p.value}>
-                        {p.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Place / Zone Name (EN) *</Label>
-                <Input value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder="e.g. Secret Lake" />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Name (Khmer — optional)</Label>
-                <Input value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder="ឧ. ទំនប់ប្រឡាយទឹកឈូ" />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Safety Level</Label>
-                <Select value={subSafety} onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
-                    <SelectItem value="SAFETY_LEVEL_CAUTION">Caution</SelectItem>
-                    <SelectItem value="SAFETY_LEVEL_RESTRICTED">Restricted / Danger</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* Left Column: Details Form */}
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Zone Radius (meters)</Label>
-                  <Input
-                    type="number"
-                    min={10}
-                    max={50000}
-                    value={subRadius}
-                    onChange={(e) => setSubRadius(e.target.value)}
-                  />
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <Label>Category</Label>
-                  <Select value={subCategory} onValueChange={(v) => v && setSubCategory(v as CheckpointCategory)}>
+                  <Label>Request Type</Label>
+                  <Select value={subType} onValueChange={(v) => v && setSubType(v as SubmissionType)}>
                     <SelectTrigger className="w-full">
-                      <SelectValue />
+                      <SelectValue>{formatEnumLabel(subType)}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {CATEGORIES.map((c) => (
-                        <SelectItem key={c.value} value={c.value}>
-                          {c.label}
+                      <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">New Checkpoint</SelectItem>
+                      <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">Update Checkpoint Safety</SelectItem>
+                      <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">New Hazard / Safety Zone</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Province</Label>
+                  <Select value={subProvince} onValueChange={(v) => v && setSubProvince(v as Province)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {PROVINCES.find((p) => p.value === subProvince)?.label ?? formatEnumLabel(subProvince)}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PROVINCES.map((p) => (
+                        <SelectItem key={p.value} value={p.value}>
+                          {p.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-              )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Place / Zone Name (EN) *</Label>
+                  <Input value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder="e.g. Secret Lake" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Name (Khmer — optional)</Label>
+                  <Input value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder="ឧ. ទំនប់ប្រឡាយទឹកឈូ" />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Safety Level</Label>
+                  <Select value={subSafety} onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue>{formatEnumLabel(subSafety)}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
+                      <SelectItem value="SAFETY_LEVEL_CAUTION">Caution</SelectItem>
+                      <SelectItem value="SAFETY_LEVEL_RESTRICTED">Restricted / Danger</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                {subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? (
+                  <div className="space-y-1.5">
+                    <Label>Zone Radius (meters)</Label>
+                    <Input
+                      type="number"
+                      min={10}
+                      max={50000}
+                      value={subRadius}
+                      onChange={(e) => setSubRadius(e.target.value)}
+                    />
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Label>Category</Label>
+                    <Select value={subCategory} onValueChange={(v) => v && setSubCategory(v as CheckpointCategory)}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue>
+                          {CATEGORIES.find((c) => c.value === subCategory)?.label ?? formatEnumLabel(subCategory)}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CATEGORIES.map((c) => (
+                          <SelectItem key={c.value} value={c.value}>
+                            {c.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Safety Summary / Ground Condition *</Label>
+                <Textarea
+                  value={subSummary}
+                  onChange={(e) => setSubSummary(e.target.value)}
+                  placeholder="e.g. Muddy road after rain, 4x4 recommended, strong current..."
+                  rows={2}
+                />
+              </div>
+
+              <div className="space-y-2 rounded-2xl border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs">
+                    <Upload className="size-4 text-muted-foreground" />
+                    <span>
+                      {subUploading
+                        ? "Uploading photos..."
+                        : `Attach photo evidence (${subPhotos.length}/4, max 5MB each)`}
+                    </span>
+                  </div>
+                  <Input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={subUploading || subPhotos.length >= 4}
+                    className="w-40 text-xs"
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files ?? []).slice(0, 4 - subPhotos.length)
+                      if (files.length === 0) return
+                      setSubUploading(true)
+                      try {
+                        const uploaded: string[] = []
+                        for (const file of files) {
+                          const res = await api.uploadPublicMedia(file)
+                          uploaded.push(res.url)
+                        }
+                        setSubPhotos((prev) => [...prev, ...uploaded])
+                      } catch (err) {
+                        setSubFeedback(err instanceof Error ? err.message : "Photo upload failed")
+                      } finally {
+                        setSubUploading(false)
+                        e.target.value = ""
+                      }
+                    }}
+                  />
+                </div>
+                {subPhotos.length > 0 && (
+                  <div className="grid grid-cols-4 gap-2 pt-1">
+                    {subPhotos.map((url, idx) => (
+                      <div key={idx} className="relative overflow-hidden rounded-xl border">
+                        <img
+                          src={url.startsWith("http") ? url : `${API_BASE}${url}`}
+                          alt=""
+                          className="h-16 w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setSubPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute top-1 right-1 rounded-full bg-black/60 p-0.5 text-white"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Your Name (optional)</Label>
+                  <Input value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Phone / Email (optional)</Label>
+                  <Input value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="+855-..." />
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <Label>Click Map to Set Location ({subPoint.lat.toFixed(4)}, {subPoint.lng.toFixed(4)})</Label>
-              <div className="h-44 overflow-hidden rounded-2xl border">
+            {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng */}
+            <div className="flex flex-col space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label>Pick Exact Location (click or drag pin)</Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (!navigator.geolocation) return
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        const pt = {
+                          lat: Number(pos.coords.latitude.toFixed(6)),
+                          lng: Number(pos.coords.longitude.toFixed(6)),
+                        }
+                        setSubPoint(pt)
+                        setSubMapFocus({ ...pt, zoom: 15 })
+                      },
+                      () => setSubFeedback("Could not access GPS location"),
+                      { enableHighAccuracy: true, timeout: 10000 }
+                    )
+                  }}
+                >
+                  <Crosshair className="mr-1.5 size-3.5" />
+                  Use My GPS
+                </Button>
+              </div>
+
+              <div className="h-[360px] flex-1 overflow-hidden rounded-2xl border lg:min-h-[420px]">
                 <CambodiaMap
                   selectedPoint={subPoint}
+                  focusTarget={subMapFocus}
                   previewRadiusM={subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? Number(subRadius) : undefined}
                   onPickLocation={setSubPoint}
                 />
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label>Safety Summary / Ground Condition *</Label>
-              <Textarea
-                value={subSummary}
-                onChange={(e) => setSubSummary(e.target.value)}
-                placeholder="e.g. Muddy road after rain, 4x4 recommended, strong current..."
-                rows={2}
-              />
-            </div>
-
-            <div className="space-y-2 rounded-2xl border p-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs">
-                  <Upload className="size-4 text-muted-foreground" />
-                  <span>
-                    {subUploading
-                      ? "Uploading photos..."
-                      : `Attach photo evidence (${subPhotos.length}/4, max 5MB each)`}
-                  </span>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Latitude</Label>
+                  <Input
+                    type="number"
+                    step="0.0001"
+                    value={subPoint.lat}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value)
+                      if (Number.isFinite(val)) setSubPoint((p) => ({ ...p, lat: val }))
+                    }}
+                  />
                 </div>
-                <Input
-                  type="file"
-                  multiple
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={subUploading || subPhotos.length >= 4}
-                  className="w-44 text-xs"
-                  onChange={async (e) => {
-                    const files = Array.from(e.target.files ?? []).slice(0, 4 - subPhotos.length)
-                    if (files.length === 0) return
-                    setSubUploading(true)
-                    try {
-                      const uploaded: string[] = []
-                      for (const file of files) {
-                        const res = await api.uploadPublicMedia(file)
-                        uploaded.push(res.url)
-                      }
-                      setSubPhotos((prev) => [...prev, ...uploaded])
-                    } catch (err) {
-                      setSubFeedback(err instanceof Error ? err.message : "Photo upload failed")
-                    } finally {
-                      setSubUploading(false)
-                      e.target.value = ""
-                    }
-                  }}
-                />
-              </div>
-              {subPhotos.length > 0 && (
-                <div className="grid grid-cols-4 gap-2 pt-1">
-                  {subPhotos.map((url, idx) => (
-                    <div key={idx} className="relative overflow-hidden rounded-xl border">
-                      <img
-                        src={url.startsWith("http") ? url : `${API_BASE}${url}`}
-                        alt=""
-                        className="h-16 w-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setSubPhotos((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute top-1 right-1 rounded-full bg-black/60 p-0.5 text-white"
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  ))}
+                <div className="space-y-1">
+                  <Label className="text-xs text-muted-foreground">Longitude</Label>
+                  <Input
+                    type="number"
+                    step="0.0001"
+                    value={subPoint.lng}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value)
+                      if (Number.isFinite(val)) setSubPoint((p) => ({ ...p, lng: val }))
+                    }}
+                  />
                 </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Your Name (optional)</Label>
-                <Input value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Phone / Email (optional)</Label>
-                <Input value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="+855-..." />
               </div>
             </div>
-
-            {subFeedback && (
-              <Alert className="rounded-2xl">
-                <AlertDescription className="text-xs">{subFeedback}</AlertDescription>
-              </Alert>
-            )}
           </div>
+
+          {subFeedback && (
+            <Alert className="rounded-2xl">
+              <AlertDescription className="text-xs">{subFeedback}</AlertDescription>
+            </Alert>
+          )}
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setSuggestOpen(false)}>
