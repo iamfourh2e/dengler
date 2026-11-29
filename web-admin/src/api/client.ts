@@ -77,6 +77,20 @@ export const api = {
     })
   },
 
+  async register(email: string, password: string, displayName?: string): Promise<{ user: UserProfile }> {
+    return request<{ user: UserProfile }>("/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password, display_name: displayName ?? "" }),
+    })
+  },
+
+  async guestSignIn(displayName?: string): Promise<{ user: UserProfile }> {
+    return request<{ user: UserProfile }>("/v1/auth/guest", {
+      method: "POST",
+      body: JSON.stringify({ display_name: displayName ?? "" }),
+    })
+  },
+
   async googleSignIn(idToken: string): Promise<{ user: UserProfile }> {
     return request<{ user: UserProfile }>("/v1/auth/google", {
       method: "POST",
@@ -92,10 +106,8 @@ export const api = {
     try {
       const res = await request<{ user: UserProfile }>("/v1/auth/me")
       return res.user
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        return null
-      }
+    } catch {
+      // 401 = not signed in; network errors (backend offline) also return null silently
       return null
     }
   },

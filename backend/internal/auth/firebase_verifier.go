@@ -38,8 +38,14 @@ func (v *FirebaseTokenVerifier) Verify(ctx context.Context, rawToken string) (*G
 	emailVerified, _ := tok.Claims["email_verified"].(bool)
 	name, _ := tok.Claims["name"].(string)
 	picture, _ := tok.Claims["picture"].(string)
-	if email == "" || tok.UID == "" || !emailVerified {
-		return nil, fmt.Errorf("firebase token missing uid or verified email")
+	if tok.UID == "" {
+		return nil, fmt.Errorf("firebase token missing uid")
+	}
+	if tok.Firebase.SignInProvider == "google.com" && (email == "" || !emailVerified) {
+		return nil, fmt.Errorf("google token missing verified email")
+	}
+	if email == "" {
+		email = tok.UID + "@facebook.local"
 	}
 	if name == "" {
 		name = strings.Split(email, "@")[0]

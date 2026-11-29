@@ -35,6 +35,8 @@ const (
 var (
 	ErrUserNotFound       = errors.New("user not found")
 	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrEmailExists        = errors.New("an account with this email already exists")
+	ErrInvalidInput       = errors.New("invalid input")
 	ErrSessionRevoked     = errors.New("session revoked or expired")
 	ErrRateLimited        = errors.New("too many login attempts, please try again later")
 )

@@ -1,10 +1,11 @@
-const TILE_CACHE_NAME = "dengler-map-tiles-v1"
+const TILE_CACHE_NAME = "dengler-map-tiles-v2"
 const TILE_HOST_PATTERNS = [
   "mt0.google.com",
   "mt1.google.com",
   "mt2.google.com",
   "mt3.google.com",
   "tile.openstreetmap.org",
+  "tile.opentopomap.org",
   "elevation-tiles-prod",
 ]
 

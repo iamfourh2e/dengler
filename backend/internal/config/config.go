@@ -38,7 +38,7 @@ func Load() Config {
 		JWTSecret:               envOrDefault("JWT_SECRET", "dev-secret-change-in-production-min-32-chars"),
 		JWTExpiry:               24 * time.Hour,
 		GoogleClientID:          os.Getenv("GOOGLE_CLIENT_ID"),
-		FirebaseCredentialsFile: envOrDefault("FIREBASE_CREDENTIALS_FILE", "./secrets/firebase-admin.json"),
+		FirebaseCredentialsFile: firstExistingEnvOrDefault("FIREBASE_CREDENTIALS_FILE", "./secrets/firebase-admin.json", "./secret/firebase-admin.json"),
 		AdminOrigins:            origins,
 		MediaDir:       envOrDefault("MEDIA_DIR", "./data/media"),
 		SecureCookie:   strings.EqualFold(os.Getenv("SECURE_COOKIE"), "true"),
@@ -50,4 +50,19 @@ func envOrDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func firstExistingEnvOrDefault(key string, candidates ...string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	for _, c := range candidates {
+		if _, err := os.Stat(c); err == nil {
+			return c
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return ""
 }

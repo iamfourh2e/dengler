@@ -50,6 +50,12 @@ func (h *Handler) CreateSubmission(ctx context.Context, req *denglerv1.CreateSub
 		}
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
+	// Auto-verify & publish immediately when submitted by an authenticated user (Guest, Account, Google/Facebook, or Staff).
+	if p, ok := auth.FromContext(ctx); ok {
+		if approved, appErr := h.svc.Approve(ctx, sub.ID, p.UserID, nil, "Auto-verified on submit", "COMMUNITY_REPORTED"); appErr == nil {
+			sub = approved
+		}
+	}
 	return &denglerv1.CreateSubmissionResponse{Submission: sub.ToProto()}, nil
 }
 

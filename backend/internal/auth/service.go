@@ -111,6 +111,70 @@ func (s *Service) Login(ctx context.Context, email, password, rateLimitKey strin
 	return s.issueSession(ctx, user)
 }
 
+// Register creates a standard USER account with email + Argon2id password and issues a session.
+func (s *Service) Register(ctx context.Context, email, password, displayName, rateLimitKey string) (*AuthResult, error) {
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if !strings.Contains(normEmail, "@") || len(password) < 6 {
+		return nil, fmt.Errorf("%w: valid email and password (min 6 chars) required", ErrInvalidInput)
+	}
+	if !s.loginLimiter.Allow("reg:" + rateLimitKey) {
+		return nil, ErrRateLimited
+	}
+
+	_, err := s.repo.GetUserByEmail(ctx, normEmail)
+	if err == nil {
+		return nil, ErrEmailExists
+	}
+	if !errors.Is(err, ErrUserNotFound) {
+		return nil, err
+	}
+
+	hash, err := HashPassword(password)
+	if err != nil {
+		return nil, fmt.Errorf("hash password: %w", err)
+	}
+
+	name := strings.TrimSpace(displayName)
+	if name == "" {
+		name = strings.Split(normEmail, "@")[0]
+	}
+
+	user, err := s.repo.UpsertUser(ctx, &User{
+		Email:        normEmail,
+		PasswordHash: hash,
+		DisplayName:  name,
+		Role:         RoleUser,
+		IsActive:     true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.issueSession(ctx, user)
+}
+
+// GuestSignIn creates a temporary USER session with no password or external OAuth required.
+func (s *Service) GuestSignIn(ctx context.Context, displayName, rateLimitKey string) (*AuthResult, error) {
+	if !s.loginLimiter.Allow("guest:" + rateLimitKey) {
+		return nil, ErrRateLimited
+	}
+
+	name := strings.TrimSpace(displayName)
+	if name == "" {
+		name = "Guest Traveler"
+	}
+	guestID := uuid.NewString()[:8]
+	user, err := s.repo.UpsertUser(ctx, &User{
+		Email:       fmt.Sprintf("guest-%s@guest.dengler.local", guestID),
+		DisplayName: name,
+		Role:        RoleUser,
+		IsActive:    true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.issueSession(ctx, user)
+}
+
 func (s *Service) GoogleSignIn(ctx context.Context, rawIDToken string) (*AuthResult, error) {
 	if strings.TrimSpace(rawIDToken) == "" {
 		return nil, ErrInvalidCredentials

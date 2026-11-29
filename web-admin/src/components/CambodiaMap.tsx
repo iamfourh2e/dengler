@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import * as maplibregl from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { Box, Layers, Maximize2, Minimize2 } from "lucide-react"
+import { Box, Check, ChevronDown, Layers, Maximize2, Minimize2 } from "lucide-react"
 import type { Checkpoint, GeoPoint, SafetyLevel, SafetyZone } from "@/api/types"
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
@@ -11,11 +11,104 @@ const TILE_URL =
   (import.meta.env.VITE_MAP_TILE_URL as string | undefined) ||
   "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
-const GOOGLE_SATELLITE_TILES = [
-  "https://mt0.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-  "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-  "https://mt2.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-  "https://mt3.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+export type MapStyleId =
+  | "osm"
+  | "google_satellite"
+  | "google_hybrid"
+  | "google_terrain"
+  | "opentopo"
+  | "google_dark"
+
+interface MapStyleOption {
+  id: MapStyleId
+  label: string
+  sublabel: string
+  layerId: string
+  tiles: string[]
+  maxzoom: number
+  attribution: string
+  paint?: maplibregl.RasterLayerSpecification["paint"]
+}
+
+const MAP_STYLES: MapStyleOption[] = [
+  {
+    id: "osm",
+    label: "Street Map",
+    sublabel: "OpenStreetMap",
+    layerId: "osm-tiles",
+    tiles: [TILE_URL],
+    maxzoom: 19,
+    attribution: "© OpenStreetMap contributors",
+  },
+  {
+    id: "google_satellite",
+    label: "Google Satellite",
+    sublabel: "Pure imagery",
+    layerId: "google-satellite-tiles",
+    tiles: [
+      "https://mt0.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
+    ],
+    maxzoom: 21,
+    attribution: "Map data © Google",
+  },
+  {
+    id: "google_hybrid",
+    label: "Google Hybrid",
+    sublabel: "Satellite + Labels",
+    layerId: "google-hybrid-tiles",
+    tiles: [
+      "https://mt0.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+    ],
+    maxzoom: 21,
+    attribution: "Map data © Google",
+  },
+  {
+    id: "google_terrain",
+    label: "Google Terrain",
+    sublabel: "Relief & Roads",
+    layerId: "google-terrain-tiles",
+    tiles: [
+      "https://mt0.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
+    ],
+    maxzoom: 20,
+    attribution: "Map data © Google",
+  },
+  {
+    id: "opentopo",
+    label: "Topo / Outdoor",
+    sublabel: "Hiking contours",
+    layerId: "opentopo-tiles",
+    tiles: [
+      "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+      "https://b.tile.opentopomap.org/{z}/{x}/{y}.png",
+      "https://c.tile.opentopomap.org/{z}/{x}/{y}.png",
+    ],
+    maxzoom: 17,
+    attribution: "© OpenTopoMap (CC-BY-SA)",
+  },
+  {
+    id: "google_dark",
+    label: "Google Dark Mode",
+    sublabel: "Dark + Crisp Labels",
+    layerId: "google-dark-tiles",
+    tiles: [
+      "https://mt0.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
+    ],
+    maxzoom: 21,
+    attribution: "Map data © Google",
+  },
 ]
 
 const TERRAIN_DEM_URL =
@@ -129,7 +222,10 @@ export interface CambodiaMapProps {
   focusTarget?: { lng: number; lat: number; zoom?: number } | null
   onSelectCheckpoint?: (cp: Checkpoint) => void
   onPickLocation?: (pt: GeoPoint) => void
+  onStyleChange?: (style: MapStyleId) => void
+  onViewChange?: (view: { lng: number; lat: number; zoom: number }) => void
   defaultSatellite?: boolean
+  defaultStyle?: MapStyleId
   className?: string
 }
 
@@ -141,19 +237,31 @@ export function CambodiaMap({
   focusTarget,
   onSelectCheckpoint,
   onPickLocation,
+  onStyleChange,
+  onViewChange,
   defaultSatellite = false,
+  defaultStyle,
   className = "h-full w-full",
 }: CambodiaMapProps) {
-  const [satellite, setSatellite] = useState(defaultSatellite)
-  const [is3D, setIs3D] = useState(true)
+  const [mapStyle, setMapStyle] = useState<MapStyleId>(
+    defaultStyle ?? (defaultSatellite ? "google_satellite" : "osm")
+  )
+  const [styleMenuOpen, setStyleMenuOpen] = useState(false)
+  const [is3D, setIs3D] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const styleMenuRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null)
   const is3DRef = useRef(is3D)
+  const mapStyleRef = useRef(mapStyle)
 
   const onPickRef = useRef(onPickLocation)
   const onSelectRef = useRef(onSelectCheckpoint)
+  const onStyleChangeRef = useRef(onStyleChange)
+  const onViewChangeRef = useRef(onViewChange)
+  const initialFocusRef = useRef(focusTarget)
+  const skipInitialFlyRef = useRef(Boolean(focusTarget))
   const checkpointByIdRef = useRef<Map<string, Checkpoint>>(new Map())
   const checkpointsRef = useRef<Checkpoint[]>(checkpoints)
   const safetyZonesRef = useRef<SafetyZone[]>(safetyZones)
@@ -162,16 +270,62 @@ export function CambodiaMap({
 
   useEffect(() => {
     is3DRef.current = is3D
+    mapStyleRef.current = mapStyle
     onPickRef.current = onPickLocation
     onSelectRef.current = onSelectCheckpoint
+    onStyleChangeRef.current = onStyleChange
+    onViewChangeRef.current = onViewChange
     checkpointsRef.current = checkpoints
     safetyZonesRef.current = safetyZones
     selectedPointRef.current = selectedPoint
     previewRadiusRef.current = previewRadiusM
-  }, [is3D, onPickLocation, onSelectCheckpoint, checkpoints, safetyZones, selectedPoint, previewRadiusM])
+  }, [
+    is3D,
+    mapStyle,
+    onPickLocation,
+    onSelectCheckpoint,
+    onStyleChange,
+    onViewChange,
+    checkpoints,
+    safetyZones,
+    selectedPoint,
+    previewRadiusM,
+  ])
+
+  useEffect(() => {
+    if (!styleMenuOpen) return
+    const handlePointerDown = (e: MouseEvent) => {
+      if (styleMenuRef.current && !styleMenuRef.current.contains(e.target as Node)) {
+        setStyleMenuOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown)
+    return () => document.removeEventListener("mousedown", handlePointerDown)
+  }, [styleMenuOpen])
 
   useEffect(() => {
     if (!containerRef.current) return
+
+    const basemapSources = Object.fromEntries(
+      MAP_STYLES.map((s) => [
+        s.id,
+        {
+          type: "raster" as const,
+          tiles: s.tiles,
+          tileSize: 256,
+          maxzoom: s.maxzoom,
+          attribution: s.attribution,
+        },
+      ])
+    )
+
+    const basemapLayers: maplibregl.LayerSpecification[] = MAP_STYLES.map((s) => ({
+      id: s.layerId,
+      type: "raster",
+      source: s.id,
+      layout: { visibility: s.id === mapStyleRef.current ? "visible" : "none" },
+      ...(s.paint ? { paint: s.paint } : {}),
+    }))
 
     // Declare all GeoJSON sources & WebGL layers directly in the initial style
     // so points and safety zones render on Frame 1 without waiting for map.on("load").
@@ -181,20 +335,7 @@ export function CambodiaMap({
         version: 8,
         glyphs: GLYPHS_URL,
         sources: {
-          osm: {
-            type: "raster",
-            tiles: [TILE_URL],
-            tileSize: 256,
-            maxzoom: 19,
-            attribution: "© OpenStreetMap contributors",
-          },
-          satellite: {
-            type: "raster",
-            tiles: GOOGLE_SATELLITE_TILES,
-            tileSize: 256,
-            maxzoom: 21,
-            attribution: "Map data © Google",
-          },
+          ...basemapSources,
           "terrain-dem": {
             type: "raster-dem",
             tiles: [TERRAIN_DEM_URL],
@@ -227,22 +368,17 @@ export function CambodiaMap({
         },
         layers: [
           {
-            id: "osm-tiles",
-            type: "raster",
-            source: "osm",
-            layout: { visibility: defaultSatellite ? "none" : "visible" },
+            id: "google-dark-bg",
+            type: "background",
+            layout: { visibility: mapStyleRef.current === "google_dark" ? "visible" : "none" },
+            paint: { "background-color": "#0f172a" },
           },
-          {
-            id: "satellite-tiles",
-            type: "raster",
-            source: "satellite",
-            layout: { visibility: defaultSatellite ? "visible" : "none" },
-          },
+          ...basemapLayers,
           {
             id: "terrain-hillshade",
             type: "hillshade",
             source: "hillshade-dem",
-            layout: { visibility: "visible" },
+            layout: { visibility: "none" },
             paint: {
               "hillshade-exaggeration": 0.35,
               "hillshade-shadow-color": "#1e293b",
@@ -253,7 +389,7 @@ export function CambodiaMap({
             id: "safety-zones-fill",
             type: "fill",
             source: "safety-zones",
-            layout: { visibility: "none" },
+            layout: { visibility: "visible" },
             paint: {
               "fill-color": ["get", "color"],
               "fill-opacity": 0.22,
@@ -263,7 +399,7 @@ export function CambodiaMap({
             id: "safety-zones-extrusion",
             type: "fill-extrusion",
             source: "safety-zones",
-            layout: { visibility: "visible" },
+            layout: { visibility: "none" },
             paint: {
               "fill-extrusion-color": ["get", "color"],
               "fill-extrusion-height": 220,
@@ -351,10 +487,6 @@ export function CambodiaMap({
             },
           },
         ],
-        terrain: {
-          source: "terrain-dem",
-          exaggeration: 1.6,
-        },
         sky: {
           "sky-color": "#7dd3fc",
           "horizon-color": "#e0f2fe",
@@ -363,12 +495,14 @@ export function CambodiaMap({
           "fog-ground-blend": 0.6,
         },
       },
-      center: CAMBODIA_CENTER,
-      zoom: 6.6,
+      center: initialFocusRef.current
+        ? [initialFocusRef.current.lng, initialFocusRef.current.lat]
+        : CAMBODIA_CENTER,
+      zoom: initialFocusRef.current?.zoom ?? 6.4,
       minZoom: 4,
       maxZoom: 21,
-      pitch: 48,
-      bearing: -12,
+      pitch: 0,
+      bearing: 0,
       maxPitch: 75,
       maxTileCacheSize: 512,
       refreshExpiredTiles: false,
@@ -396,18 +530,27 @@ export function CambodiaMap({
       const pvSrc = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
       pvSrc?.setData(buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current))
 
-      if (!is3DRef.current) {
-        map.setTerrain(null)
+      if (map.getLayer("google-dark-bg")) {
+        map.setLayoutProperty("google-dark-bg", "visibility", mapStyleRef.current === "google_dark" ? "visible" : "none")
+      }
+      for (const s of MAP_STYLES) {
+        if (map.getLayer(s.layerId)) {
+          map.setLayoutProperty(s.layerId, "visibility", s.id === mapStyleRef.current ? "visible" : "none")
+        }
+      }
+
+      if (is3DRef.current) {
+        map.setTerrain({ source: "terrain-dem", exaggeration: 1.6 })
         if (map.getLayer("terrain-hillshade")) {
-          map.setLayoutProperty("terrain-hillshade", "visibility", "none")
+          map.setLayoutProperty("terrain-hillshade", "visibility", "visible")
         }
         if (map.getLayer("safety-zones-extrusion")) {
-          map.setLayoutProperty("safety-zones-extrusion", "visibility", "none")
+          map.setLayoutProperty("safety-zones-extrusion", "visibility", "visible")
         }
         if (map.getLayer("safety-zones-fill")) {
-          map.setLayoutProperty("safety-zones-fill", "visibility", "visible")
+          map.setLayoutProperty("safety-zones-fill", "visibility", "none")
         }
-        map.jumpTo({ pitch: 0, bearing: 0 })
+        map.jumpTo({ pitch: 48, bearing: -12 })
       }
     })
 
@@ -465,13 +608,23 @@ export function CambodiaMap({
       })
     })
 
+    map.on("moveend", () => {
+      if (!onViewChangeRef.current) return
+      const c = map.getCenter()
+      onViewChangeRef.current({
+        lng: Number(c.lng.toFixed(6)),
+        lat: Number(c.lat.toFixed(6)),
+        zoom: Number(map.getZoom().toFixed(2)),
+      })
+    })
+
     mapRef.current = map
     return () => {
       pickMarkerRef.current?.remove()
       map.remove()
       mapRef.current = null
     }
-  }, [defaultSatellite])
+  }, [])
 
   // Update safety zone circles when prop changes
   useEffect(() => {
@@ -530,6 +683,10 @@ export function CambodiaMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map || !focusTarget) return
+    if (skipInitialFlyRef.current) {
+      skipInitialFlyRef.current = false
+      return
+    }
     map.flyTo({
       center: [focusTarget.lng, focusTarget.lat],
       zoom: focusTarget.zoom ?? 11,
@@ -559,17 +716,19 @@ export function CambodiaMap({
     })
   }, [is3D])
 
-  // Toggle Street vs Satellite basemap visibility
+  // Switch active basemap style visibility
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    if (map.getLayer("osm-tiles")) {
-      map.setLayoutProperty("osm-tiles", "visibility", satellite ? "none" : "visible")
+    if (map.getLayer("google-dark-bg")) {
+      map.setLayoutProperty("google-dark-bg", "visibility", mapStyle === "google_dark" ? "visible" : "none")
     }
-    if (map.getLayer("satellite-tiles")) {
-      map.setLayoutProperty("satellite-tiles", "visibility", satellite ? "visible" : "none")
+    for (const s of MAP_STYLES) {
+      if (map.getLayer(s.layerId)) {
+        map.setLayoutProperty(s.layerId, "visibility", s.id === mapStyle ? "visible" : "none")
+      }
     }
-  }, [satellite])
+  }, [mapStyle])
 
   // Resize MapLibre canvas when expanded/collapsed
   useEffect(() => {
@@ -578,6 +737,8 @@ export function CambodiaMap({
     const timer = window.setTimeout(() => map.resize(), 60)
     return () => window.clearTimeout(timer)
   }, [expanded])
+
+  const activeStyleOption = MAP_STYLES.find((s) => s.id === mapStyle) ?? MAP_STYLES[0]
 
   return (
     <div
@@ -589,15 +750,49 @@ export function CambodiaMap({
     >
       <div ref={containerRef} className="h-full w-full" />
       <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setSatellite((s) => !s)}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
-          title="Toggle Street / Satellite imagery"
-        >
-          <Layers className="size-3.5" />
-          {satellite ? "Street Map" : "Satellite"}
-        </button>
+        <div ref={styleMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setStyleMenuOpen((o) => !o)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
+            title="Choose map style"
+          >
+            <Layers className="size-3.5" />
+            {activeStyleOption.label}
+            <ChevronDown className={`size-3.5 transition-transform ${styleMenuOpen ? "rotate-180" : ""}`} />
+          </button>
+          {styleMenuOpen && (
+            <div className="absolute top-full left-0 mt-1.5 w-52 overflow-hidden rounded-2xl border bg-card/95 p-1 shadow-xl ring-1 ring-border backdrop-blur-md">
+              {MAP_STYLES.map((styleOpt) => {
+                const selected = styleOpt.id === mapStyle
+                return (
+                  <button
+                    key={styleOpt.id}
+                    type="button"
+                    onClick={() => {
+                      setMapStyle(styleOpt.id)
+                      onStyleChangeRef.current?.(styleOpt.id)
+                      setStyleMenuOpen(false)
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                      selected
+                        ? "bg-primary/10 font-semibold text-primary"
+                        : "text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <div>
+                      <div>{styleOpt.label}</div>
+                      <div className="text-[10px] font-normal text-muted-foreground">
+                        {styleOpt.sublabel}
+                      </div>
+                    </div>
+                    {selected && <Check className="size-3.5 shrink-0 text-primary" />}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => setIs3D((v) => !v)}

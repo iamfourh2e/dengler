@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import {
@@ -15,13 +15,25 @@ import {
   Sparkles,
   ThumbsUp,
   Upload,
+  UserPlus,
   Users,
   X,
 } from "lucide-react"
 import { API_BASE, api } from "@/api/client"
 import { queryKeys, useConfirmCheckpoint, useCreateSubmission, useMapBundle, useMe } from "@/api/queries"
-import { isFirebaseConfigured, signInWithGooglePopup, signOutFirebase } from "@/lib/firebase"
+import {
+  isFirebaseConfigured,
+  signInWithFacebookPopup,
+  signInWithGooglePopup,
+  signOutFirebase,
+} from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
+import {
+  inferProvinceFromCoords,
+  isPointInCambodia,
+  lookupNearbyPlace,
+  type NearbyPlaceInfo,
+} from "@/lib/osm-lookup"
 import {
   CATEGORIES,
   PROVINCES,
@@ -35,7 +47,7 @@ import {
   type SafetyLevel,
   type SubmissionType,
 } from "@/api/types"
-import { CambodiaMap } from "@/components/CambodiaMap"
+import { CambodiaMap, type MapStyleId } from "@/components/CambodiaMap"
 import { CheckpointCard } from "@/components/catalog/CheckpointCard"
 import { EmergencyContactsCard } from "@/components/catalog/EmergencyContactsCard"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
@@ -62,13 +74,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
@@ -105,6 +110,11 @@ export function ExplorerPage() {
   const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks())
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
+  const [authDialogOpen, setAuthDialogOpen] = useState(false)
+  const [authMode, setAuthMode] = useState<"register" | "login">("register")
+  const [authName, setAuthName] = useState("")
+  const [authEmail, setAuthEmail] = useState("")
+  const [authPassword, setAuthPassword] = useState("")
   const [confirmFeedback, setConfirmFeedback] = useState<string | null>(null)
 
   // When signed in, load cloud bookmarks and merge any guest bookmarks.
@@ -129,15 +139,27 @@ export function ExplorerPage() {
     }
   }, [me])
 
-  const handleGoogleSignIn = async () => {
+  const handleSocialSignIn = async (provider: "google" | "facebook") => {
     setAuthError(null)
     setAuthBusy(true)
     try {
-      const idToken = await signInWithGooglePopup()
+      const idToken =
+        provider === "google"
+          ? await signInWithGooglePopup()
+          : await signInWithFacebookPopup()
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Google Sign-In failed")
+      const providerName = provider === "google" ? "Google" : "Facebook"
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setAuthError(
+        isNetwork
+          ? "Cannot reach server. Please start the backend and try again."
+          : err instanceof Error
+            ? err.message
+            : `${providerName} Sign-In failed`
+      )
     } finally {
       setAuthBusy(false)
     }
@@ -146,9 +168,58 @@ export function ExplorerPage() {
   const handleSignOut = async () => {
     setAuthBusy(true)
     try {
-      await api.logout()
-      await signOutFirebase()
+      // Fire-and-forget: backend may be offline, still clear local session
+      await Promise.allSettled([api.logout(), signOutFirebase()])
       qc.setQueryData(queryKeys.me, null)
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleGuestSignIn = async () => {
+    setAuthError(null)
+    setAuthBusy(true)
+    try {
+      const res = await api.guestSignIn(authName.trim() || undefined)
+      qc.setQueryData(queryKeys.me, res.user)
+      setAuthDialogOpen(false)
+    } catch (err) {
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setAuthError(
+        isNetwork
+          ? "Cannot reach server. Please start the backend and try again."
+          : err instanceof Error
+            ? err.message
+            : "Guest sign-in failed"
+      )
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleDirectAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAuthError(null)
+    setAuthBusy(true)
+    try {
+      const res =
+        authMode === "register"
+          ? await api.register(authEmail, authPassword, authName)
+          : await api.login(authEmail, authPassword)
+      qc.setQueryData(queryKeys.me, res.user)
+      setAuthDialogOpen(false)
+      setAuthPassword("")
+    } catch (err) {
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setAuthError(
+        isNetwork
+          ? "Cannot reach server. Please start the backend and try again."
+          : err instanceof Error
+            ? err.message
+            : "Authentication failed"
+      )
     } finally {
       setAuthBusy(false)
     }
@@ -156,6 +227,14 @@ export function ExplorerPage() {
 
   const [selectedCheckpoint, setSelectedCheckpoint] = useState<Checkpoint | null>(null)
   const [focusTarget, setFocusTarget] = useState<{ lng: number; lat: number; zoom?: number } | null>(null)
+  const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("osm")
+  const mainMapViewRef = useRef<{ lng: number; lat: number; zoom: number } | null>(null)
+  const [editMode, setEditMode] = useState(false)
+  const [pickedPoint, setPickedPoint] = useState<GeoPoint | null>(null)
+  const [pickedInfo, setPickedInfo] = useState<NearbyPlaceInfo | null>(null)
+  const [pickedLoading, setPickedLoading] = useState(false)
+  const [directPublishBusy, setDirectPublishBusy] = useState(false)
+  const lookupAbortRef = useRef<AbortController | null>(null)
 
   // Public suggest / report dialog state
   const [suggestOpen, setSuggestOpen] = useState(false)
@@ -212,10 +291,107 @@ export function ExplorerPage() {
     })
   }, [bundle?.safety_zones, provinceFilter, safetyFilter])
 
+  const handleMapPick = (pt: GeoPoint) => {
+    setPickedPoint(pt)
+    setPickedInfo({
+      nameEn: "",
+      nameKm: "",
+      category: "CHECKPOINT_CATEGORY_ATTRACTION",
+      province: inferProvinceFromCoords(pt.lng, pt.lat),
+      address: "",
+      inCambodia: isPointInCambodia(pt.lng, pt.lat),
+    })
+    lookupAbortRef.current?.abort()
+    const controller = new AbortController()
+    lookupAbortRef.current = controller
+    setPickedLoading(true)
+    void lookupNearbyPlace(pt, controller.signal).then((info) => {
+      if (!controller.signal.aborted) {
+        setPickedInfo(info)
+        setPickedLoading(false)
+      }
+    })
+  }
+
+  const openSuggestFromCurrentView = () => {
+    setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
+    setSubFeedback(null)
+    if (pickedPoint) {
+      setSubPoint(pickedPoint)
+      setSubProvince(pickedInfo?.province ?? inferProvinceFromCoords(pickedPoint.lng, pickedPoint.lat))
+      setSubMapFocus({ lng: pickedPoint.lng, lat: pickedPoint.lat, zoom: 16 })
+    } else if (mainMapViewRef.current) {
+      const { lng, lat, zoom } = mainMapViewRef.current
+      setSubPoint({ lng, lat })
+      setSubProvince(inferProvinceFromCoords(lng, lat))
+      setSubMapFocus({ lng, lat, zoom })
+    }
+    setSuggestOpen(true)
+  }
+
+  const openCreateFromPicked = () => {
+    if (!pickedPoint) return
+    setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
+    setSubPoint(pickedPoint)
+    setSubProvince(pickedInfo?.province ?? inferProvinceFromCoords(pickedPoint.lng, pickedPoint.lat))
+    setSubCategory(pickedInfo?.category ?? "CHECKPOINT_CATEGORY_ATTRACTION")
+    setSubSafety("SAFETY_LEVEL_SAFE")
+    setSubNameEn(pickedInfo?.nameEn ?? "")
+    setSubNameKm(pickedInfo?.nameKm ?? "")
+    const adminParts = [
+      pickedInfo?.sangkat ? `Sangkat/Khum: ${pickedInfo.sangkat}` : "",
+      pickedInfo?.district ? `Krong/Srok: ${pickedInfo.district}` : "",
+    ].filter(Boolean)
+    const noteLines = [
+      adminParts.length > 0 ? adminParts.join(" · ") : "",
+      pickedInfo?.address ? `Location: ${pickedInfo.address}` : "",
+    ].filter(Boolean)
+    setSubNotes(noteLines.join("\n"))
+    setSubSummary("")
+    setSubFeedback(null)
+    setSubMapFocus({ lng: pickedPoint.lng, lat: pickedPoint.lat, zoom: 16 })
+    setSuggestOpen(true)
+  }
+
+  const isPrivilegedUser =
+    me?.role === "USER_ROLE_ADMIN" || me?.role === "USER_ROLE_APPROVER"
+
+  const handleDirectPublish = async () => {
+    if (!isPrivilegedUser || !subNameEn.trim()) return
+    setSubFeedback(null)
+    setDirectPublishBusy(true)
+    try {
+      await api.createCheckpoint({
+        name: { en: subNameEn.trim(), km: subNameKm.trim() },
+        notes: { en: subNotes.trim() },
+        province: subProvince,
+        category: subCategory,
+        location: subPoint,
+        safety_level: subSafety,
+        safety_summary: { en: subSummary.trim() },
+        photos: subPhotos.map((url) => ({ url, caption: { en: subNameEn.trim() } })),
+        is_published: true,
+      })
+      await qc.invalidateQueries({ queryKey: ["map-bundle"] })
+      setSubFeedback("Published directly to the live map!")
+      setPickedPoint(null)
+      setEditMode(false)
+      setSubNameEn("")
+      setSubNameKm("")
+      setSubSummary("")
+      setSubNotes("")
+      setSubPhotos([])
+    } catch (err) {
+      setSubFeedback(err instanceof Error ? err.message : "Failed to publish checkpoint")
+    } finally {
+      setDirectPublishBusy(false)
+    }
+  }
+
   const handleSubmitRequest = async () => {
     setSubFeedback(null)
     try {
-      await createSubmission.mutateAsync({
+      const created = await createSubmission.mutateAsync({
         type: subType,
         target_id: subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT" ? selectedCheckpoint?.id : undefined,
         province: subProvince,
@@ -235,7 +411,13 @@ export function ExplorerPage() {
           note: subSummary.trim(),
         },
       })
-      setSubFeedback("Submitted! An authorized Dengler reviewer/ranger will verify your request before publishing.")
+      if (created.status === "SUBMISSION_STATUS_APPROVED") {
+        await qc.invalidateQueries({ queryKey: ["map-bundle"] })
+        setPickedPoint(null)
+        setSubFeedback("Published & verified on the map!")
+      } else {
+        setSubFeedback("Submitted! An authorized Dengler reviewer/ranger will verify your request before publishing.")
+      }
       setSubNameEn("")
       setSubNameKm("")
       setSubSummary("")
@@ -249,55 +431,64 @@ export function ExplorerPage() {
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       {/* Top Bar */}
-      <header className="flex items-center justify-between gap-3 border-b bg-card/80 px-4 py-3 backdrop-blur-md">
-        <div className="flex items-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-4 backdrop-blur-md">
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
             <Compass className="size-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight">Dengler</h1>
-              <Badge variant="secondary" className="text-[11px]">
-                {t(locale, "badgeRegion")}
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(locale, "appSubtitle")}
-            </p>
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-base font-bold tracking-tight">Dengler</h1>
+            <Badge variant="secondary" className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex">
+              {t(locale, "badgeRegion")}
+            </Badge>
+            <span className="hidden text-xs text-muted-foreground xl:inline">
+              · {t(locale, "appSubtitle")}
+            </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={toggleLocale}>
+          <Button variant="ghost" size="sm" className="rounded-full" onClick={toggleLocale}>
             <Globe className="mr-1.5 size-3.5" />
             {locale === "en" ? "EN → ខ្មែរ" : "ខ្មែរ → EN"}
           </Button>
           <Button
             size="sm"
-            onClick={() => {
-              setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
-              setSubFeedback(null)
-              setSuggestOpen(true)
-            }}
+            className="rounded-full shadow-sm"
+            onClick={openSuggestFromCurrentView}
           >
             <MapPinPlus className="mr-1.5 size-3.5" />
             {t(locale, "suggestSpot")}
           </Button>
           {me ? (
-            <Button variant="outline" size="sm" disabled={authBusy} onClick={handleSignOut}>
+            <Button variant="outline" size="sm" className="rounded-full" disabled={authBusy} onClick={handleSignOut}>
               <LogOut className="mr-1.5 size-3.5" />
               {me.display_name}
             </Button>
           ) : (
-            isFirebaseConfigured && (
-              <Button variant="outline" size="sm" disabled={authBusy} onClick={handleGoogleSignIn}>
-                <LogIn className="mr-1.5 size-3.5" />
-                {authBusy ? t(locale, "signingIn") : t(locale, "googleSignIn")}
+            <div className="flex items-center gap-1.5">
+              <Button variant="outline" size="sm" className="rounded-full" disabled={authBusy} onClick={handleGuestSignIn}>
+                <Users className="mr-1.5 size-3.5" />
+                {authBusy ? t(locale, "signingIn") : "Guest"}
               </Button>
-            )
+              <Button
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                disabled={authBusy}
+                onClick={() => {
+                  setAuthError(null)
+                  setAuthMode("register")
+                  setAuthDialogOpen(true)
+                }}
+              >
+                <UserPlus className="mr-1.5 size-3.5" />
+                Account
+              </Button>
+            </div>
           )}
           <Link to="/admin/approvals">
-            <Button variant="secondary" size="sm">
+            <Button variant="secondary" size="sm" className="rounded-full">
               <ShieldCheck className="mr-1.5 size-3.5" />
               {t(locale, "adminPortal")}
             </Button>
@@ -306,10 +497,10 @@ export function ExplorerPage() {
       </header>
 
       {/* Main Split View */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[400px_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[380px_1fr]">
         {/* Left Sidebar */}
-        <aside className="flex min-h-0 flex-col border-r bg-card/40">
-          <div className="space-y-3 border-b p-4">
+        <aside className="flex min-h-0 flex-col border-r border-border/70 bg-background">
+          <div className="space-y-2.5 border-b border-border/60 p-3.5">
             {authError && (
               <Alert variant="destructive" className="rounded-2xl py-2.5">
                 <AlertDescription className="text-xs">{authError}</AlertDescription>
@@ -325,13 +516,23 @@ export function ExplorerPage() {
             )}
 
             <div className="relative">
-              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t(locale, "searchPlaceholder")}
-                className="pl-9"
+                className="h-9 rounded-full bg-muted/50 pr-8 pl-9 text-sm shadow-none focus-visible:bg-background"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title="Clear search"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -453,15 +654,94 @@ export function ExplorerPage() {
           <CambodiaMap
             checkpoints={filteredCheckpoints}
             safetyZones={filteredZones}
+            selectedPoint={editMode && me ? pickedPoint : null}
             focusTarget={focusTarget}
+            onStyleChange={setMainMapStyle}
+            onViewChange={(v) => {
+              mainMapViewRef.current = v
+            }}
+            onPickLocation={editMode && me ? handleMapPick : undefined}
             onSelectCheckpoint={(cp) => {
               setSelectedCheckpoint(cp)
               setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 11 })
             }}
           />
 
+          {/* Edit / Add Pin Mode Toggle (registered/signed-in users only) */}
+          {me && (
+            <div className="absolute top-14 left-3 z-10">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditMode((prev) => {
+                    if (prev) setPickedPoint(null)
+                    return !prev
+                  })
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-medium shadow-md ring-1 backdrop-blur-md transition ${
+                  editMode
+                    ? "bg-primary text-primary-foreground ring-primary/40 hover:bg-primary/90"
+                    : "bg-card/90 text-foreground ring-border hover:bg-card"
+                }`}
+                title="Toggle Edit Mode to click on map and create a checkpoint"
+              >
+                <MapPinPlus className="size-3.5" />
+                {editMode ? "Edit Mode: ON" : "Edit Mode"}
+              </button>
+            </div>
+          )}
+
+          {/* Quick-Create Bar when clicking any Google POI / map spot in Edit Mode */}
+          {editMode && me && pickedPoint && (
+            <div className="absolute right-4 bottom-16 left-4 z-10 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-3xl border bg-card/95 px-4 py-3 shadow-xl backdrop-blur-md sm:left-auto">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">
+                  {pickedLoading
+                    ? "Looking up place..."
+                    : pickedInfo && !pickedInfo.inCambodia
+                      ? `Outside Cambodia${pickedInfo.country ? ` (${pickedInfo.country})` : ""}`
+                      : pickedInfo?.nameEn || "Selected Map Location"}
+                </p>
+                <p
+                  className={`truncate text-xs ${
+                    pickedInfo && !pickedInfo.inCambodia
+                      ? "font-medium text-destructive"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {pickedInfo && !pickedInfo.inCambodia
+                    ? "Please select a location inside Cambodia · "
+                    : pickedInfo
+                      ? `${[pickedInfo.sangkat, pickedInfo.district, formatEnumLabel(pickedInfo.province)]
+                          .filter(Boolean)
+                          .join(" · ")} · `
+                      : ""}
+                  {pickedPoint.lat.toFixed(5)}, {pickedPoint.lng.toFixed(5)}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button
+                  size="sm"
+                  disabled={pickedInfo !== null && !pickedInfo.inCambodia}
+                  onClick={openCreateFromPicked}
+                >
+                  <MapPinPlus className="mr-1.5 size-3.5" />
+                  Create Here
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={() => setPickedPoint(null)}
+                  title="Clear selection"
+                >
+                  <X className="size-4" />
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Map Legend */}
-          <div className="pointer-events-none absolute bottom-4 left-4 flex flex-wrap gap-2 rounded-3xl bg-card/90 px-3.5 py-2 text-xs shadow-lg ring-1 ring-border backdrop-blur-md">
+          <div className="pointer-events-none absolute bottom-4 left-4 flex flex-wrap gap-2.5 rounded-full border border-border/60 bg-background/90 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur-md">
             <span className="inline-flex items-center gap-1.5">
               <span className="size-2.5 rounded-full bg-emerald-500" /> {t(locale, "safe")}
             </span>
@@ -472,25 +752,24 @@ export function ExplorerPage() {
               <span className="size-2.5 rounded-full bg-red-500" /> {t(locale, "restrictedExpired")}
             </span>
           </div>
-        </main>
-      </div>
 
-      {/* Checkpoint Detail Slide-Over Sheet */}
-      <Sheet open={!!selectedCheckpoint} onOpenChange={(open) => !open && setSelectedCheckpoint(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+          {/* Floating Checkpoint Detail Panel (Non-blocking, unblurred map) */}
           {selectedCheckpoint && (
-            <div className="space-y-5 p-2">
-              <SheetHeader>
-                <div className="flex items-start justify-between gap-2 pr-6">
-                  <div>
-                    <SheetTitle className="text-xl">{localize(selectedCheckpoint.name, locale)}</SheetTitle>
-                    <SheetDescription>
-                      {formatEnumLabel(selectedCheckpoint.province)} · {formatEnumLabel(selectedCheckpoint.category)}
-                    </SheetDescription>
-                  </div>
+            <div className="absolute top-3 right-3 bottom-3 z-20 flex w-[min(410px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl">
+              <div className="flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4">
+                <div className="min-w-0">
+                  <h2 className="truncate text-lg font-semibold tracking-tight">
+                    {localize(selectedCheckpoint.name, locale)}
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {formatEnumLabel(selectedCheckpoint.province)} · {formatEnumLabel(selectedCheckpoint.category)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
                   <Button
                     size="sm"
                     variant={bookmarks.includes(selectedCheckpoint.id) ? "default" : "outline"}
+                    className="rounded-full"
                     onClick={() => toggleBookmark(selectedCheckpoint.id)}
                   >
                     <Bookmark
@@ -498,151 +777,170 @@ export function ExplorerPage() {
                     />
                     {bookmarks.includes(selectedCheckpoint.id) ? t(locale, "saved") : t(locale, "save")}
                   </Button>
-                </div>
-              </SheetHeader>
-
-              <div className="space-y-2.5 rounded-3xl bg-muted/50 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <SafetyBadge
-                      level={selectedCheckpoint.safety.status}
-                      isStale={selectedCheckpoint.safety.is_stale}
-                      locale={locale}
-                    />
-                    <Badge variant="secondary" className="gap-1 text-[11px]">
-                      {selectedCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? (
-                        <ShieldCheck className="size-3 text-emerald-600" />
-                      ) : (
-                        <Users className="size-3 text-blue-600" />
-                      )}
-                      {selectedCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
-                        ? t(locale, "verified")
-                        : t(locale, "communityReported")}
-                    </Badge>
-                  </div>
-                  <span className="text-xs text-muted-foreground">
-                    {t(locale, "verified")}:{" "}
-                    {selectedCheckpoint.safety.last_verified_at
-                      ? new Date(selectedCheckpoint.safety.last_verified_at).toLocaleDateString()
-                      : t(locale, "unverified")}
-                  </span>
-                </div>
-                {selectedCheckpoint.safety.summary?.en && (
-                  <p className="text-sm">{localize(selectedCheckpoint.safety.summary, locale)}</p>
-                )}
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <span className="text-xs text-muted-foreground">
-                    {selectedCheckpoint.safety.confirm_count ?? 0} {t(locale, "travelerConfirmations")}
-                  </span>
                   <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={confirmCheckpoint.isPending || authBusy || bundle?.is_demo}
-                    onClick={async () => {
-                      setConfirmFeedback(null)
-                      try {
-                        if (!me) {
-                          const idToken = await signInWithGooglePopup()
-                          const authRes = await api.googleSignIn(idToken)
-                          qc.setQueryData(queryKeys.me, authRes.user)
-                        }
-                        const updated = await confirmCheckpoint.mutateAsync(selectedCheckpoint.id)
-                        setSelectedCheckpoint(updated)
-                        setConfirmFeedback("Thanks! Your Google-verified vote was counted.")
-                      } catch (err) {
-                        setConfirmFeedback(err instanceof Error ? err.message : "Could not confirm")
-                      }
-                    }}
+                    size="icon-sm"
+                    variant="ghost"
+                    className="rounded-full"
+                    onClick={() => setSelectedCheckpoint(null)}
+                    title="Close details"
                   >
-                    <ThumbsUp className="mr-1.5 size-3.5" />
-                    {me ? t(locale, "confirmAccurate") : t(locale, "signInAndConfirm")}
+                    <X className="size-4" />
                   </Button>
                 </div>
-                {confirmFeedback && (
-                  <p className="text-xs text-emerald-700 dark:text-emerald-300">{confirmFeedback}</p>
+              </div>
+
+              <div className="flex-1 space-y-4 overflow-y-auto p-5">
+                <div className="space-y-2.5 rounded-2xl border border-border/50 bg-muted/40 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <SafetyBadge
+                        level={selectedCheckpoint.safety.status}
+                        isStale={selectedCheckpoint.safety.is_stale}
+                        locale={locale}
+                      />
+                      <Badge variant="secondary" className="gap-1 text-[11px]">
+                        {selectedCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? (
+                          <ShieldCheck className="size-3 text-emerald-600" />
+                        ) : (
+                          <Users className="size-3 text-blue-600" />
+                        )}
+                        {selectedCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
+                          ? t(locale, "verified")
+                          : t(locale, "communityReported")}
+                      </Badge>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {t(locale, "verified")}:{" "}
+                      {selectedCheckpoint.safety.last_verified_at
+                        ? new Date(selectedCheckpoint.safety.last_verified_at).toLocaleDateString()
+                        : t(locale, "unverified")}
+                    </span>
+                  </div>
+                  {selectedCheckpoint.safety.summary?.en && (
+                    <p className="text-sm">{localize(selectedCheckpoint.safety.summary, locale)}</p>
+                  )}
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-xs text-muted-foreground">
+                      {selectedCheckpoint.safety.confirm_count ?? 0} {t(locale, "travelerConfirmations")}
+                    </span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="rounded-full"
+                      disabled={confirmCheckpoint.isPending || authBusy || bundle?.is_demo}
+                      onClick={async () => {
+                        setConfirmFeedback(null)
+                        try {
+                          if (!me) {
+                            if (!isFirebaseConfigured) {
+                              setAuthError(null)
+                              setAuthMode("register")
+                              setAuthDialogOpen(true)
+                              return
+                            }
+                            const idToken = await signInWithGooglePopup()
+                            const authRes = await api.googleSignIn(idToken)
+                            qc.setQueryData(queryKeys.me, authRes.user)
+                          }
+                          const updated = await confirmCheckpoint.mutateAsync(selectedCheckpoint.id)
+                          setSelectedCheckpoint(updated)
+                          setConfirmFeedback("Thanks! Your confirmation was counted.")
+                        } catch (err) {
+                          setConfirmFeedback(err instanceof Error ? err.message : "Could not confirm")
+                        }
+                      }}
+                    >
+                      <ThumbsUp className="mr-1.5 size-3.5" />
+                      {me ? t(locale, "confirmAccurate") : t(locale, "signInAndConfirm")}
+                    </Button>
+                  </div>
+                  {confirmFeedback && (
+                    <p className="text-xs text-emerald-700 dark:text-emerald-300">{confirmFeedback}</p>
+                  )}
+                </div>
+
+                {selectedCheckpoint.photos && selectedCheckpoint.photos.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2">
+                    {selectedCheckpoint.photos.map((ph, idx) => (
+                      <img
+                        key={idx}
+                        src={ph.url.startsWith("http") ? ph.url : `${API_BASE}${ph.url}`}
+                        alt={ph.caption?.en || selectedCheckpoint.name.en}
+                        className="h-32 w-full rounded-2xl border object-cover"
+                      />
+                    ))}
+                  </div>
                 )}
-              </div>
 
-              {selectedCheckpoint.photos && selectedCheckpoint.photos.length > 0 && (
-                <div className="grid grid-cols-2 gap-2">
-                  {selectedCheckpoint.photos.map((ph, idx) => (
-                    <img
-                      key={idx}
-                      src={ph.url.startsWith("http") ? ph.url : `${API_BASE}${ph.url}`}
-                      alt={ph.caption?.en || selectedCheckpoint.name.en}
-                      className="h-32 w-full rounded-2xl border object-cover"
-                    />
-                  ))}
-                </div>
-              )}
+                {selectedCheckpoint.notes?.en && (
+                  <div>
+                    <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                      {t(locale, "overviewNotes")}
+                    </h3>
+                    <p className="text-sm leading-relaxed whitespace-pre-line">
+                      {localize(selectedCheckpoint.notes, locale)}
+                    </p>
+                  </div>
+                )}
 
-              {selectedCheckpoint.notes?.en && (
                 <div>
-                  <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                    {t(locale, "overviewNotes")}
+                  <h3 className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                    {t(locale, "mobileSignal")}
                   </h3>
-                  <p className="text-sm leading-relaxed">{localize(selectedCheckpoint.notes, locale)}</p>
+                  <SignalCoverageBadge coverage={selectedCheckpoint.signal_coverage} locale={locale} />
                 </div>
-              )}
 
-              <div>
-                <h3 className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {t(locale, "mobileSignal")}
-                </h3>
-                <SignalCoverageBadge coverage={selectedCheckpoint.signal_coverage} locale={locale} />
+                {(selectedCheckpoint.access_types?.length || selectedCheckpoint.facilities?.length) && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                        {t(locale, "access")}
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(selectedCheckpoint.access_types ?? []).map((a) => (
+                          <Badge key={a} variant="secondary">
+                            {formatEnumLabel(a)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                        {t(locale, "facilities")}
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(selectedCheckpoint.facilities ?? []).map((f) => (
+                          <Badge key={f} variant="outline">
+                            {formatEnumLabel(f)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {selectedCheckpoint.entry_fee && (
+                  <div className="rounded-2xl border p-3 text-xs">
+                    <span className="font-semibold">{t(locale, "entryFee")}: </span>
+                    {t(locale, "localFee")} {selectedCheckpoint.entry_fee.local_khr?.toLocaleString() ?? 0} KHR ·{" "}
+                    {t(locale, "foreignerFee")} ${selectedCheckpoint.entry_fee.foreigner_usd ?? 0} USD
+                  </div>
+                )}
+
+                <EmergencyContactsCard
+                  contacts={selectedCheckpoint.emergency_contacts ?? []}
+                  locale={locale}
+                />
               </div>
 
-              {(selectedCheckpoint.access_types?.length || selectedCheckpoint.facilities?.length) && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                      {t(locale, "access")}
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(selectedCheckpoint.access_types ?? []).map((a) => (
-                        <Badge key={a} variant="secondary">
-                          {formatEnumLabel(a)}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                      {t(locale, "facilities")}
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(selectedCheckpoint.facilities ?? []).map((f) => (
-                        <Badge key={f} variant="outline">
-                          {formatEnumLabel(f)}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {selectedCheckpoint.entry_fee && (
-                <div className="rounded-2xl border p-3 text-xs">
-                  <span className="font-semibold">{t(locale, "entryFee")}: </span>
-                  {t(locale, "localFee")} {selectedCheckpoint.entry_fee.local_khr?.toLocaleString() ?? 0} KHR ·{" "}
-                  {t(locale, "foreignerFee")} ${selectedCheckpoint.entry_fee.foreigner_usd ?? 0} USD
-                </div>
-              )}
-
-              <EmergencyContactsCard
-                contacts={selectedCheckpoint.emergency_contacts ?? []}
-                locale={locale}
-              />
-
-              <Separator />
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-5 py-3">
                 <span className="text-xs text-muted-foreground">
-                  {t(locale, "coords")}: {selectedCheckpoint.location.lat.toFixed(4)}, {selectedCheckpoint.location.lng.toFixed(4)}
+                  {selectedCheckpoint.location.lat.toFixed(4)}, {selectedCheckpoint.location.lng.toFixed(4)}
                 </span>
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"
+                    className="rounded-full"
                     onClick={() => {
                       const { lat, lng } = selectedCheckpoint.location
                       window.open(
@@ -658,11 +956,17 @@ export function ExplorerPage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="rounded-full"
                     onClick={() => {
                       setSubType("SUBMISSION_TYPE_UPDATE_CHECKPOINT")
                       setSubProvince(selectedCheckpoint.province)
                       setSubNameEn(selectedCheckpoint.name.en)
                       setSubPoint(selectedCheckpoint.location)
+                      setSubMapFocus({
+                        lng: selectedCheckpoint.location.lng,
+                        lat: selectedCheckpoint.location.lat,
+                        zoom: 15,
+                      })
                       setSubFeedback(null)
                       setSuggestOpen(true)
                     }}
@@ -673,8 +977,8 @@ export function ExplorerPage() {
               </div>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+        </main>
+      </div>
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
       <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
@@ -890,6 +1194,7 @@ export function ExplorerPage() {
 
               <div className="h-[360px] flex-1 overflow-hidden rounded-2xl border lg:min-h-[420px]">
                 <CambodiaMap
+                  defaultStyle={mainMapStyle}
                   selectedPoint={subPoint}
                   focusTarget={subMapFocus}
                   previewRadiusM={subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? Number(subRadius) : undefined}
@@ -926,6 +1231,14 @@ export function ExplorerPage() {
             </div>
           </div>
 
+          {!isPointInCambodia(subPoint.lng, subPoint.lat) && (
+            <Alert variant="destructive" className="rounded-2xl">
+              <AlertDescription className="text-xs">
+                Selected coordinates ({subPoint.lat.toFixed(5)}, {subPoint.lng.toFixed(5)}) are outside Cambodia. Please pick a location inside Cambodia.
+              </AlertDescription>
+            </Alert>
+          )}
+
           {subFeedback && (
             <Alert className="rounded-2xl">
               <AlertDescription className="text-xs">{subFeedback}</AlertDescription>
@@ -936,13 +1249,137 @@ export function ExplorerPage() {
             <Button variant="outline" onClick={() => setSuggestOpen(false)}>
               Cancel
             </Button>
+            {isPrivilegedUser && subType === "SUBMISSION_TYPE_NEW_CHECKPOINT" && (
+              <Button
+                variant="secondary"
+                disabled={directPublishBusy || !subNameEn.trim() || !isPointInCambodia(subPoint.lng, subPoint.lat)}
+                onClick={handleDirectPublish}
+              >
+                {directPublishBusy ? "Publishing..." : "Publish Immediately"}
+              </Button>
+            )}
             <Button
-              disabled={createSubmission.isPending || !subNameEn.trim()}
+              disabled={createSubmission.isPending || !subNameEn.trim() || !isPointInCambodia(subPoint.lng, subPoint.lat)}
               onClick={handleSubmitRequest}
             >
               {createSubmission.isPending ? "Submitting..." : "Submit for Verification"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Quick Account / Guest Sign-In Dialog */}
+      <Dialog open={authDialogOpen} onOpenChange={setAuthDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {authMode === "register" ? "Create Account" : "Sign In"}
+            </DialogTitle>
+            <DialogDescription>
+              Create a free account in seconds or continue as a Guest to edit pins, save bookmarks, and confirm safety spots.
+            </DialogDescription>
+          </DialogHeader>
+
+          <Tabs
+            value={authMode}
+            onValueChange={(v) => {
+              setAuthError(null)
+              setAuthMode(v as "register" | "login")
+            }}
+          >
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="register">Create Account</TabsTrigger>
+              <TabsTrigger value="login">Sign In</TabsTrigger>
+            </TabsList>
+
+            <form onSubmit={handleDirectAuthSubmit} className="mt-4 space-y-3">
+              {authError && (
+                <Alert variant="destructive" className="rounded-2xl py-2">
+                  <AlertDescription className="text-xs">{authError}</AlertDescription>
+                </Alert>
+              )}
+              {authMode === "register" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="auth-name">Your Name</Label>
+                  <Input
+                    id="auth-name"
+                    placeholder="e.g. Sokha"
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                  />
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="auth-email">Email</Label>
+                <Input
+                  id="auth-email"
+                  type="email"
+                  required
+                  placeholder="you@example.com"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="auth-password">Password</Label>
+                <Input
+                  id="auth-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="At least 6 characters"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={authBusy}>
+                <LogIn className="mr-1.5 size-4" />
+                {authBusy
+                  ? "Please wait..."
+                  : authMode === "register"
+                    ? "Create Account & Continue"
+                    : "Sign In"}
+              </Button>
+            </form>
+          </Tabs>
+
+          <div className="space-y-2 pt-1">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Separator className="flex-1" />
+              <span>or</span>
+              <Separator className="flex-1" />
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              disabled={authBusy}
+              onClick={handleGuestSignIn}
+            >
+              <Users className="mr-1.5 size-4" />
+              Continue as Guest (Instant)
+            </Button>
+            {isFirebaseConfigured && (
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={authBusy}
+                  onClick={() => handleSocialSignIn("google")}
+                >
+                  Google
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={authBusy}
+                  onClick={() => handleSocialSignIn("facebook")}
+                >
+                  Facebook
+                </Button>
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
     </div>

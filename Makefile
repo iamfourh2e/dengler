@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := dev
-.PHONY: dev help server web mongo seed proto test
+.PHONY: dev help server web mongo seed import-osm proto test
 
 dev: ## Default: run Go backend (air) + React Web UI (Vite) together with prefixed logs (Ctrl+C stops both)
 	@echo "Starting Dengler [server] (air) + [web] (Vite)..."
@@ -19,6 +19,9 @@ mongo: ## Start MongoDB 7 via Docker Compose
 
 seed: ## Seed Cambodia checkpoints, safety zones, submissions, and Admin/Approver accounts
 	cd backend && go run ./cmd/seed
+
+import-osm: ## Import Cambodia POIs from OpenStreetMap Overpass API (100% free)
+	cd backend && go run ./cmd/import-osm
 
 proto: ## Lint and regenerate Protobuf, gRPC, gRPC-Gateway, and OpenAPI specs
 	cd backend && buf lint && buf generate

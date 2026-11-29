@@ -1,5 +1,12 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app"
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, type Auth } from "firebase/auth"
+import {
+  FacebookAuthProvider,
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  type Auth,
+} from "firebase/auth"
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
@@ -32,23 +39,30 @@ function getFirebaseAuth(): Auth {
 const googleProvider = new GoogleAuthProvider()
 googleProvider.setCustomParameters({ prompt: "select_account" })
 
+const facebookProvider = new FacebookAuthProvider()
+facebookProvider.addScope("email")
+
 function formatFirebaseError(err: unknown): Error {
   const code = (err as { code?: string })?.code ?? ""
   switch (code) {
     case "auth/operation-not-allowed":
       return new Error(
-        "Google Sign-In is disabled in Firebase. Enable it in Firebase Console → Authentication → Sign-in method → Google."
+        "This sign-in provider is disabled in Firebase. Enable Google or Facebook in Firebase Console → Authentication → Sign-in method."
+      )
+    case "auth/account-exists-with-different-credential":
+      return new Error(
+        "An account already exists with the same email using a different sign-in provider (Google/Facebook)."
       )
     case "auth/unauthorized-domain":
       return new Error(
         `Domain "${window.location.hostname}" is not authorized in Firebase Console → Authentication → Settings → Authorized domains.`
       )
     case "auth/popup-blocked":
-      return new Error("Browser blocked the Google Sign-In popup. Please allow popups for this site and try again.")
+      return new Error("Browser blocked the sign-in popup. Please allow popups for this site and try again.")
     case "auth/popup-closed-by-user":
-      return new Error("Google Sign-In popup was closed before completing sign-in.")
+      return new Error("Sign-in popup was closed before completing sign-in.")
     default:
-      return err instanceof Error ? err : new Error("Google Sign-In failed")
+      return err instanceof Error ? err : new Error("Social Sign-In failed")
   }
 }
 
@@ -57,6 +71,17 @@ export async function signInWithGooglePopup(): Promise<string> {
   try {
     const fbAuth = getFirebaseAuth()
     const cred = await signInWithPopup(fbAuth, googleProvider)
+    return await cred.user.getIdToken()
+  } catch (err) {
+    throw formatFirebaseError(err)
+  }
+}
+
+/** Opens Firebase Facebook Sign-In popup and returns the verified Firebase ID token. */
+export async function signInWithFacebookPopup(): Promise<string> {
+  try {
+    const fbAuth = getFirebaseAuth()
+    const cred = await signInWithPopup(fbAuth, facebookProvider)
     return await cred.user.getIdToken()
   } catch (err) {
     throw formatFirebaseError(err)

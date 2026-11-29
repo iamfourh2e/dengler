@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { Compass, Lock } from "lucide-react"
+import { Compass, Lock, UserPlus, Users } from "lucide-react"
 import { api } from "@/api/client"
 import { queryKeys } from "@/api/queries"
-import { isFirebaseConfigured, signInWithGooglePopup } from "@/lib/firebase"
+import { isFirebaseConfigured, signInWithFacebookPopup, signInWithGooglePopup } from "@/lib/firebase"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -15,32 +15,52 @@ import { Separator } from "@/components/ui/separator"
 export function LoginPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
+  const [mode, setMode] = useState<"login" | "register">("login")
+  const [displayName, setDisplayName] = useState("")
   const [email, setEmail] = useState("admin@dengler.app")
   const [password, setPassword] = useState("Admin123!ChangeMe")
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [googleLoading, setGoogleLoading] = useState(false)
+  const [socialLoading, setSocialLoading] = useState<"google" | "facebook" | "guest" | null>(null)
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
     setLoading(true)
     try {
-      const res = await api.login(email, password)
+      const res =
+        mode === "register"
+          ? await api.register(email, password, displayName)
+          : await api.login(email, password)
       qc.setQueryData(queryKeys.me, res.user)
-      await navigate({ to: "/admin/approvals" })
+      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+        await navigate({ to: "/admin/approvals" })
+      } else {
+        await navigate({ to: "/" })
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign in failed")
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setError(
+        isNetwork
+          ? "Cannot reach backend server (http://localhost:8080). Run `make mongo && make server` first."
+          : err instanceof Error
+            ? err.message
+            : "Sign in failed"
+      )
     } finally {
       setLoading(false)
     }
   }
 
-  const handleGoogleSignIn = async () => {
+  const handleSocialSignIn = async (provider: "google" | "facebook") => {
     setError(null)
-    setGoogleLoading(true)
+    setSocialLoading(provider)
     try {
-      const idToken = await signInWithGooglePopup()
+      const idToken =
+        provider === "google"
+          ? await signInWithGooglePopup()
+          : await signInWithFacebookPopup()
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
       if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
@@ -49,9 +69,40 @@ export function LoginPage() {
         await navigate({ to: "/" })
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Google Sign-In failed")
+      const providerName = provider === "google" ? "Google" : "Facebook"
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setError(
+        isNetwork
+          ? "Cannot reach backend server (http://localhost:8080). Run `make mongo && make server` first."
+          : err instanceof Error
+            ? err.message
+            : `${providerName} Sign-In failed`
+      )
     } finally {
-      setGoogleLoading(false)
+      setSocialLoading(null)
+    }
+  }
+
+  const handleGuestSignIn = async () => {
+    setError(null)
+    setSocialLoading("guest")
+    try {
+      const res = await api.guestSignIn(displayName.trim() || undefined)
+      qc.setQueryData(queryKeys.me, res.user)
+      await navigate({ to: "/" })
+    } catch (err) {
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setError(
+        isNetwork
+          ? "Cannot reach backend server (http://localhost:8080). Run `make mongo && make server` first."
+          : err instanceof Error
+            ? err.message
+            : "Guest sign-in failed"
+      )
+    } finally {
+      setSocialLoading(null)
     }
   }
 
@@ -74,6 +125,47 @@ export function LoginPage() {
               <Alert variant="destructive" className="rounded-2xl">
                 <AlertDescription className="text-xs">{error}</AlertDescription>
               </Alert>
+            )}
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null)
+                  setMode("login")
+                }}
+                className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  mode === "login" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null)
+                  setMode("register")
+                  if (email === "admin@dengler.app") {
+                    setEmail("")
+                    setPassword("")
+                  }
+                }}
+                className={`rounded-lg py-1.5 text-xs font-medium transition ${
+                  mode === "register" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+            {mode === "register" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="display-name">Your Name</Label>
+                <Input
+                  id="display-name"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="e.g. Sokha"
+                />
+              </div>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
@@ -102,9 +194,23 @@ export function LoginPage() {
           </CardContent>
 
           <CardFooter className="flex flex-col gap-2">
-            <Button type="submit" className="w-full" disabled={loading || googleLoading}>
-              <Lock className="mr-1.5 size-4" />
-              {loading ? "Signing in..." : "Sign In"}
+            <Button type="submit" className="w-full" disabled={loading || socialLoading !== null}>
+              {mode === "register" ? <UserPlus className="mr-1.5 size-4" /> : <Lock className="mr-1.5 size-4" />}
+              {loading
+                ? "Please wait..."
+                : mode === "register"
+                  ? "Create Account"
+                  : "Sign In"}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              disabled={loading || socialLoading !== null}
+              onClick={handleGuestSignIn}
+            >
+              <Users className="mr-1.5 size-4" />
+              {socialLoading === "guest" ? "Entering as Guest..." : "Continue as Guest"}
             </Button>
             {isFirebaseConfigured && (
               <>
@@ -113,15 +219,24 @@ export function LoginPage() {
                   <span>or</span>
                   <Separator className="flex-1" />
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  disabled={loading || googleLoading}
-                  onClick={handleGoogleSignIn}
-                >
-                  {googleLoading ? "Connecting Google..." : "Continue with Google"}
-                </Button>
+                <div className="grid w-full grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={loading || socialLoading !== null}
+                    onClick={() => handleSocialSignIn("google")}
+                  >
+                    {socialLoading === "google" ? "Connecting..." : "Google"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={loading || socialLoading !== null}
+                    onClick={() => handleSocialSignIn("facebook")}
+                  >
+                    {socialLoading === "facebook" ? "Connecting..." : "Facebook"}
+                  </Button>
+                </div>
               </>
             )}
             <Link to="/" className="w-full">

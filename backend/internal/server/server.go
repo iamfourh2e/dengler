@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -178,6 +180,10 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	if deps.MediaHandler != nil {
 		rootMux.Handle("/media/", deps.MediaHandler)
 	}
+	if deps.AuthSvc != nil {
+		rootMux.HandleFunc("/v1/auth/register", handleRegisterHTTP(deps.AuthSvc, deps.Config))
+		rootMux.HandleFunc("/v1/auth/guest", handleGuestSignInHTTP(deps.AuthSvc, deps.Config))
+	}
 	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
 	rootMux.Handle("/", etagMiddleware(gwMux))
 
@@ -306,4 +312,99 @@ func etagMiddleware(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func clientHost(r *http.Request) string {
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		return xff
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	return "unknown"
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
+}
+
+func writeAuthHTTP(w http.ResponseWriter, cfg config.Config, res *auth.AuthResult) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.SessionCookieName,
+		Value:    res.AccessToken,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   cfg.SecureCookie,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(cfg.JWTExpiry.Seconds()),
+	})
+	payload, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&denglerv1.LoginResponse{
+		User:        res.User.ToProto(),
+		AccessToken: res.AccessToken,
+	})
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "failed to encode auth response")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
+}
+
+func handleRegisterHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var body struct {
+			Email       string `json:"email"`
+			Password    string `json:"password"`
+			DisplayName string `json:"display_name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		res, err := svc.Register(r.Context(), body.Email, body.Password, body.DisplayName, clientHost(r))
+		if err != nil {
+			switch {
+			case errors.Is(err, auth.ErrRateLimited):
+				writeJSONError(w, http.StatusTooManyRequests, err.Error())
+			case errors.Is(err, auth.ErrEmailExists):
+				writeJSONError(w, http.StatusConflict, err.Error())
+			case errors.Is(err, auth.ErrInvalidInput):
+				writeJSONError(w, http.StatusBadRequest, err.Error())
+			default:
+				writeJSONError(w, http.StatusInternalServerError, "registration failed")
+			}
+			return
+		}
+		writeAuthHTTP(w, cfg, res)
+	}
+}
+
+func handleGuestSignInHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var body struct {
+			DisplayName string `json:"display_name"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		res, err := svc.GuestSignIn(r.Context(), body.DisplayName, clientHost(r))
+		if err != nil {
+			if errors.Is(err, auth.ErrRateLimited) {
+				writeJSONError(w, http.StatusTooManyRequests, err.Error())
+				return
+			}
+			writeJSONError(w, http.StatusInternalServerError, "guest sign-in failed")
+			return
+		}
+		writeAuthHTTP(w, cfg, res)
+	}
 }

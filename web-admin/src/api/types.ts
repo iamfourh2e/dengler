@@ -11,16 +11,31 @@ export interface GeoPoint {
 }
 
 export type Province =
-  | "PROVINCE_KAMPOT"
-  | "PROVINCE_MONDULKIRI"
-  | "PROVINCE_SIEM_REAP"
-  | "PROVINCE_KOH_KONG"
-  | "PROVINCE_PREAH_SIHANOUK"
-  | "PROVINCE_KEP"
-  | "PROVINCE_RATANAKIRI"
-  | "PROVINCE_KAMPONG_SPEU"
   | "PROVINCE_PHNOM_PENH"
+  | "PROVINCE_BANTEAY_MEANCHEY"
   | "PROVINCE_BATTAMBANG"
+  | "PROVINCE_KAMPONG_CHAM"
+  | "PROVINCE_KAMPONG_CHHNANG"
+  | "PROVINCE_KAMPONG_SPEU"
+  | "PROVINCE_KAMPONG_THOM"
+  | "PROVINCE_KAMPOT"
+  | "PROVINCE_KANDAL"
+  | "PROVINCE_KEP"
+  | "PROVINCE_KOH_KONG"
+  | "PROVINCE_KRATIE"
+  | "PROVINCE_MONDULKIRI"
+  | "PROVINCE_ODDAR_MEANCHEY"
+  | "PROVINCE_PAILIN"
+  | "PROVINCE_PREAH_SIHANOUK"
+  | "PROVINCE_PREAH_VIHEAR"
+  | "PROVINCE_PREY_VENG"
+  | "PROVINCE_PURSAT"
+  | "PROVINCE_RATANAKIRI"
+  | "PROVINCE_SIEM_REAP"
+  | "PROVINCE_STUNG_TRENG"
+  | "PROVINCE_SVAY_RIENG"
+  | "PROVINCE_TAKEO"
+  | "PROVINCE_TBOUNG_KHMUM"
   | "PROVINCE_OTHER"
 
 export type CheckpointCategory =
@@ -217,16 +232,31 @@ export interface UserProfile {
 }
 
 export const PROVINCES: { value: Province; label: string; km: string }[] = [
-  { value: "PROVINCE_KAMPOT", label: "Kampot", km: "កំពត" },
-  { value: "PROVINCE_MONDULKIRI", label: "Mondulkiri", km: "មណ្ឌលគិរី" },
-  { value: "PROVINCE_SIEM_REAP", label: "Siem Reap", km: "សៀមរាប" },
-  { value: "PROVINCE_KOH_KONG", label: "Koh Kong / Cardamom", km: "កោះកុង" },
-  { value: "PROVINCE_PREAH_SIHANOUK", label: "Preah Sihanouk / Koh Rong", km: "ព្រះសីហនុ" },
-  { value: "PROVINCE_KEP", label: "Kep", km: "កែប" },
-  { value: "PROVINCE_RATANAKIRI", label: "Ratanakiri", km: "រតនគិរី" },
-  { value: "PROVINCE_KAMPONG_SPEU", label: "Kampong Speu", km: "កំពង់ស្ពឺ" },
   { value: "PROVINCE_PHNOM_PENH", label: "Phnom Penh", km: "ភ្នំពេញ" },
+  { value: "PROVINCE_BANTEAY_MEANCHEY", label: "Banteay Meanchey", km: "បន្ទាយមានជ័យ" },
   { value: "PROVINCE_BATTAMBANG", label: "Battambang", km: "បាត់ដំបង" },
+  { value: "PROVINCE_KAMPONG_CHAM", label: "Kampong Cham", km: "កំពង់ចាម" },
+  { value: "PROVINCE_KAMPONG_CHHNANG", label: "Kampong Chhnang", km: "កំពង់ឆ្នាំង" },
+  { value: "PROVINCE_KAMPONG_SPEU", label: "Kampong Speu", km: "កំពង់ស្ពឺ" },
+  { value: "PROVINCE_KAMPONG_THOM", label: "Kampong Thom", km: "កំពង់ធំ" },
+  { value: "PROVINCE_KAMPOT", label: "Kampot", km: "កំពត" },
+  { value: "PROVINCE_KANDAL", label: "Kandal", km: "កណ្តាល" },
+  { value: "PROVINCE_KEP", label: "Kep", km: "កែប" },
+  { value: "PROVINCE_KOH_KONG", label: "Koh Kong / Cardamom", km: "កោះកុង" },
+  { value: "PROVINCE_KRATIE", label: "Kratie", km: "ក្រចេះ" },
+  { value: "PROVINCE_MONDULKIRI", label: "Mondulkiri", km: "មណ្ឌលគិរី" },
+  { value: "PROVINCE_ODDAR_MEANCHEY", label: "Oddar Meanchey", km: "ឧត្តរមានជ័យ" },
+  { value: "PROVINCE_PAILIN", label: "Pailin", km: "ប៉ៃលិន" },
+  { value: "PROVINCE_PREAH_SIHANOUK", label: "Preah Sihanouk / Koh Rong", km: "ព្រះសីហនុ" },
+  { value: "PROVINCE_PREAH_VIHEAR", label: "Preah Vihear", km: "ព្រះវិហារ" },
+  { value: "PROVINCE_PREY_VENG", label: "Prey Veng", km: "ព្រៃវែង" },
+  { value: "PROVINCE_PURSAT", label: "Pursat", km: "ពោធិ៍សាត់" },
+  { value: "PROVINCE_RATANAKIRI", label: "Ratanakiri", km: "រតនគិរី" },
+  { value: "PROVINCE_SIEM_REAP", label: "Siem Reap", km: "សៀមរាប" },
+  { value: "PROVINCE_STUNG_TRENG", label: "Stung Treng", km: "ស្ទឹងត្រែង" },
+  { value: "PROVINCE_SVAY_RIENG", label: "Svay Rieng", km: "ស្វាយរៀង" },
+  { value: "PROVINCE_TAKEO", label: "Takeo", km: "តាកែវ" },
+  { value: "PROVINCE_TBOUNG_KHMUM", label: "Tboung Khmum", km: "ត្បូងឃ្មុំ" },
   { value: "PROVINCE_OTHER", label: "Other", km: "ផ្សេងៗ" },
 ]
 
