@@ -169,6 +169,16 @@ func (l *SlidingWindowLimiter) Allow(key string) bool {
 	defer l.mu.Unlock()
 	now := time.Now().UTC()
 	cutoff := now.Add(-l.window)
+
+	// Evict stale entries periodically to prevent unbounded map growth.
+	if len(l.entries) > 1000 {
+		for k, v := range l.entries {
+			if len(v) == 0 || !v[len(v)-1].After(cutoff) {
+				delete(l.entries, k)
+			}
+		}
+	}
+
 	times := l.entries[key]
 	kept := times[:0]
 	for _, t := range times {

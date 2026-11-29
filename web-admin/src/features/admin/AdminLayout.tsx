@@ -11,6 +11,7 @@ import {
 import { api } from "@/api/client"
 import { queryKeys, useMe, useSubmissions } from "@/api/queries"
 import { formatEnumLabel } from "@/api/types"
+import { signOutFirebase } from "@/lib/firebase"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -23,7 +24,7 @@ export function AdminLayout() {
   const { data: subs } = useSubmissions("SUBMISSION_STATUS_PENDING", Boolean(isAuthorized))
 
   const handleLogout = async () => {
-    await api.logout()
+    await Promise.allSettled([api.logout(), signOutFirebase()])
     qc.setQueryData(queryKeys.me, null)
     await navigate({ to: "/login" })
   }

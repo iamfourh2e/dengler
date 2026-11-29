@@ -18,6 +18,8 @@ type Repository interface {
 	List(ctx context.Context, filter ListFilter) (items []*Submission, pendingCount int64, total int64, err error)
 	// TransitionFromPending atomically transitions a PENDING submission to APPROVED or REJECTED.
 	TransitionFromPending(ctx context.Context, id, newStatus, reviewerID, reviewNote, resultingEntityID string, reviewedAt time.Time) (*Submission, error)
+	SetResultingEntityID(ctx context.Context, id, resultingEntityID string) error
+	RevertToPending(ctx context.Context, id string) error
 }
 
 type MongoRepository struct {
@@ -117,6 +119,19 @@ func (r *MongoRepository) TransitionFromPending(
 	return &updated, err
 }
 
+func (r *MongoRepository) SetResultingEntityID(ctx context.Context, id, resultingEntityID string) error {
+	_, err := r.col.UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$set": bson.M{"resulting_entity_id": resultingEntityID}})
+	return err
+}
+
+func (r *MongoRepository) RevertToPending(ctx context.Context, id string) error {
+	_, err := r.col.UpdateOne(ctx, bson.M{"_id": id}, bson.M{
+		"$set":   bson.M{"status": StatusPending, "updated_at": time.Now().UTC()},
+		"$unset": bson.M{"reviewed_by": "", "reviewed_at": "", "review_note": "", "resulting_entity_id": ""},
+	})
+	return err
+}
+
 // MemoryRepository implements Repository in memory for tests.
 type MemoryRepository struct {
 	mu   sync.RWMutex
@@ -206,4 +221,27 @@ func (r *MemoryRepository) TransitionFromPending(
 	sub.UpdatedAt = t
 	cp := *sub
 	return &cp, nil
+}
+
+func (r *MemoryRepository) SetResultingEntityID(_ context.Context, id, resultingEntityID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if sub, ok := r.docs[id]; ok {
+		sub.ResultingEntityID = resultingEntityID
+	}
+	return nil
+}
+
+func (r *MemoryRepository) RevertToPending(_ context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if sub, ok := r.docs[id]; ok {
+		sub.Status = StatusPending
+		sub.ReviewedBy = ""
+		sub.ReviewedAt = nil
+		sub.ReviewNote = ""
+		sub.ResultingEntityID = ""
+		sub.UpdatedAt = time.Now().UTC()
+	}
+	return nil
 }

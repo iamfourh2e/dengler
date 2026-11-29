@@ -42,10 +42,11 @@ func (v *DefaultGoogleVerifier) Verify(ctx context.Context, rawToken string) (*G
 		return nil, fmt.Errorf("invalid google id token: %w", err)
 	}
 	email, _ := payload.Claims["email"].(string)
+	emailVerified, _ := payload.Claims["email_verified"].(bool)
 	name, _ := payload.Claims["name"].(string)
 	picture, _ := payload.Claims["picture"].(string)
-	if email == "" || payload.Subject == "" {
-		return nil, fmt.Errorf("google token missing required claims")
+	if email == "" || payload.Subject == "" || !emailVerified {
+		return nil, fmt.Errorf("google token missing verified email or subject")
 	}
 	if name == "" {
 		name = strings.Split(email, "@")[0]

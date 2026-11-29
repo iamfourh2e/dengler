@@ -163,6 +163,7 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			level = "CAUTION"
 		}
 		if effective.Location == nil {
+			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("location is required to publish checkpoint")
 		}
 		cp, createErr := s.cpSvc.Create(ctx, checkpoint.CreateInput{
@@ -183,6 +184,7 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			TrustLevel:        trustLevel,
 		})
 		if createErr != nil {
+			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("publish checkpoint from submission: %w", createErr)
 		}
 		resultingID = cp.ID
@@ -195,6 +197,7 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 		}
 		cp, verifyErr := s.cpSvc.Verify(ctx, sub.TargetID, approverID, effective.SafetyLevel, summaryPtr)
 		if verifyErr != nil {
+			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("apply checkpoint safety update: %w", verifyErr)
 		}
 		resultingID = cp.ID
@@ -205,6 +208,7 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			level = "CAUTION"
 		}
 		if effective.Location == nil {
+			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("center location is required to publish safety zone")
 		}
 		radius := effective.RadiusM
@@ -224,11 +228,15 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			VerifiedBy: approverID,
 		})
 		if createErr != nil {
+			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("publish safety zone from submission: %w", createErr)
 		}
 		resultingID = sz.ID
 	}
 
+	if err := s.repo.SetResultingEntityID(ctx, id, resultingID); err != nil {
+		return nil, fmt.Errorf("persist resulting_entity_id: %w", err)
+	}
 	claimed.ResultingEntityID = resultingID
 	return claimed, nil
 }

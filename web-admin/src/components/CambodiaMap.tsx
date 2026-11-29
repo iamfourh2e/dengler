@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import * as maplibregl from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { Layers, Maximize2, Minimize2 } from "lucide-react"
+import { Box, Layers, Maximize2, Minimize2 } from "lucide-react"
 import type { Checkpoint, GeoPoint, SafetyLevel, SafetyZone } from "@/api/types"
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
@@ -11,8 +11,15 @@ const TILE_URL =
   (import.meta.env.VITE_MAP_TILE_URL as string | undefined) ||
   "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
-const SATELLITE_TILE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+const GOOGLE_SATELLITE_TILES = [
+  "https://mt0.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+  "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+  "https://mt2.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+  "https://mt3.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+]
+
+const TERRAIN_DEM_URL =
+  "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 
 const GLYPHS_URL = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
 
@@ -138,24 +145,30 @@ export function CambodiaMap({
   className = "h-full w-full",
 }: CambodiaMapProps) {
   const [satellite, setSatellite] = useState(defaultSatellite)
+  const [is3D, setIs3D] = useState(true)
   const [expanded, setExpanded] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const is3DRef = useRef(is3D)
 
   const onPickRef = useRef(onPickLocation)
-  onPickRef.current = onPickLocation
   const onSelectRef = useRef(onSelectCheckpoint)
-  onSelectRef.current = onSelectCheckpoint
   const checkpointByIdRef = useRef<Map<string, Checkpoint>>(new Map())
   const checkpointsRef = useRef<Checkpoint[]>(checkpoints)
-  checkpointsRef.current = checkpoints
   const safetyZonesRef = useRef<SafetyZone[]>(safetyZones)
-  safetyZonesRef.current = safetyZones
   const selectedPointRef = useRef<GeoPoint | null | undefined>(selectedPoint)
-  selectedPointRef.current = selectedPoint
   const previewRadiusRef = useRef<number | undefined>(previewRadiusM)
-  previewRadiusRef.current = previewRadiusM
+
+  useEffect(() => {
+    is3DRef.current = is3D
+    onPickRef.current = onPickLocation
+    onSelectRef.current = onSelectCheckpoint
+    checkpointsRef.current = checkpoints
+    safetyZonesRef.current = safetyZones
+    selectedPointRef.current = selectedPoint
+    previewRadiusRef.current = previewRadiusM
+  }, [is3D, onPickLocation, onSelectCheckpoint, checkpoints, safetyZones, selectedPoint, previewRadiusM])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -172,13 +185,29 @@ export function CambodiaMap({
             type: "raster",
             tiles: [TILE_URL],
             tileSize: 256,
+            maxzoom: 19,
             attribution: "© OpenStreetMap contributors",
           },
           satellite: {
             type: "raster",
-            tiles: [SATELLITE_TILE_URL],
+            tiles: GOOGLE_SATELLITE_TILES,
             tileSize: 256,
-            attribution: "Tiles © Esri World Imagery",
+            maxzoom: 21,
+            attribution: "Map data © Google",
+          },
+          "terrain-dem": {
+            type: "raster-dem",
+            tiles: [TERRAIN_DEM_URL],
+            tileSize: 256,
+            maxzoom: 15,
+            encoding: "terrarium",
+          },
+          "hillshade-dem": {
+            type: "raster-dem",
+            tiles: [TERRAIN_DEM_URL],
+            tileSize: 256,
+            maxzoom: 15,
+            encoding: "terrarium",
           },
           "safety-zones": {
             type: "geojson",
@@ -210,12 +239,36 @@ export function CambodiaMap({
             layout: { visibility: defaultSatellite ? "visible" : "none" },
           },
           {
+            id: "terrain-hillshade",
+            type: "hillshade",
+            source: "hillshade-dem",
+            layout: { visibility: "visible" },
+            paint: {
+              "hillshade-exaggeration": 0.35,
+              "hillshade-shadow-color": "#1e293b",
+              "hillshade-highlight-color": "#ffffff",
+            },
+          },
+          {
             id: "safety-zones-fill",
             type: "fill",
             source: "safety-zones",
+            layout: { visibility: "none" },
             paint: {
               "fill-color": ["get", "color"],
               "fill-opacity": 0.22,
+            },
+          },
+          {
+            id: "safety-zones-extrusion",
+            type: "fill-extrusion",
+            source: "safety-zones",
+            layout: { visibility: "visible" },
+            paint: {
+              "fill-extrusion-color": ["get", "color"],
+              "fill-extrusion-height": 220,
+              "fill-extrusion-base": 0,
+              "fill-extrusion-opacity": 0.26,
             },
           },
           {
@@ -298,12 +351,41 @@ export function CambodiaMap({
             },
           },
         ],
+        terrain: {
+          source: "terrain-dem",
+          exaggeration: 1.6,
+        },
+        sky: {
+          "sky-color": "#7dd3fc",
+          "horizon-color": "#e0f2fe",
+          "fog-color": "#f8fafc",
+          "sky-horizon-blend": 0.5,
+          "fog-ground-blend": 0.6,
+        },
       },
       center: CAMBODIA_CENTER,
-      zoom: 6.4,
+      zoom: 6.6,
+      minZoom: 4,
+      maxZoom: 21,
+      pitch: 48,
+      bearing: -12,
+      maxPitch: 75,
+      maxTileCacheSize: 512,
+      refreshExpiredTiles: false,
     })
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), "top-right")
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
+      "top-right"
+    )
+    map.addControl(
+      new maplibregl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true },
+        trackUserLocation: true,
+        showUserLocation: true,
+      }),
+      "top-right"
+    )
 
     // Re-sync once style finishes initializing in case props arrived mid-init
     map.on("style.load", () => {
@@ -313,6 +395,20 @@ export function CambodiaMap({
       szSrc?.setData(buildZonesGeoJSON(safetyZonesRef.current))
       const pvSrc = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
       pvSrc?.setData(buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current))
+
+      if (!is3DRef.current) {
+        map.setTerrain(null)
+        if (map.getLayer("terrain-hillshade")) {
+          map.setLayoutProperty("terrain-hillshade", "visibility", "none")
+        }
+        if (map.getLayer("safety-zones-extrusion")) {
+          map.setLayoutProperty("safety-zones-extrusion", "visibility", "none")
+        }
+        if (map.getLayer("safety-zones-fill")) {
+          map.setLayoutProperty("safety-zones-fill", "visibility", "visible")
+        }
+        map.jumpTo({ pitch: 0, bearing: 0 })
+      }
     })
 
     // Click cluster -> zoom in to expand
@@ -437,9 +533,31 @@ export function CambodiaMap({
     map.flyTo({
       center: [focusTarget.lng, focusTarget.lat],
       zoom: focusTarget.zoom ?? 11,
+      pitch: is3DRef.current ? 52 : 0,
       duration: 800,
     })
   }, [focusTarget])
+
+  // Toggle 3D Terrain & Extrusion vs 2D Flat mode
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !map.isStyleLoaded()) return
+    map.setTerrain(is3D ? { source: "terrain-dem", exaggeration: 1.6 } : null)
+    if (map.getLayer("terrain-hillshade")) {
+      map.setLayoutProperty("terrain-hillshade", "visibility", is3D ? "visible" : "none")
+    }
+    if (map.getLayer("safety-zones-extrusion")) {
+      map.setLayoutProperty("safety-zones-extrusion", "visibility", is3D ? "visible" : "none")
+    }
+    if (map.getLayer("safety-zones-fill")) {
+      map.setLayoutProperty("safety-zones-fill", "visibility", is3D ? "none" : "visible")
+    }
+    map.easeTo({
+      pitch: is3D ? 48 : 0,
+      bearing: is3D ? -12 : 0,
+      duration: 600,
+    })
+  }, [is3D])
 
   // Toggle Street vs Satellite basemap visibility
   useEffect(() => {
@@ -479,6 +597,19 @@ export function CambodiaMap({
         >
           <Layers className="size-3.5" />
           {satellite ? "Street Map" : "Satellite"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setIs3D((v) => !v)}
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-medium shadow-md ring-1 backdrop-blur-md transition ${
+            is3D
+              ? "bg-primary text-primary-foreground ring-primary/40 hover:bg-primary/90"
+              : "bg-card/90 text-foreground ring-border hover:bg-card"
+          }`}
+          title="Toggle 3D Terrain & Extrusion / 2D Flat Map"
+        >
+          <Box className="size-3.5" />
+          {is3D ? "3D" : "2D"}
         </button>
         <button
           type="button"

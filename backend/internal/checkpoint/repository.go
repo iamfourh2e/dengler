@@ -3,6 +3,7 @@ package checkpoint
 import (
 	"context"
 	"errors"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -69,10 +70,11 @@ func (r *MongoRepository) List(ctx context.Context, filter ListFilter) ([]*Check
 		q["safety.status"] = filter.SafetyLevel
 	}
 	if s := strings.TrimSpace(filter.Search); s != "" {
+		escaped := regexp.QuoteMeta(s)
 		q["$or"] = bson.A{
-			bson.M{"name.en": bson.M{"$regex": s, "$options": "i"}},
-			bson.M{"name.km": bson.M{"$regex": s, "$options": "i"}},
-			bson.M{"notes.en": bson.M{"$regex": s, "$options": "i"}},
+			bson.M{"name.en": bson.M{"$regex": escaped, "$options": "i"}},
+			bson.M{"name.km": bson.M{"$regex": escaped, "$options": "i"}},
+			bson.M{"notes.en": bson.M{"$regex": escaped, "$options": "i"}},
 		}
 	}
 

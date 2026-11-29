@@ -35,10 +35,11 @@ func (v *FirebaseTokenVerifier) Verify(ctx context.Context, rawToken string) (*G
 		return nil, fmt.Errorf("verify firebase id token: %w", err)
 	}
 	email, _ := tok.Claims["email"].(string)
+	emailVerified, _ := tok.Claims["email_verified"].(bool)
 	name, _ := tok.Claims["name"].(string)
 	picture, _ := tok.Claims["picture"].(string)
-	if email == "" || tok.UID == "" {
-		return nil, fmt.Errorf("firebase token missing uid or email")
+	if email == "" || tok.UID == "" || !emailVerified {
+		return nil, fmt.Errorf("firebase token missing uid or verified email")
 	}
 	if name == "" {
 		name = strings.Split(email, "@")[0]
