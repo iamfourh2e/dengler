@@ -14,6 +14,7 @@ import type {
 export const queryKeys = {
   me: ["auth", "me"] as const,
   users: ["admin", "users"] as const,
+  comments: (checkpointId: string) => ["checkpoint-comments", checkpointId] as const,
   mapBundle: (province?: Province) => ["map-bundle", province ?? "ALL"] as const,
   checkpoints: (search?: string) => ["checkpoints", search ?? ""] as const,
   safetyZones: ["safety-zones"] as const,
@@ -147,6 +148,32 @@ export function useConfirmCheckpoint() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["map-bundle"] })
       void qc.invalidateQueries({ queryKey: ["checkpoints"] })
+    },
+  })
+}
+
+export function useCheckpointComments(checkpointId?: string) {
+  return useQuery({
+    queryKey: queryKeys.comments(checkpointId ?? ""),
+    queryFn: () => api.listCheckpointComments(checkpointId!),
+    enabled: Boolean(checkpointId),
+  })
+}
+
+export function useCreateCheckpointComment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      checkpointId,
+      content,
+      parentId,
+    }: {
+      checkpointId: string
+      content: string
+      parentId?: string
+    }) => api.createCheckpointComment(checkpointId, content, parentId),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.comments(vars.checkpointId) })
     },
   })
 }

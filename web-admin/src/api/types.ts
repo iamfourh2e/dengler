@@ -231,6 +231,17 @@ export interface UserProfile {
   created_at?: string
 }
 
+export interface CheckpointComment {
+  id: string
+  checkpoint_id: string
+  parent_id?: string
+  user_id: string
+  user_name: string
+  user_avatar?: string
+  content: string
+  created_at: string
+}
+
 export const PROVINCES: { value: Province; label: string; km: string }[] = [
   { value: "PROVINCE_PHNOM_PENH", label: "Phnom Penh", km: "ភ្នំពេញ" },
   { value: "PROVINCE_BANTEAY_MEANCHEY", label: "Banteay Meanchey", km: "បន្ទាយមានជ័យ" },

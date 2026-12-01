@@ -27,7 +27,7 @@ func NewService(repo Repository, cpSvc *checkpoint.Service, szSvc *safetyzone.Se
 		repo:      repo,
 		cpSvc:     cpSvc,
 		szSvc:     szSvc,
-		rateLimit: auth.NewSlidingWindowLimiter(5, time.Hour),
+		rateLimit: auth.NewSlidingWindowLimiter(60, time.Hour),
 		now:       func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -199,6 +199,35 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 		if verifyErr != nil {
 			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("apply checkpoint safety update: %w", verifyErr)
+		}
+		var patch checkpoint.Checkpoint
+		var paths []string
+		if strings.TrimSpace(effective.Name.EN) != "" {
+			patch.Name = effective.Name
+			paths = append(paths, "name")
+		}
+		patch.Notes = effective.Notes
+		paths = append(paths, "notes")
+		if sub.Province != "" && sub.Province != "UNSPECIFIED" {
+			patch.Province = sub.Province
+			paths = append(paths, "province")
+		}
+		if effective.Category != "" && effective.Category != "UNSPECIFIED" {
+			patch.Category = effective.Category
+			paths = append(paths, "category")
+		}
+		if effective.Location != nil {
+			patch.Location = *effective.Location
+			paths = append(paths, "location")
+		}
+		if len(effective.Photos) > 0 {
+			patch.Photos = effective.Photos
+			paths = append(paths, "photos")
+		}
+		if len(paths) > 0 {
+			if patched, patchErr := s.cpSvc.ApplyPatch(ctx, sub.TargetID, &patch, paths); patchErr == nil {
+				cp = patched
+			}
 		}
 		resultingID = cp.ID
 

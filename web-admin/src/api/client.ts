@@ -1,6 +1,7 @@
 import { DEMO_MAP_BUNDLE } from "./demo-data"
 import type {
   Checkpoint,
+  CheckpointComment,
   MapBundle,
   Province,
   SafetyLevel,
@@ -56,7 +57,9 @@ export const api = {
   async getMapBundle(province?: Province): Promise<MapBundle> {
     const qs = province ? `?province=${encodeURIComponent(province)}` : ""
     try {
-      const data = await request<MapBundle>(`/v1/map-bundle${qs}`)
+      const data = await request<MapBundle>(`/v1/map-bundle${qs}`, {
+        cache: "no-store",
+      })
       return {
         checkpoints: data.checkpoints ?? [],
         safety_zones: data.safety_zones ?? [],
@@ -190,6 +193,32 @@ export const api = {
 
   async deleteCheckpoint(id: string): Promise<void> {
     await request(`/v1/checkpoints/${id}`, { method: "DELETE" })
+  },
+
+  async listCheckpointComments(checkpointId: string): Promise<CheckpointComment[]> {
+    try {
+      const data = await request<{ comments?: CheckpointComment[] }>(
+        `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}`
+      )
+      return data.comments ?? []
+    } catch {
+      return []
+    }
+  },
+
+  async createCheckpointComment(
+    checkpointId: string,
+    content: string,
+    parentId?: string
+  ): Promise<CheckpointComment> {
+    const data = await request<{ comment: CheckpointComment }>(
+      `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ content, ...(parentId ? { parent_id: parentId } : {}) }),
+      }
+    )
+    return data.comment
   },
 
   // Safety Zones

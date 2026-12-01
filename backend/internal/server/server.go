@@ -15,6 +15,7 @@ import (
 	"github.com/dengler/backend/internal/auth"
 	"github.com/dengler/backend/internal/bookmark"
 	"github.com/dengler/backend/internal/checkpoint"
+	"github.com/dengler/backend/internal/comment"
 	"github.com/dengler/backend/internal/config"
 	"github.com/dengler/backend/internal/interceptor"
 	"github.com/dengler/backend/internal/mapbundle"
@@ -36,8 +37,9 @@ type Dependencies struct {
 	CheckpointSvc *checkpoint.Service
 	SafetyZoneSvc *safetyzone.Service
 	SubmissionSvc *submission.Service
-	BookmarkRepo bookmark.Repository
-	MediaStorage media.MediaStorage
+	BookmarkRepo  bookmark.Repository
+	CommentRepo   comment.Repository
+	MediaStorage  media.MediaStorage
 	MediaHandler http.Handler
 	ReadyCheck   func(ctx context.Context) error
 }
@@ -187,6 +189,11 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 		rootMux.HandleFunc("/v1/users", handleListUsersHTTP(deps.AuthSvc))
 		rootMux.HandleFunc("/v1/users/", handleUpdateUserHTTP(deps.AuthSvc))
 	}
+	commentRepo := deps.CommentRepo
+	if commentRepo == nil {
+		commentRepo = comment.NewMemoryRepository()
+	}
+	rootMux.HandleFunc("/v1/checkpoint-comments/", handleCheckpointCommentsHTTP(commentRepo, deps.AuthSvc))
 	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
 	rootMux.Handle("/", etagMiddleware(gwMux))
 
@@ -547,5 +554,72 @@ func handleUpdateUserHTTP(svc *auth.Service) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]json.RawMessage{"user": raw})
+	}
+}
+
+func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		checkpointID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/v1/checkpoint-comments/"))
+		if checkpointID == "" || strings.Contains(checkpointID, "/") {
+			writeJSONError(w, http.StatusBadRequest, "invalid checkpoint id")
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			items, err := repo.ListByCheckpoint(r.Context(), checkpointID)
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to load comments")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"comments": items})
+		case http.MethodPost:
+			if authSvc == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "auth unavailable")
+				return
+			}
+			p, status, msg := requireAuthHTTP(r, authSvc)
+			if status != http.StatusOK {
+				writeJSONError(w, status, msg)
+				return
+			}
+			var body struct {
+				Content  string `json:"content"`
+				ParentID string `json:"parent_id"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid request body")
+				return
+			}
+			content := strings.TrimSpace(body.Content)
+			if content == "" || len(content) > 500 {
+				writeJSONError(w, http.StatusBadRequest, "comment must be 1 to 500 characters")
+				return
+			}
+			userName := p.Email
+			userAvatar := ""
+			if u, err := authSvc.GetUserByID(r.Context(), p.UserID); err == nil && u != nil {
+				if strings.TrimSpace(u.DisplayName) != "" {
+					userName = u.DisplayName
+				}
+				userAvatar = u.AvatarURL
+			}
+			created, err := repo.Create(r.Context(), &comment.Comment{
+				CheckpointID: checkpointID,
+				ParentID:     strings.TrimSpace(body.ParentID),
+				UserID:       p.UserID,
+				UserName:     userName,
+				UserAvatar:   userAvatar,
+				Content:      content,
+			})
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to save comment")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"comment": created})
+		default:
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
 	}
 }

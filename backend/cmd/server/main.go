@@ -11,6 +11,7 @@ import (
 	"github.com/dengler/backend/internal/auth"
 	"github.com/dengler/backend/internal/bookmark"
 	"github.com/dengler/backend/internal/checkpoint"
+	"github.com/dengler/backend/internal/comment"
 	"github.com/dengler/backend/internal/config"
 	"github.com/dengler/backend/internal/db"
 	"github.com/dengler/backend/internal/media"
@@ -55,6 +56,7 @@ func main() {
 	szSvc := safetyzone.NewService(safetyzone.NewMongoRepository(database))
 	subSvc := submission.NewService(submission.NewMongoRepository(database), cpSvc, szSvc)
 	bmRepo := bookmark.NewMongoRepository(database)
+	cmRepo := comment.NewMongoRepository(database)
 
 	app, err := server.NewApp(ctx, server.Dependencies{
 		Config:        cfg,
@@ -64,6 +66,7 @@ func main() {
 		SafetyZoneSvc: szSvc,
 		SubmissionSvc: subSvc,
 		BookmarkRepo:  bmRepo,
+		CommentRepo:   cmRepo,
 		MediaStorage:  localMedia,
 		MediaHandler:  localMedia.FileServer(),
 		ReadyCheck: func(c context.Context) error {

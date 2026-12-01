@@ -383,7 +383,7 @@ export function CambodiaMap({
             id: "google-dark-bg",
             type: "background",
             layout: { visibility: mapStyleRef.current === "google_dark" ? "visible" : "none" },
-            paint: { "background-color": "#0f172a" },
+            paint: { "background-color": "#111827" },
           },
           ...basemapLayers,
           {
@@ -513,6 +513,7 @@ export function CambodiaMap({
       zoom: initialFocusRef.current?.zoom ?? 6.4,
       minZoom: 4,
       maxZoom: 21,
+      attributionControl: false,
       pitch: 0,
       bearing: 0,
       maxPitch: 75,
@@ -522,7 +523,7 @@ export function CambodiaMap({
 
     map.addControl(
       new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
-      "top-right"
+      "top-left"
     )
     map.addControl(
       new maplibregl.GeolocateControl({
@@ -530,7 +531,7 @@ export function CambodiaMap({
         trackUserLocation: true,
         showUserLocation: true,
       }),
-      "top-right"
+      "top-left"
     )
 
     // Re-sync once style finishes initializing in case props arrived mid-init
@@ -771,7 +772,7 @@ export function CambodiaMap({
       }
     >
       <div ref={containerRef} className="h-full w-full" />
-      <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5">
+      <div className="absolute top-2.5 left-14 z-10 flex items-center gap-1.5">
         <div ref={styleMenuRef} className="relative">
           <button
             type="button"
