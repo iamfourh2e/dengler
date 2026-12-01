@@ -47,7 +47,7 @@ import {
   type SafetyLevel,
   type SubmissionType,
 } from "@/api/types"
-import { CambodiaMap, type MapStyleId } from "@/components/CambodiaMap"
+import { CambodiaMap, type MapStyleId, type MapViewInfo } from "@/components/CambodiaMap"
 import { CheckpointCard } from "@/components/catalog/CheckpointCard"
 import { EmergencyContactsCard } from "@/components/catalog/EmergencyContactsCard"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
@@ -267,7 +267,9 @@ export function ExplorerPage() {
     }
   }, [])
   const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("google_hybrid")
-  const mainMapViewRef = useRef<{ lng: number; lat: number; zoom: number } | null>(null)
+  const mainMapViewRef = useRef<MapViewInfo | null>(null)
+  const [mapBounds, setMapBounds] = useState<MapViewInfo["bounds"] | null>(null)
+  const [inMapViewOnly, setInMapViewOnly] = useState(true)
   const [directPublishBusy, setDirectPublishBusy] = useState(false)
   const subLookupAbortRef = useRef<AbortController | null>(null)
 
@@ -325,6 +327,32 @@ export function ExplorerPage() {
       return true
     })
   }, [bundle?.safety_zones, provinceFilter, safetyFilter])
+
+  const visibleCheckpoints = useMemo(() => {
+    if (!inMapViewOnly || !mapBounds || search.trim()) return filteredCheckpoints
+    return filteredCheckpoints.filter((cp) => {
+      const { lng, lat } = cp.location
+      return (
+        lng >= mapBounds.west &&
+        lng <= mapBounds.east &&
+        lat >= mapBounds.south &&
+        lat <= mapBounds.north
+      )
+    })
+  }, [filteredCheckpoints, inMapViewOnly, mapBounds, search])
+
+  const visibleZones = useMemo(() => {
+    if (!inMapViewOnly || !mapBounds || search.trim()) return filteredZones
+    return filteredZones.filter((z) => {
+      const { lng, lat } = z.center
+      return (
+        lng >= mapBounds.west &&
+        lng <= mapBounds.east &&
+        lat >= mapBounds.south &&
+        lat <= mapBounds.north
+      )
+    })
+  }, [filteredZones, inMapViewOnly, mapBounds, search])
 
   const handleSubMapPick = (pt: GeoPoint) => {
     setSubPoint(pt)
@@ -620,20 +648,32 @@ export function ExplorerPage() {
               </Select>
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {isLoading
                   ? t(locale, "loading")
-                  : `${filteredCheckpoints.length} ${t(locale, "checkpoints")} · ${filteredZones.length} ${t(locale, "zones")}`}
+                  : `${visibleCheckpoints.length} ${t(locale, "checkpoints")} · ${visibleZones.length} ${t(locale, "zones")}`}
               </span>
-              <Button
-                size="sm"
-                variant={savedOnly ? "default" : "outline"}
-                onClick={() => setSavedOnly((s) => !s)}
-              >
-                <Bookmark className={`mr-1.5 size-3.5 ${savedOnly ? "fill-current" : ""}`} />
-                {t(locale, "saved")} ({bookmarks.length})
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant={inMapViewOnly ? "secondary" : "outline"}
+                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  onClick={() => setInMapViewOnly((v) => !v)}
+                  title="Filter list by current map view"
+                >
+                  {inMapViewOnly ? "In View" : "All Areas"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant={savedOnly ? "default" : "outline"}
+                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  onClick={() => setSavedOnly((s) => !s)}
+                >
+                  <Bookmark className={`mr-1 size-3 ${savedOnly ? "fill-current" : ""}`} />
+                  {t(locale, "saved")} ({bookmarks.length})
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -641,16 +681,16 @@ export function ExplorerPage() {
             <div className="px-4 pt-3">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="checkpoints">
-                  {t(locale, "checkpoints")} ({filteredCheckpoints.length})
+                  {t(locale, "checkpoints")} ({visibleCheckpoints.length})
                 </TabsTrigger>
                 <TabsTrigger value="zones">
-                  {t(locale, "safetyZones")} ({filteredZones.length})
+                  {t(locale, "safetyZones")} ({visibleZones.length})
                 </TabsTrigger>
               </TabsList>
             </div>
 
             <TabsContent value="checkpoints" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
-              {filteredCheckpoints.map((cp) => (
+              {visibleCheckpoints.map((cp) => (
                 <CheckpointCard
                   key={cp.id}
                   checkpoint={cp}
@@ -666,15 +706,15 @@ export function ExplorerPage() {
                   }}
                 />
               ))}
-              {filteredCheckpoints.length === 0 && (
+              {visibleCheckpoints.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  No checkpoints match your current filters.
+                  No checkpoints in this map view. Pan/zoom out or switch to All Areas.
                 </p>
               )}
             </TabsContent>
 
             <TabsContent value="zones" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-              {filteredZones.map((zone) => (
+              {visibleZones.map((zone) => (
                 <SafetyZoneAlert
                   key={zone.id}
                   zone={zone}
@@ -682,9 +722,9 @@ export function ExplorerPage() {
                   onAction={() => setFocusTarget({ lng: zone.center.lng, lat: zone.center.lat, zoom: 10 })}
                 />
               ))}
-              {filteredZones.length === 0 && (
+              {visibleZones.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  No active safety zones in this filter.
+                  No active safety zones in this map view.
                 </p>
               )}
             </TabsContent>
@@ -701,6 +741,7 @@ export function ExplorerPage() {
             onStyleChange={setMainMapStyle}
             onViewChange={(v) => {
               mainMapViewRef.current = v
+              setMapBounds(v.bounds)
             }}
             onSelectCheckpoint={(cp) => {
               setSelectedCheckpoint(cp)

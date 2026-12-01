@@ -214,6 +214,18 @@ function buildPreviewGeoJSON(pt: GeoPoint | null | undefined, radius: number | u
   }
 }
 
+export interface MapViewInfo {
+  lng: number
+  lat: number
+  zoom: number
+  bounds: {
+    west: number
+    south: number
+    east: number
+    north: number
+  }
+}
+
 export interface CambodiaMapProps {
   checkpoints?: Checkpoint[]
   safetyZones?: SafetyZone[]
@@ -223,7 +235,7 @@ export interface CambodiaMapProps {
   onSelectCheckpoint?: (cp: Checkpoint) => void
   onPickLocation?: (pt: GeoPoint) => void
   onStyleChange?: (style: MapStyleId) => void
-  onViewChange?: (view: { lng: number; lat: number; zoom: number }) => void
+  onViewChange?: (view: MapViewInfo) => void
   defaultSatellite?: boolean
   defaultStyle?: MapStyleId
   className?: string
@@ -608,15 +620,25 @@ export function CambodiaMap({
       })
     })
 
-    map.on("moveend", () => {
+    const emitView = () => {
       if (!onViewChangeRef.current) return
       const c = map.getCenter()
+      const b = map.getBounds()
       onViewChangeRef.current({
         lng: Number(c.lng.toFixed(6)),
         lat: Number(c.lat.toFixed(6)),
         zoom: Number(map.getZoom().toFixed(2)),
+        bounds: {
+          west: b.getWest(),
+          south: b.getSouth(),
+          east: b.getEast(),
+          north: b.getNorth(),
+        },
       })
-    })
+    }
+
+    map.on("load", emitView)
+    map.on("moveend", emitView)
 
     mapRef.current = map
     return () => {
