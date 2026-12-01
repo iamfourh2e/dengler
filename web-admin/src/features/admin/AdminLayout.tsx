@@ -6,6 +6,7 @@ import {
   LogOut,
   MapPin,
   ShieldAlert,
+  Users,
   Map as MapIcon,
 } from "lucide-react"
 import { api } from "@/api/client"
@@ -104,6 +105,16 @@ export function AdminLayout() {
             <ShieldAlert className="size-4" />
             Safety Zones
           </Link>
+
+          {me?.role === "USER_ROLE_ADMIN" && (
+            <Link
+              to="/admin/users"
+              className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium transition hover:bg-muted [&.active]:bg-primary [&.active]:text-primary-foreground"
+            >
+              <Users className="size-4" />
+              Users
+            </Link>
+          )}
 
           <Separator className="my-3" />
 

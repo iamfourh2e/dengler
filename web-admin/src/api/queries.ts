@@ -8,10 +8,12 @@ import type {
   SubmissionType,
   SubmitterInfo,
   TrustLevel,
+  UserRole,
 } from "./types"
 
 export const queryKeys = {
   me: ["auth", "me"] as const,
+  users: ["admin", "users"] as const,
   mapBundle: (province?: Province) => ["map-bundle", province ?? "ALL"] as const,
   checkpoints: (search?: string) => ["checkpoints", search ?? ""] as const,
   safetyZones: ["safety-zones"] as const,
@@ -54,6 +56,25 @@ export function useSubmissions(status?: SubmissionStatus, enabled = true) {
     queryKey: queryKeys.submissions(status),
     queryFn: () => api.listSubmissions(status),
     enabled,
+  })
+}
+
+export function useAdminUsers(enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.users,
+    queryFn: () => api.listUsers(),
+    enabled,
+  })
+}
+
+export function useUpdateUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, role, is_active }: { id: string; role?: UserRole; is_active?: boolean }) =>
+      api.updateUser(id, { role, is_active }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.users })
+    },
   })
 }
 

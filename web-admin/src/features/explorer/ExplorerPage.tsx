@@ -29,10 +29,10 @@ import {
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
 import {
+  getProvinceCenter,
   inferProvinceFromCoords,
   isPointInCambodia,
   lookupNearbyPlace,
-  type NearbyPlaceInfo,
 } from "@/lib/osm-lookup"
 import {
   CATEGORIES,
@@ -105,12 +105,14 @@ export function ExplorerPage() {
   }
   const [search, setSearch] = useState("")
   const [provinceFilter, setProvinceFilter] = useState<string>("ALL")
+  const userChangedProvinceRef = useRef(false)
   const [safetyFilter, setSafetyFilter] = useState<string>("ALL")
   const [savedOnly, setSavedOnly] = useState(false)
   const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks())
   const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authDialogOpen, setAuthDialogOpen] = useState(false)
+  const [profileDialogOpen, setProfileDialogOpen] = useState(false)
   const [authMode, setAuthMode] = useState<"register" | "login">("register")
   const [authName, setAuthName] = useState("")
   const [authEmail, setAuthEmail] = useState("")
@@ -147,8 +149,12 @@ export function ExplorerPage() {
         provider === "google"
           ? await signInWithGooglePopup()
           : await signInWithFacebookPopup()
-      const res = await api.googleSignIn(idToken)
+      const res = me
+        ? await api.linkSocialAccount(idToken)
+        : await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
+      setAuthDialogOpen(false)
+      setProfileDialogOpen(false)
     } catch (err) {
       const providerName = provider === "google" ? "Google" : "Facebook"
       const isNetwork =
@@ -227,14 +233,43 @@ export function ExplorerPage() {
 
   const [selectedCheckpoint, setSelectedCheckpoint] = useState<Checkpoint | null>(null)
   const [focusTarget, setFocusTarget] = useState<{ lng: number; lat: number; zoom?: number } | null>(null)
-  const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("osm")
+
+  // Detect user's current location on startup (if inside Cambodia) to focus map & province filter.
+  useEffect(() => {
+    if (!navigator.geolocation) return
+    let active = true
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (!active || userChangedProvinceRef.current) return
+        const pt = {
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          lat: Number(pos.coords.latitude.toFixed(6)),
+        }
+        if (!isPointInCambodia(pt.lng, pt.lat)) return
+        setFocusTarget({ lng: pt.lng, lat: pt.lat, zoom: 11.5 })
+        const inferred = inferProvinceFromCoords(pt.lng, pt.lat)
+        if (inferred !== "PROVINCE_OTHER") {
+          setProvinceFilter(inferred)
+        }
+        void lookupNearbyPlace(pt).then((info) => {
+          if (active && !userChangedProvinceRef.current && info.inCambodia) {
+            setProvinceFilter(info.province)
+          }
+        })
+      },
+      () => {
+        // Geolocation denied or unavailable: keep default Cambodia-wide view
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 300_000 }
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+  const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("google_hybrid")
   const mainMapViewRef = useRef<{ lng: number; lat: number; zoom: number } | null>(null)
-  const [editMode, setEditMode] = useState(false)
-  const [pickedPoint, setPickedPoint] = useState<GeoPoint | null>(null)
-  const [pickedInfo, setPickedInfo] = useState<NearbyPlaceInfo | null>(null)
-  const [pickedLoading, setPickedLoading] = useState(false)
   const [directPublishBusy, setDirectPublishBusy] = useState(false)
-  const lookupAbortRef = useRef<AbortController | null>(null)
+  const subLookupAbortRef = useRef<AbortController | null>(null)
 
   // Public suggest / report dialog state
   const [suggestOpen, setSuggestOpen] = useState(false)
@@ -291,65 +326,37 @@ export function ExplorerPage() {
     })
   }, [bundle?.safety_zones, provinceFilter, safetyFilter])
 
-  const handleMapPick = (pt: GeoPoint) => {
-    setPickedPoint(pt)
-    setPickedInfo({
-      nameEn: "",
-      nameKm: "",
-      category: "CHECKPOINT_CATEGORY_ATTRACTION",
-      province: inferProvinceFromCoords(pt.lng, pt.lat),
-      address: "",
-      inCambodia: isPointInCambodia(pt.lng, pt.lat),
-    })
-    lookupAbortRef.current?.abort()
+  const handleSubMapPick = (pt: GeoPoint) => {
+    setSubPoint(pt)
+    setSubProvince(inferProvinceFromCoords(pt.lng, pt.lat))
+    subLookupAbortRef.current?.abort()
     const controller = new AbortController()
-    lookupAbortRef.current = controller
-    setPickedLoading(true)
+    subLookupAbortRef.current = controller
     void lookupNearbyPlace(pt, controller.signal).then((info) => {
       if (!controller.signal.aborted) {
-        setPickedInfo(info)
-        setPickedLoading(false)
+        setSubProvince(info.province)
       }
     })
   }
 
+  const requireAccountForAction = (): boolean => {
+    if (me) return true
+    setAuthError("Please create an account or sign in first to suggest or create a location.")
+    setAuthMode("register")
+    setAuthDialogOpen(true)
+    return false
+  }
+
   const openSuggestFromCurrentView = () => {
+    if (!requireAccountForAction()) return
     setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
     setSubFeedback(null)
-    if (pickedPoint) {
-      setSubPoint(pickedPoint)
-      setSubProvince(pickedInfo?.province ?? inferProvinceFromCoords(pickedPoint.lng, pickedPoint.lat))
-      setSubMapFocus({ lng: pickedPoint.lng, lat: pickedPoint.lat, zoom: 16 })
-    } else if (mainMapViewRef.current) {
+    if (mainMapViewRef.current) {
       const { lng, lat, zoom } = mainMapViewRef.current
       setSubPoint({ lng, lat })
       setSubProvince(inferProvinceFromCoords(lng, lat))
       setSubMapFocus({ lng, lat, zoom })
     }
-    setSuggestOpen(true)
-  }
-
-  const openCreateFromPicked = () => {
-    if (!pickedPoint) return
-    setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
-    setSubPoint(pickedPoint)
-    setSubProvince(pickedInfo?.province ?? inferProvinceFromCoords(pickedPoint.lng, pickedPoint.lat))
-    setSubCategory(pickedInfo?.category ?? "CHECKPOINT_CATEGORY_ATTRACTION")
-    setSubSafety("SAFETY_LEVEL_SAFE")
-    setSubNameEn(pickedInfo?.nameEn ?? "")
-    setSubNameKm(pickedInfo?.nameKm ?? "")
-    const adminParts = [
-      pickedInfo?.sangkat ? `Sangkat/Khum: ${pickedInfo.sangkat}` : "",
-      pickedInfo?.district ? `Krong/Srok: ${pickedInfo.district}` : "",
-    ].filter(Boolean)
-    const noteLines = [
-      adminParts.length > 0 ? adminParts.join(" · ") : "",
-      pickedInfo?.address ? `Location: ${pickedInfo.address}` : "",
-    ].filter(Boolean)
-    setSubNotes(noteLines.join("\n"))
-    setSubSummary("")
-    setSubFeedback(null)
-    setSubMapFocus({ lng: pickedPoint.lng, lat: pickedPoint.lat, zoom: 16 })
     setSuggestOpen(true)
   }
 
@@ -374,8 +381,6 @@ export function ExplorerPage() {
       })
       await qc.invalidateQueries({ queryKey: ["map-bundle"] })
       setSubFeedback("Published directly to the live map!")
-      setPickedPoint(null)
-      setEditMode(false)
       setSubNameEn("")
       setSubNameKm("")
       setSubSummary("")
@@ -413,7 +418,6 @@ export function ExplorerPage() {
       })
       if (created.status === "SUBMISSION_STATUS_APPROVED") {
         await qc.invalidateQueries({ queryKey: ["map-bundle"] })
-        setPickedPoint(null)
         setSubFeedback("Published & verified on the map!")
       } else {
         setSubFeedback("Submitted! An authorized Dengler reviewer/ranger will verify your request before publishing.")
@@ -461,9 +465,34 @@ export function ExplorerPage() {
             {t(locale, "suggestSpot")}
           </Button>
           {me ? (
-            <Button variant="outline" size="sm" className="rounded-full" disabled={authBusy} onClick={handleSignOut}>
-              <LogOut className="mr-1.5 size-3.5" />
-              {me.display_name}
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 rounded-full pl-1.5"
+              disabled={authBusy}
+              onClick={() => {
+                setAuthError(null)
+                setProfileDialogOpen(true)
+              }}
+            >
+              {me.avatar_url ? (
+                <img
+                  src={me.avatar_url}
+                  alt={me.display_name}
+                  className="size-5 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">
+                  {(me.display_name || "U").slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span className="max-w-[120px] truncate">{me.display_name}</span>
+              {me.email.endsWith("@guest.dengler.local") && (
+                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                  Guest
+                </Badge>
+              )}
             </Button>
           ) : (
             <div className="flex items-center gap-1.5">
@@ -536,7 +565,20 @@ export function ExplorerPage() {
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              <Select value={provinceFilter} onValueChange={(v) => setProvinceFilter(v ?? "ALL")}>
+              <Select
+                value={provinceFilter}
+                onValueChange={(v) => {
+                  userChangedProvinceRef.current = true
+                  const next = v ?? "ALL"
+                  setProvinceFilter(next)
+                  if (next === "ALL") {
+                    setFocusTarget({ lng: 104.9, lat: 12.1, zoom: 6.4 })
+                  } else {
+                    const center = getProvinceCenter(next as Province)
+                    if (center) setFocusTarget(center)
+                  }
+                }}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue>
                     {provinceFilter === "ALL"
@@ -619,7 +661,7 @@ export function ExplorerPage() {
                       toggleBookmark(cp.id)
                     } else {
                       setSelectedCheckpoint(cp)
-                      setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 11 })
+                      setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
                     }
                   }}
                 />
@@ -652,93 +694,19 @@ export function ExplorerPage() {
         {/* Interactive MapLibre Map */}
         <main className="relative min-h-[420px]">
           <CambodiaMap
+            defaultStyle="google_hybrid"
             checkpoints={filteredCheckpoints}
             safetyZones={filteredZones}
-            selectedPoint={editMode && me ? pickedPoint : null}
             focusTarget={focusTarget}
             onStyleChange={setMainMapStyle}
             onViewChange={(v) => {
               mainMapViewRef.current = v
             }}
-            onPickLocation={editMode && me ? handleMapPick : undefined}
             onSelectCheckpoint={(cp) => {
               setSelectedCheckpoint(cp)
-              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 11 })
+              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
             }}
           />
-
-          {/* Edit / Add Pin Mode Toggle (registered/signed-in users only) */}
-          {me && (
-            <div className="absolute top-14 left-3 z-10">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditMode((prev) => {
-                    if (prev) setPickedPoint(null)
-                    return !prev
-                  })
-                }}
-                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-medium shadow-md ring-1 backdrop-blur-md transition ${
-                  editMode
-                    ? "bg-primary text-primary-foreground ring-primary/40 hover:bg-primary/90"
-                    : "bg-card/90 text-foreground ring-border hover:bg-card"
-                }`}
-                title="Toggle Edit Mode to click on map and create a checkpoint"
-              >
-                <MapPinPlus className="size-3.5" />
-                {editMode ? "Edit Mode: ON" : "Edit Mode"}
-              </button>
-            </div>
-          )}
-
-          {/* Quick-Create Bar when clicking any Google POI / map spot in Edit Mode */}
-          {editMode && me && pickedPoint && (
-            <div className="absolute right-4 bottom-16 left-4 z-10 mx-auto flex max-w-lg items-center justify-between gap-3 rounded-3xl border bg-card/95 px-4 py-3 shadow-xl backdrop-blur-md sm:left-auto">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold">
-                  {pickedLoading
-                    ? "Looking up place..."
-                    : pickedInfo && !pickedInfo.inCambodia
-                      ? `Outside Cambodia${pickedInfo.country ? ` (${pickedInfo.country})` : ""}`
-                      : pickedInfo?.nameEn || "Selected Map Location"}
-                </p>
-                <p
-                  className={`truncate text-xs ${
-                    pickedInfo && !pickedInfo.inCambodia
-                      ? "font-medium text-destructive"
-                      : "text-muted-foreground"
-                  }`}
-                >
-                  {pickedInfo && !pickedInfo.inCambodia
-                    ? "Please select a location inside Cambodia · "
-                    : pickedInfo
-                      ? `${[pickedInfo.sangkat, pickedInfo.district, formatEnumLabel(pickedInfo.province)]
-                          .filter(Boolean)
-                          .join(" · ")} · `
-                      : ""}
-                  {pickedPoint.lat.toFixed(5)}, {pickedPoint.lng.toFixed(5)}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  size="sm"
-                  disabled={pickedInfo !== null && !pickedInfo.inCambodia}
-                  onClick={openCreateFromPicked}
-                >
-                  <MapPinPlus className="mr-1.5 size-3.5" />
-                  Create Here
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  onClick={() => setPickedPoint(null)}
-                  title="Clear selection"
-                >
-                  <X className="size-4" />
-                </Button>
-              </div>
-            </div>
-          )}
 
           {/* Map Legend */}
           <div className="pointer-events-none absolute bottom-4 left-4 flex flex-wrap gap-2.5 rounded-full border border-border/60 bg-background/90 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur-md">
@@ -958,6 +926,7 @@ export function ExplorerPage() {
                     size="sm"
                     className="rounded-full"
                     onClick={() => {
+                      if (!requireAccountForAction()) return
                       setSubType("SUBMISSION_TYPE_UPDATE_CHECKPOINT")
                       setSubProvince(selectedCheckpoint.province)
                       setSubNameEn(selectedCheckpoint.name.en)
@@ -1179,7 +1148,7 @@ export function ExplorerPage() {
                           lat: Number(pos.coords.latitude.toFixed(6)),
                           lng: Number(pos.coords.longitude.toFixed(6)),
                         }
-                        setSubPoint(pt)
+                        handleSubMapPick(pt)
                         setSubMapFocus({ ...pt, zoom: 15 })
                       },
                       () => setSubFeedback("Could not access GPS location"),
@@ -1198,7 +1167,7 @@ export function ExplorerPage() {
                   selectedPoint={subPoint}
                   focusTarget={subMapFocus}
                   previewRadiusM={subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? Number(subRadius) : undefined}
-                  onPickLocation={setSubPoint}
+                  onPickLocation={handleSubMapPick}
                 />
               </div>
 
@@ -1211,7 +1180,11 @@ export function ExplorerPage() {
                     value={subPoint.lat}
                     onChange={(e) => {
                       const val = parseFloat(e.target.value)
-                      if (Number.isFinite(val)) setSubPoint((p) => ({ ...p, lat: val }))
+                      if (Number.isFinite(val)) {
+                        const next = { ...subPoint, lat: val }
+                        setSubPoint(next)
+                        setSubProvince(inferProvinceFromCoords(next.lng, next.lat))
+                      }
                     }}
                   />
                 </div>
@@ -1223,7 +1196,11 @@ export function ExplorerPage() {
                     value={subPoint.lng}
                     onChange={(e) => {
                       const val = parseFloat(e.target.value)
-                      if (Number.isFinite(val)) setSubPoint((p) => ({ ...p, lng: val }))
+                      if (Number.isFinite(val)) {
+                        const next = { ...subPoint, lng: val }
+                        setSubPoint(next)
+                        setSubProvince(inferProvinceFromCoords(next.lng, next.lat))
+                      }
                     }}
                   />
                 </div>
@@ -1359,27 +1336,139 @@ export function ExplorerPage() {
               <Users className="mr-1.5 size-4" />
               Continue as Guest (Instant)
             </Button>
-            {isFirebaseConfigured && (
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={authBusy}
-                  onClick={() => handleSocialSignIn("google")}
-                >
-                  Google
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={authBusy}
-                  onClick={() => handleSocialSignIn("facebook")}
-                >
-                  Facebook
-                </Button>
-              </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={authBusy || !isFirebaseConfigured}
+                title={isFirebaseConfigured ? "Sign in with Google" : "Configure Firebase in web-admin/.env.local"}
+                onClick={() => handleSocialSignIn("google")}
+              >
+                Google
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={authBusy || !isFirebaseConfigured}
+                title={isFirebaseConfigured ? "Sign in with Facebook" : "Configure Firebase in web-admin/.env.local"}
+                onClick={() => handleSocialSignIn("facebook")}
+              >
+                Facebook
+              </Button>
+            </div>
+            {!isFirebaseConfigured && (
+              <p className="text-center text-[11px] text-muted-foreground">
+                Add Firebase Web config in <code>web-admin/.env.local</code> to enable Google / Facebook sign-in.
+              </p>
             )}
           </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Account Profile & Social Link Dialog */}
+      <Dialog open={profileDialogOpen} onOpenChange={setProfileDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Your Account</DialogTitle>
+            <DialogDescription>
+              Link your Google or Facebook account to sync your profile photo, name, and keep your saved spots across devices.
+            </DialogDescription>
+          </DialogHeader>
+
+          {me && (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 rounded-2xl border bg-muted/40 p-3.5">
+                {me.avatar_url ? (
+                  <img
+                    src={me.avatar_url}
+                    alt={me.display_name}
+                    className="size-12 rounded-full border object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="flex size-12 items-center justify-center rounded-full bg-primary/15 text-base font-bold text-primary">
+                    {(me.display_name || "U").slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate font-semibold">{me.display_name}</p>
+                    <Badge variant="secondary" className="text-[10px]">
+                      {me.email.endsWith("@guest.dengler.local") ? "Guest" : formatEnumLabel(me.role)}
+                    </Badge>
+                  </div>
+                  <p className="truncate text-xs text-muted-foreground">{me.email}</p>
+                </div>
+              </div>
+
+              {authError && (
+                <Alert variant="destructive" className="rounded-2xl py-2">
+                  <AlertDescription className="text-xs">{authError}</AlertDescription>
+                </Alert>
+              )}
+
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Connect &amp; Sync Social Profile
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={authBusy || !isFirebaseConfigured}
+                    onClick={() => handleSocialSignIn("google")}
+                  >
+                    Link Google
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={authBusy || !isFirebaseConfigured}
+                    onClick={() => handleSocialSignIn("facebook")}
+                  >
+                    Link Facebook
+                  </Button>
+                </div>
+                {!isFirebaseConfigured && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Add Firebase Web config in <code>web-admin/.env.local</code> to enable Google / Facebook linking.
+                  </p>
+                )}
+              </div>
+
+              {me.email.endsWith("@guest.dengler.local") && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full"
+                  onClick={() => {
+                    setProfileDialogOpen(false)
+                    setAuthMode("register")
+                    setAuthDialogOpen(true)
+                  }}
+                >
+                  <UserPlus className="mr-1.5 size-4" />
+                  Create Full Account (Email &amp; Password)
+                </Button>
+              )}
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={authBusy}
+                  onClick={async () => {
+                    await handleSignOut()
+                    setProfileDialogOpen(false)
+                  }}
+                >
+                  <LogOut className="mr-1.5 size-4" />
+                  Sign Out
+                </Button>
+              </DialogFooter>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

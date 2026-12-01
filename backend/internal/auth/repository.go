@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,7 @@ type Repository interface {
 	GetUserByID(ctx context.Context, id string) (*User, error)
 	GetUserByEmail(ctx context.Context, email string) (*User, error)
 	GetUserByGoogleSub(ctx context.Context, sub string) (*User, error)
+	ListUsers(ctx context.Context) ([]*User, error)
 	UpsertUser(ctx context.Context, user *User) (*User, error)
 	CreateSession(ctx context.Context, sess *Session) error
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (*Session, error)
@@ -61,6 +63,25 @@ func (r *MongoRepository) GetUserByGoogleSub(ctx context.Context, sub string) (*
 		return nil, ErrUserNotFound
 	}
 	return &u, err
+}
+
+func (r *MongoRepository) ListUsers(ctx context.Context) ([]*User, error) {
+	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}}).SetLimit(500)
+	cur, err := r.users.Find(ctx, bson.M{}, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cur.Close(ctx) }()
+
+	var out []*User
+	for cur.Next(ctx) {
+		var u User
+		if err := cur.Decode(&u); err != nil {
+			return nil, err
+		}
+		out = append(out, &u)
+	}
+	return out, cur.Err()
 }
 
 func (r *MongoRepository) UpsertUser(ctx context.Context, user *User) (*User, error) {
@@ -153,6 +174,20 @@ func (r *MemoryRepository) GetUserByGoogleSub(_ context.Context, sub string) (*U
 		}
 	}
 	return nil, ErrUserNotFound
+}
+
+func (r *MemoryRepository) ListUsers(_ context.Context) ([]*User, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*User, 0, len(r.users))
+	for _, u := range r.users {
+		cp := *u
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out, nil
 }
 
 func (r *MemoryRepository) UpsertUser(_ context.Context, user *User) (*User, error) {

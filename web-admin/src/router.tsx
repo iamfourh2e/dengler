@@ -9,6 +9,7 @@ import { AdminLayout } from "@/features/admin/AdminLayout"
 import { ApprovalsPage } from "@/features/admin/ApprovalsPage"
 import { CheckpointsPage } from "@/features/admin/CheckpointsPage"
 import { SafetyZonesPage } from "@/features/admin/SafetyZonesPage"
+import { UsersPage } from "@/features/admin/UsersPage"
 import { LoginPage } from "@/features/auth/LoginPage"
 import { ExplorerPage } from "@/features/explorer/ExplorerPage"
 
@@ -60,6 +61,12 @@ const adminSafetyZonesRoute = createRoute({
   component: SafetyZonesPage,
 })
 
+const adminUsersRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: "/users",
+  component: UsersPage,
+})
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -68,6 +75,7 @@ const routeTree = rootRoute.addChildren([
     adminApprovalsRoute,
     adminCheckpointsRoute,
     adminSafetyZonesRoute,
+    adminUsersRoute,
   ]),
 ])
 

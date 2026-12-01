@@ -208,7 +208,10 @@ func (s *Service) GoogleSignIn(ctx context.Context, rawIDToken string) (*AuthRes
 			return nil, err
 		} else {
 			user.GoogleSub = ident.Sub
-			if user.AvatarURL == "" {
+			if ident.Name != "" && (user.DisplayName == "" || user.DisplayName == "Guest Traveler") {
+				user.DisplayName = ident.Name
+			}
+			if ident.AvatarURL != "" {
 				user.AvatarURL = ident.AvatarURL
 			}
 			user, err = s.repo.UpsertUser(ctx, user)
@@ -218,12 +221,92 @@ func (s *Service) GoogleSignIn(ctx context.Context, rawIDToken string) (*AuthRes
 		}
 	} else if err != nil {
 		return nil, err
+	} else {
+		// Sync updated name/avatar from Google/Facebook on returning sign-ins
+		changed := false
+		if ident.Name != "" && (user.DisplayName == "" || user.DisplayName == "Guest Traveler") {
+			user.DisplayName = ident.Name
+			changed = true
+		}
+		if ident.AvatarURL != "" && user.AvatarURL != ident.AvatarURL {
+			user.AvatarURL = ident.AvatarURL
+			changed = true
+		}
+		if changed {
+			if updated, upErr := s.repo.UpsertUser(ctx, user); upErr == nil {
+				user = updated
+			}
+		}
 	}
 
 	if !user.IsActive {
 		return nil, ErrInvalidCredentials
 	}
 	return s.issueSession(ctx, user)
+}
+
+// LinkSocialAccount links a Google or Facebook Firebase identity to the currently signed-in account
+// (for example, upgrading a Guest session to a permanent Google/Facebook account), or switches to the
+// existing social account if that social identity is already registered.
+func (s *Service) LinkSocialAccount(ctx context.Context, currentUserID, rawIDToken string) (*AuthResult, error) {
+	if strings.TrimSpace(rawIDToken) == "" {
+		return nil, ErrInvalidCredentials
+	}
+	if s.googleVerifier == nil {
+		return nil, fmt.Errorf("social sign-in verifier not configured")
+	}
+	ident, err := s.googleVerifier.Verify(ctx, rawIDToken)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidCredentials, err)
+	}
+
+	// If another user already owns this social sub or email, sign into that account instead of duplicating.
+	if existing, err := s.repo.GetUserByGoogleSub(ctx, ident.Sub); err == nil {
+		if !existing.IsActive {
+			return nil, ErrInvalidCredentials
+		}
+		return s.issueSession(ctx, existing)
+	}
+	if existing, err := s.repo.GetUserByEmail(ctx, ident.Email); err == nil && existing.ID != currentUserID {
+		existing.GoogleSub = ident.Sub
+		if ident.AvatarURL != "" {
+			existing.AvatarURL = ident.AvatarURL
+		}
+		if ident.Name != "" && existing.DisplayName == "" {
+			existing.DisplayName = ident.Name
+		}
+		if !existing.IsActive {
+			return nil, ErrInvalidCredentials
+		}
+		updated, upErr := s.repo.UpsertUser(ctx, existing)
+		if upErr != nil {
+			return nil, upErr
+		}
+		return s.issueSession(ctx, updated)
+	}
+
+	cur, err := s.repo.GetUserByID(ctx, currentUserID)
+	if err != nil {
+		return nil, err
+	}
+	if !cur.IsActive {
+		return nil, ErrInvalidCredentials
+	}
+	if strings.HasSuffix(cur.Email, "@guest.dengler.local") || cur.Email == "" {
+		cur.Email = ident.Email
+	}
+	cur.GoogleSub = ident.Sub
+	if ident.Name != "" && (cur.DisplayName == "" || cur.DisplayName == "Guest Traveler") {
+		cur.DisplayName = ident.Name
+	}
+	if ident.AvatarURL != "" {
+		cur.AvatarURL = ident.AvatarURL
+	}
+	updated, err := s.repo.UpsertUser(ctx, cur)
+	if err != nil {
+		return nil, err
+	}
+	return s.issueSession(ctx, updated)
 }
 
 func (s *Service) Logout(ctx context.Context, tokenHash string) error {
@@ -235,6 +318,35 @@ func (s *Service) Logout(ctx context.Context, tokenHash string) error {
 
 func (s *Service) GetUserByID(ctx context.Context, id string) (*User, error) {
 	return s.repo.GetUserByID(ctx, id)
+}
+
+func (s *Service) ListUsers(ctx context.Context) ([]*User, error) {
+	return s.repo.ListUsers(ctx)
+}
+
+// UpdateUserAccess updates a user's role or active status while preventing self-demotion/self-lockout.
+func (s *Service) UpdateUserAccess(ctx context.Context, actorID, targetID, role string, isActive *bool) (*User, error) {
+	u, err := s.repo.GetUserByID(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	if role != "" {
+		normRole := strings.TrimPrefix(strings.ToUpper(strings.TrimSpace(role)), "USER_ROLE_")
+		if normRole != RoleUser && normRole != RoleApprover && normRole != RoleAdmin {
+			return nil, fmt.Errorf("%w: invalid role %q", ErrInvalidInput, role)
+		}
+		if actorID == targetID && normRole != RoleAdmin {
+			return nil, fmt.Errorf("%w: cannot remove your own ADMIN role", ErrInvalidInput)
+		}
+		u.Role = normRole
+	}
+	if isActive != nil {
+		if actorID == targetID && !*isActive {
+			return nil, fmt.Errorf("%w: cannot deactivate your own account", ErrInvalidInput)
+		}
+		u.IsActive = *isActive
+	}
+	return s.repo.UpsertUser(ctx, u)
 }
 
 func (s *Service) AuthenticateToken(ctx context.Context, rawToken string) (*Principal, error) {

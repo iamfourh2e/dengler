@@ -98,6 +98,13 @@ export const api = {
     })
   },
 
+  async linkSocialAccount(idToken: string): Promise<{ user: UserProfile }> {
+    return request<{ user: UserProfile }>("/v1/auth/link", {
+      method: "POST",
+      body: JSON.stringify({ id_token: idToken }),
+    })
+  },
+
   async logout(): Promise<void> {
     await request("/v1/auth/logout", { method: "POST", body: JSON.stringify({}) })
   },
@@ -110,6 +117,22 @@ export const api = {
       // 401 = not signed in; network errors (backend offline) also return null silently
       return null
     }
+  },
+
+  async listUsers(): Promise<UserProfile[]> {
+    const data = await request<{ users?: UserProfile[] }>("/v1/users")
+    return data.users ?? []
+  },
+
+  async updateUser(
+    id: string,
+    patch: { role?: UserProfile["role"]; is_active?: boolean }
+  ): Promise<UserProfile> {
+    const data = await request<{ user: UserProfile }>(`/v1/users/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(patch),
+    })
+    return data.user
   },
 
   // Checkpoints

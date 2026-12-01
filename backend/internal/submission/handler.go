@@ -3,6 +3,7 @@ package submission
 import (
 	"context"
 	"errors"
+	"strings"
 
 	denglerv1 "github.com/dengler/backend/gen/go/dengler/v1"
 	"github.com/dengler/backend/internal/auth"
@@ -50,8 +51,9 @@ func (h *Handler) CreateSubmission(ctx context.Context, req *denglerv1.CreateSub
 		}
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
-	// Auto-verify & publish immediately when submitted by an authenticated user (Guest, Account, Google/Facebook, or Staff).
-	if p, ok := auth.FromContext(ctx); ok {
+	// Auto-verify & publish immediately when submitted by a registered/verified user (Account, Google/Facebook, or Staff).
+	// Guest accounts go to the Approval Queue to prevent anonymous spam.
+	if p, ok := auth.FromContext(ctx); ok && !strings.HasSuffix(p.Email, "@guest.dengler.local") {
 		if approved, appErr := h.svc.Approve(ctx, sub.ID, p.UserID, nil, "Auto-verified on submit", "COMMUNITY_REPORTED"); appErr == nil {
 			sub = approved
 		}

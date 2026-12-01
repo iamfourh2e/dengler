@@ -183,6 +183,9 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	if deps.AuthSvc != nil {
 		rootMux.HandleFunc("/v1/auth/register", handleRegisterHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/guest", handleGuestSignInHTTP(deps.AuthSvc, deps.Config))
+		rootMux.HandleFunc("/v1/auth/link", handleLinkSocialHTTP(deps.AuthSvc, deps.Config))
+		rootMux.HandleFunc("/v1/users", handleListUsersHTTP(deps.AuthSvc))
+		rootMux.HandleFunc("/v1/users/", handleUpdateUserHTTP(deps.AuthSvc))
 	}
 	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
 	rootMux.Handle("/", etagMiddleware(gwMux))
@@ -316,7 +319,10 @@ func etagMiddleware(next http.Handler) http.Handler {
 
 func clientHost(r *http.Request) string {
 	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		return xff
+		first := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if first != "" {
+			return first
+		}
 	}
 	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
 		return host
@@ -406,5 +412,140 @@ func handleGuestSignInHTTP(svc *auth.Service, cfg config.Config) http.HandlerFun
 			return
 		}
 		writeAuthHTTP(w, cfg, res)
+	}
+}
+
+func requireAuthHTTP(r *http.Request, svc *auth.Service) (*auth.Principal, int, string) {
+	var rawToken string
+	if authz := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authz), "bearer ") {
+		rawToken = strings.TrimSpace(authz[7:])
+	} else if c, err := r.Cookie(auth.SessionCookieName); err == nil {
+		rawToken = strings.TrimSpace(c.Value)
+	}
+	if rawToken == "" {
+		return nil, http.StatusUnauthorized, "authentication required"
+	}
+	p, err := svc.AuthenticateToken(r.Context(), rawToken)
+	if err != nil {
+		return nil, http.StatusUnauthorized, "session expired or invalid"
+	}
+	return p, http.StatusOK, ""
+}
+
+func requireAdminHTTP(r *http.Request, svc *auth.Service) (*auth.Principal, int, string) {
+	p, status, msg := requireAuthHTTP(r, svc)
+	if status != http.StatusOK {
+		return nil, status, msg
+	}
+	if p.Role != auth.RoleAdmin {
+		return nil, http.StatusForbidden, "admin role required"
+	}
+	return p, http.StatusOK, ""
+}
+
+func handleLinkSocialHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		p, status, msg := requireAuthHTTP(r, svc)
+		if status != http.StatusOK {
+			writeJSONError(w, status, msg)
+			return
+		}
+		var body struct {
+			IDToken string `json:"id_token"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		res, err := svc.LinkSocialAccount(r.Context(), p.UserID, body.IDToken)
+		if err != nil {
+			if errors.Is(err, auth.ErrInvalidCredentials) {
+				writeJSONError(w, http.StatusUnauthorized, err.Error())
+				return
+			}
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeAuthHTTP(w, cfg, res)
+	}
+}
+
+func handleListUsersHTTP(svc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if _, status, msg := requireAdminHTTP(r, svc); status != http.StatusOK {
+			writeJSONError(w, status, msg)
+			return
+		}
+		users, err := svc.ListUsers(r.Context())
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to list users")
+			return
+		}
+		marshaler := protojson.MarshalOptions{UseProtoNames: true}
+		items := make([]json.RawMessage, 0, len(users))
+		for _, u := range users {
+			raw, err := marshaler.Marshal(u.ToProto())
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to encode user")
+				return
+			}
+			items = append(items, raw)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"users": items})
+	}
+}
+
+func handleUpdateUserHTTP(svc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		actor, status, msg := requireAdminHTTP(r, svc)
+		if status != http.StatusOK {
+			writeJSONError(w, status, msg)
+			return
+		}
+		targetID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/v1/users/"))
+		if targetID == "" || strings.Contains(targetID, "/") {
+			writeJSONError(w, http.StatusBadRequest, "invalid user id")
+			return
+		}
+		var body struct {
+			Role     string `json:"role"`
+			IsActive *bool  `json:"is_active"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		updated, err := svc.UpdateUserAccess(r.Context(), actor.UserID, targetID, body.Role, body.IsActive)
+		if err != nil {
+			switch {
+			case errors.Is(err, auth.ErrUserNotFound):
+				writeJSONError(w, http.StatusNotFound, err.Error())
+			case errors.Is(err, auth.ErrInvalidInput):
+				writeJSONError(w, http.StatusBadRequest, err.Error())
+			default:
+				writeJSONError(w, http.StatusInternalServerError, "failed to update user")
+			}
+			return
+		}
+		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(updated.ToProto())
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to encode user")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]json.RawMessage{"user": raw})
 	}
 }

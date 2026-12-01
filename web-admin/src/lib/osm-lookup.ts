@@ -139,6 +139,16 @@ function mapProvinceNameToEnum(raw: string): Province | null {
   return null
 }
 
+export function getProvinceCenter(province: Province): { lng: number; lat: number; zoom: number } | null {
+  const found = PROVINCE_CENTERS.find((p) => p.code === province)
+  if (!found) return null
+  return {
+    lng: found.lng,
+    lat: found.lat,
+    zoom: province === "PROVINCE_PHNOM_PENH" ? 12 : 10.2,
+  }
+}
+
 export function inferProvinceFromCoords(lng: number, lat: number): Province {
   let best: Province = "PROVINCE_OTHER"
   let bestDist = 0.9
@@ -153,77 +163,7 @@ export function inferProvinceFromCoords(lng: number, lat: number): Province {
   return best
 }
 
-function containsKhmer(s: string): boolean {
-  return /[\u1780-\u17FF]/.test(s)
-}
-
-function mapTagsToCategory(tags: Record<string, string>): CheckpointCategory {
-  if (tags.tourism === "camp_site") return "CHECKPOINT_CATEGORY_CAMPING"
-  if (tags.highway === "trailhead") return "CHECKPOINT_CATEGORY_TRAILHEAD"
-  if (tags.amenity === "hospital" || tags.amenity === "clinic" || tags.amenity === "pharmacy") {
-    return "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL"
-  }
-  if (tags.amenity === "police") return "CHECKPOINT_CATEGORY_POLICE_TOURIST"
-  if (tags.amenity === "fuel" || tags.amenity === "charging_station") {
-    return "CHECKPOINT_CATEGORY_FUEL_CHARGING"
-  }
-  if (tags.amenity === "drinking_water" || tags.natural === "spring") {
-    return "CHECKPOINT_CATEGORY_WATER_SOURCE"
-  }
-  if (tags.amenity === "cafe" || tags.amenity === "restaurant" || tags.tourism === "information") {
-    return "CHECKPOINT_CATEGORY_REST_STOP"
-  }
-  return "CHECKPOINT_CATEGORY_ATTRACTION"
-}
-
-const OVERPASS_ENDPOINTS = [
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
-]
-
-const OVERPASS_COOLDOWN_MS = 5 * 60 * 1000
-const overpassCooldownUntil = new Map<string, number>()
 const lookupCache = new Map<string, NearbyPlaceInfo>()
-
-function withTimeout(parentSignal: AbortSignal, ms: number): { signal: AbortSignal; cleanup: () => void } {
-  const ctrl = new AbortController()
-  const t = window.setTimeout(() => ctrl.abort(), ms)
-  const onParentAbort = () => ctrl.abort()
-  parentSignal.addEventListener("abort", onParentAbort, { once: true })
-  return {
-    signal: ctrl.signal,
-    cleanup: () => {
-      window.clearTimeout(t)
-      parentSignal.removeEventListener("abort", onParentAbort)
-    },
-  }
-}
-
-async function fetchOverpassWithFallback(query: string, signal: AbortSignal): Promise<Response | null> {
-  const now = Date.now()
-  for (const url of OVERPASS_ENDPOINTS) {
-    if ((overpassCooldownUntil.get(url) ?? 0) > now) {
-      continue
-    }
-    const sub = withTimeout(signal, 1500)
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: `data=${encodeURIComponent(query)}`,
-        signal: sub.signal,
-      })
-      if (res.ok) return res
-      overpassCooldownUntil.set(url, now + OVERPASS_COOLDOWN_MS)
-    } catch (err) {
-      if (signal.aborted) throw err
-      overpassCooldownUntil.set(url, now + OVERPASS_COOLDOWN_MS)
-    } finally {
-      sub.cleanup()
-    }
-  }
-  return null
-}
 
 export async function lookupNearbyPlace(pt: GeoPoint, signal?: AbortSignal): Promise<NearbyPlaceInfo> {
   const cacheKey = `${pt.lat.toFixed(4)},${pt.lng.toFixed(4)}`
@@ -242,63 +182,29 @@ export async function lookupNearbyPlace(pt: GeoPoint, signal?: AbortSignal): Pro
   }
 
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 2500)
+  const timer = window.setTimeout(() => controller.abort(), 3000)
   if (signal) {
     signal.addEventListener("abort", () => controller.abort(), { once: true })
   }
 
   try {
-    const overpassQuery = `[out:json][timeout:4];(node(around:45,${pt.lat},${pt.lng})["name"];way(around:45,${pt.lat},${pt.lng})["name"];);out center 5;`
-    const [ovRes, nomRes] = await Promise.allSettled([
-      fetchOverpassWithFallback(overpassQuery, controller.signal),
-      fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pt.lat}&lon=${pt.lng}&zoom=18&addressdetails=1`,
-        { signal: controller.signal }
-      ),
-    ])
+    const nomRes = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pt.lat}&lon=${pt.lng}&zoom=18&addressdetails=1`,
+      { signal: controller.signal }
+    )
 
     let nameEn = ""
-    let nameKm = ""
-    let category: CheckpointCategory = "CHECKPOINT_CATEGORY_ATTRACTION"
+    const nameKm = ""
+    const category: CheckpointCategory = "CHECKPOINT_CATEGORY_ATTRACTION"
     let address = ""
-
-    if (ovRes.status === "fulfilled" && ovRes.value?.ok) {
-      const ovJson = (await ovRes.value.json()) as {
-        elements?: Array<{
-          lat?: number
-          lon?: number
-          center?: { lat: number; lon: number }
-          tags?: Record<string, string>
-        }>
-      }
-      const bestEl = (ovJson.elements ?? [])
-        .filter((el) => el.tags?.name)
-        .sort((a, b) => {
-          const aLat = a.lat ?? a.center?.lat ?? 0
-          const aLon = a.lon ?? a.center?.lon ?? 0
-          const bLat = b.lat ?? b.center?.lat ?? 0
-          const bLon = b.lon ?? b.center?.lon ?? 0
-          return Math.hypot(aLat - pt.lat, aLon - pt.lng) - Math.hypot(bLat - pt.lat, bLon - pt.lng)
-        })[0]
-
-      if (bestEl?.tags) {
-        const raw = (bestEl.tags.name ?? "").trim()
-        nameEn = (bestEl.tags["name:en"] ?? bestEl.tags.int_name ?? "").trim()
-        nameKm = (bestEl.tags["name:km"] ?? "").trim()
-        if (!nameKm && containsKhmer(raw)) nameKm = raw
-        if (!nameEn) nameEn = raw
-        category = mapTagsToCategory(bestEl.tags)
-      }
-    }
-
     let resolvedProvince = province
     let sangkat: string | undefined
     let district: string | undefined
     let inCambodia = polyInside
     let country: string | undefined
 
-    if (nomRes.status === "fulfilled" && nomRes.value.ok) {
-      const nomJson = (await nomRes.value.json()) as {
+    if (nomRes.ok) {
+      const nomJson = (await nomRes.json()) as {
         name?: string
         display_name?: string
         address?: {

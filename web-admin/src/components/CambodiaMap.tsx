@@ -244,7 +244,7 @@ export function CambodiaMap({
   className = "h-full w-full",
 }: CambodiaMapProps) {
   const [mapStyle, setMapStyle] = useState<MapStyleId>(
-    defaultStyle ?? (defaultSatellite ? "google_satellite" : "osm")
+    defaultStyle ?? (defaultSatellite ? "google_satellite" : "google_hybrid")
   )
   const [styleMenuOpen, setStyleMenuOpen] = useState(false)
   const [is3D, setIs3D] = useState(false)
