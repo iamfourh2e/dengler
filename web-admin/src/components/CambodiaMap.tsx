@@ -166,6 +166,10 @@ function levelColor(level: SafetyLevel): string {
   }
 }
 
+function isLightMapStyle(style: MapStyleId): boolean {
+  return style === "osm" || style === "google_terrain" || style === "opentopo"
+}
+
 function checkpointPriority(cp: Checkpoint): number {
   const base =
     cp.safety.status === "SAFETY_LEVEL_RESTRICTED"
@@ -596,21 +600,23 @@ export function CambodiaMap({
                 ["linear"],
                 ["zoom"],
                 11,
-                10.5,
-                13.9,
                 11.5,
+                13.9,
+                12.5,
               ],
               "text-anchor": "top",
-              "text-offset": [0, 0.25],
+              "text-offset": [0, 0.35],
               "text-max-width": 12,
               "text-allow-overlap": false,
               "text-optional": true,
             },
             paint: {
               "text-color": ["get", "color"],
-              "text-halo-color": "rgba(15, 23, 42, 0.92)",
-              "text-halo-width": 2.0,
-              "text-halo-blur": 0.3,
+              "text-halo-color": isLightMapStyle(mapStyleRef.current)
+                ? "rgba(255, 255, 255, 0.97)"
+                : "rgba(15, 23, 42, 0.92)",
+              "text-halo-width": 2.3,
+              "text-halo-blur": 0.25,
             },
           },
           {
@@ -642,21 +648,23 @@ export function CambodiaMap({
                 ["linear"],
                 ["zoom"],
                 14,
-                11.5,
+                12.5,
                 19,
-                13,
+                14,
               ],
               "text-anchor": "top",
-              "text-offset": [0, 0.25],
+              "text-offset": [0, 0.35],
               "text-max-width": 12,
               "text-allow-overlap": false,
               "text-optional": true,
             },
             paint: {
               "text-color": ["get", "color"],
-              "text-halo-color": "rgba(15, 23, 42, 0.92)",
-              "text-halo-width": 2.0,
-              "text-halo-blur": 0.3,
+              "text-halo-color": isLightMapStyle(mapStyleRef.current)
+                ? "rgba(255, 255, 255, 0.97)"
+                : "rgba(15, 23, 42, 0.92)",
+              "text-halo-width": 2.3,
+              "text-halo-blur": 0.25,
             },
           },
         ],
@@ -874,15 +882,36 @@ export function CambodiaMap({
   }, [routePath, routeOrigin])
 
   // Live car-style camera follow when navigation is active
+  const wasNavCameraActiveRef = useRef(false)
   useEffect(() => {
     const map = mapRef.current
-    if (!map || !navigationCamera) return
+    if (!map) return
+    if (!navigationCamera) {
+      if (wasNavCameraActiveRef.current) {
+        wasNavCameraActiveRef.current = false
+        map.easeTo({
+          padding: { top: 0, bottom: 0, left: 0, right: 0 },
+          pitch: is3DRef.current ? 48 : 0,
+          bearing: 0,
+          duration: 500,
+        })
+      }
+      return
+    }
+    wasNavCameraActiveRef.current = true
+    const containerH = map.getContainer().clientHeight || 600
     map.easeTo({
       center: [navigationCamera.lng, navigationCamera.lat],
-      zoom: navigationCamera.zoom ?? 17.5,
-      pitch: navigationCamera.pitch ?? 55,
+      zoom: navigationCamera.zoom ?? 17.8,
+      pitch: navigationCamera.pitch ?? 60,
       bearing: navigationCamera.bearing ?? 0,
-      duration: 500,
+      padding: {
+        top: Math.round(containerH * 0.34),
+        bottom: 24,
+        left: 0,
+        right: 0,
+      },
+      duration: 550,
     })
   }, [navigationCamera])
 
@@ -902,8 +931,9 @@ export function CambodiaMap({
       return
     }
 
+    const vehicleEl = buildVehicleSvgElement(navVehicle)
     const marker = new maplibregl.Marker({
-      element: buildVehicleSvgElement(navVehicle),
+      element: vehicleEl,
       anchor: "center",
       rotationAlignment: "viewport",
       pitchAlignment: "viewport",
@@ -913,19 +943,37 @@ export function CambodiaMap({
     vehicleMarkerRef.current = marker
 
     const updateProjectedRotation = () => {
+      const tiltDeg = Math.min(map.getPitch() * 0.55, 36)
+      const svgEl = vehicleEl.firstElementChild as HTMLElement | null
+      if (svgEl) {
+        svgEl.style.transform = tiltDeg > 1 ? `perspective(240px) rotateX(${tiltDeg.toFixed(1)}deg)` : ""
+      }
+
       const path = routePathRef.current
       if (path && path.length >= 2) {
-        // Find a point ~35-45m ahead along the route so short curb-snap segments don't skew the angle
-        let ahead: [number, number] = path[path.length - 1]
-        for (let i = 1; i < path.length; i++) {
+        // Find the closest point on the route to routeOrigin, then look ~22m forward along the road
+        let closestIdx = 0
+        let bestDistSq = Infinity
+        for (let i = 0; i < path.length; i++) {
           const dLng = path[i][0] - routeOrigin.lng
           const dLat = path[i][1] - routeOrigin.lat
-          if (Math.hypot(dLng, dLat) >= 0.00035) {
+          const dSq = dLng * dLng + dLat * dLat
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq
+            closestIdx = i
+          }
+        }
+        const basePt = path[closestIdx]
+        let ahead: [number, number] = path[Math.min(closestIdx + 1, path.length - 1)]
+        for (let i = closestIdx + 1; i < path.length; i++) {
+          const dLng = path[i][0] - basePt[0]
+          const dLat = path[i][1] - basePt[1]
+          if (Math.hypot(dLng, dLat) >= 0.0002) {
             ahead = path[i]
             break
           }
         }
-        const p1 = map.project([routeOrigin.lng, routeOrigin.lat])
+        const p1 = map.project(basePt)
         const p2 = map.project(ahead)
         const dx = p2.x - p1.x
         const dy = p2.y - p1.y
@@ -997,6 +1045,14 @@ export function CambodiaMap({
     for (const s of MAP_STYLES) {
       if (map.getLayer(s.layerId)) {
         map.setLayoutProperty(s.layerId, "visibility", s.id === mapStyle ? "visible" : "none")
+      }
+    }
+    const haloColor = isLightMapStyle(mapStyle)
+      ? "rgba(255, 255, 255, 0.97)"
+      : "rgba(15, 23, 42, 0.92)"
+    for (const lblLayer of ["checkpoints-far", "checkpoints-near"]) {
+      if (map.getLayer(lblLayer)) {
+        map.setPaintProperty(lblLayer, "text-halo-color", haloColor)
       }
     }
   }, [mapStyle])

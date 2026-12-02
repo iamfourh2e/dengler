@@ -841,14 +841,14 @@ export function ExplorerPage() {
       activeRoute.path.length >= 1
         ? { lng: activeRoute.path[0][0], lat: activeRoute.path[0][1] }
         : activeRoute.origin
-    const firstTarget = findLookaheadPoint(routeStart, activeRoute.path, activeRoute.destination, 12)
+    const firstTarget = findLookaheadPoint(routeStart, activeRoute.path, activeRoute.destination, 18)
     const initialBearing = computeBearing(routeStart, firstTarget)
     setNavBearing(initialBearing)
     setNavigationCamera({
-      lng: activeRoute.origin.lng,
-      lat: activeRoute.origin.lat,
-      zoom: navMode === "foot" ? 18 : 17.5,
-      pitch: 55,
+      lng: routeStart.lng,
+      lat: routeStart.lat,
+      zoom: navMode === "foot" ? 18.2 : 17.8,
+      pitch: 60,
       bearing: initialBearing,
     })
 
@@ -1180,7 +1180,7 @@ export function ExplorerPage() {
                   {(me.display_name || "U").slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <span className="hidden max-w-[100px] truncate sm:inline">{me.display_name}</span>
+              <span className="max-w-[78px] truncate text-xs sm:max-w-[110px] sm:text-sm">{me.display_name}</span>
               {me.email.endsWith("@guest.dengler.local") && (
                 <Badge variant="secondary" className="hidden h-4 px-1.5 text-[10px] md:inline-flex">
                   {t(locale, "guest")}
@@ -1607,8 +1607,8 @@ export function ExplorerPage() {
 
             return (
               <>
-                <div className="absolute top-14 left-1/2 z-20 flex w-[min(420px,calc(100%-1.5rem))] -translate-x-1/2 items-center gap-3 rounded-3xl border border-emerald-500/40 bg-emerald-700/95 px-4 py-3 text-white shadow-2xl backdrop-blur-md">
-                  <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+                <div className="absolute top-13 right-3 left-13 z-20 mx-auto flex max-w-md items-center gap-3 rounded-3xl border border-emerald-500/40 bg-emerald-700/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:left-14">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-white/15 sm:size-10">
                     <TurnIcon className="size-5" />
                   </div>
                   <div className="min-w-0 flex-1">
@@ -1669,12 +1669,20 @@ export function ExplorerPage() {
                       title={t(locale, "navRecenter")}
                       onClick={() => {
                         setNavFollow(true)
+                        const ahead = findLookaheadPoint(
+                          activeRoute.origin,
+                          activeRoute.path,
+                          activeRoute.destination,
+                          18
+                        )
+                        const nextBearing = computeBearing(activeRoute.origin, ahead)
+                        setNavBearing(nextBearing)
                         setNavigationCamera({
                           lng: activeRoute.origin.lng,
                           lat: activeRoute.origin.lat,
-                          zoom: navMode === "foot" ? 18 : 17.5,
-                          pitch: 55,
-                          bearing: navBearing,
+                          zoom: navMode === "foot" ? 18.2 : 17.8,
+                          pitch: 60,
+                          bearing: nextBearing,
                         })
                       }}
                     >
@@ -1712,7 +1720,7 @@ export function ExplorerPage() {
 
           {/* Floating Checkpoint Detail Panel (Non-blocking, unblurred map) */}
           {activeCheckpoint && !navActive && (
-            <div className="absolute inset-2.5 top-14 z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl sm:inset-auto sm:top-14 sm:right-3 sm:bottom-3 sm:w-[min(400px,calc(100%-1.5rem))] xl:top-3">
+            <div className="absolute inset-2.5 top-14 z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl sm:inset-auto sm:top-14 sm:right-3 sm:bottom-3 sm:w-[min(390px,calc(100%-4.25rem))] xl:top-3">
               <div className="flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4">
                 <div className="min-w-0">
                   <h2 className="truncate text-lg font-semibold tracking-tight">
