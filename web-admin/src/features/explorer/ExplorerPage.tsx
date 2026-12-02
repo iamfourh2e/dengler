@@ -2,19 +2,30 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import {
+  ArrowUp,
+  Bike,
   Bookmark,
+  Car,
   Compass,
+  CornerUpLeft,
+  CornerUpRight,
   Crosshair,
   ExternalLink,
+  Flag,
+  Footprints,
   Globe,
   ImagePlus,
   Link2,
+  List,
   LogIn,
   LogOut,
+  Map as MapIcon,
   MapPinPlus,
   MessageSquare,
   Navigation,
   Pencil,
+  Play,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
@@ -24,6 +35,8 @@ import {
   Upload,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react"
 import { API_BASE, api } from "@/api/client"
@@ -45,6 +58,7 @@ import {
   signOutFirebase,
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
+import { getCategoryColor, type NavVehicleType } from "@/lib/category-icons"
 import {
   getProvinceCenter,
   inferProvinceFromCoords,
@@ -96,6 +110,132 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
 const BOOKMARKS_KEY = "dengler_guest_bookmarks_v1"
+const DIRECTIONS_PREF_KEY = "dengler_directions_pref_v1"
+
+type DirectionProvider = "web" | "google" | "apple" | "waze" | "osm"
+
+interface RouteStep {
+  instructionEn: string
+  instructionKm: string
+  modifier?: string
+  type?: string
+  distanceM: number
+  location: GeoPoint
+}
+
+interface ActiveRouteInfo {
+  path: [number, number][]
+  origin: GeoPoint
+  destination: GeoPoint
+  distanceKm: number
+  durationMin: number
+  destinationName: string
+  steps: RouteStep[]
+  notice?: string
+}
+
+function formatOsrmStep(
+  type: string | undefined,
+  modifier: string | undefined,
+  roadName: string | undefined
+): { en: string; km: string } {
+  const road = roadName && roadName.trim().length > 0 ? roadName.trim() : ""
+  if (type === "arrive") {
+    return { en: "Arrive at destination", km: "មកដល់គោលដៅ" }
+  }
+  if (type === "depart") {
+    return {
+      en: road ? `Head along ${road}` : "Start driving",
+      km: road ? `ចាប់ផ្តើមតាម ${road}` : "ចាប់ផ្តើមបើកបរ",
+    }
+  }
+  if (modifier?.includes("left")) {
+    return {
+      en: road ? `Turn left onto ${road}` : "Turn left",
+      km: road ? `បត់ឆ្វេងទៅកាន់ ${road}` : "បត់ឆ្វេង",
+    }
+  }
+  if (modifier?.includes("right")) {
+    return {
+      en: road ? `Turn right onto ${road}` : "Turn right",
+      km: road ? `បត់ស្តាំទៅកាន់ ${road}` : "បត់ស្តាំ",
+    }
+  }
+  if (type === "roundabout" || type === "rotary") {
+    return {
+      en: road ? `Take roundabout onto ${road}` : "Enter roundabout",
+      km: road ? `ចូលរង្វង់មូលទៅ ${road}` : "ចូលរង្វង់មូល",
+    }
+  }
+  return {
+    en: road ? `Continue onto ${road}` : "Continue straight",
+    km: road ? `បន្តត្រង់តាម ${road}` : "បន្តត្រង់ទៅមុខ",
+  }
+}
+
+function loadSavedDirectionPref(): DirectionProvider | null {
+  try {
+    const raw = localStorage.getItem(DIRECTIONS_PREF_KEY)
+    if (raw === "web" || raw === "google" || raw === "apple" || raw === "waze" || raw === "osm") {
+      return raw
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+function saveDirectionPref(pref: DirectionProvider | null): void {
+  try {
+    if (pref) {
+      localStorage.setItem(DIRECTIONS_PREF_KEY, pref)
+    } else {
+      localStorage.removeItem(DIRECTIONS_PREF_KEY)
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function haversineKm(a: GeoPoint, b: GeoPoint): number {
+  const R = 6371
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180
+  const sinLat = Math.sin(dLat / 2)
+  const sinLng = Math.sin(dLng / 2)
+  const h =
+    sinLat * sinLat +
+    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * sinLng * sinLng
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+function computeBearing(from: GeoPoint, to: GeoPoint): number {
+  const lat1 = (from.lat * Math.PI) / 180
+  const lat2 = (to.lat * Math.PI) / 180
+  const dLng = ((to.lng - from.lng) * Math.PI) / 180
+  const y = Math.sin(dLng) * Math.cos(lat2)
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng)
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+
+function findLookaheadPoint(
+  origin: GeoPoint,
+  path: [number, number][],
+  fallback: GeoPoint,
+  minMeters = 35
+): GeoPoint {
+  for (let i = 1; i < path.length; i++) {
+    const pt = { lng: path[i][0], lat: path[i][1] }
+    if (haversineKm(origin, pt) * 1000 >= minMeters) {
+      return pt
+    }
+  }
+  return fallback
+}
+
+type TravelMode = "driving" | "cycling" | "foot"
 
 function normalizeExternalUrl(raw: string): string {
   const s = raw.trim()
@@ -283,6 +423,33 @@ export function ExplorerPage() {
   const [search, setSearch] = useState("")
   const [provinceFilter, setProvinceFilter] = useState<string>("ALL")
   const [safetyFilter, setSafetyFilter] = useState<string>("ALL")
+  const [categoryFilter, setCategoryFilter] = useState<string>("ALL")
+  const [mobileView, setMobileView] = useState<"map" | "list">("map")
+  const [directionsDialogOpen, setDirectionsDialogOpen] = useState(false)
+  const [directionsAlways, setDirectionsAlways] = useState(false)
+  const [savedDirectionPref, setSavedDirectionPref] = useState<DirectionProvider | null>(() =>
+    loadSavedDirectionPref()
+  )
+  const [activeRoute, setActiveRoute] = useState<ActiveRouteInfo | null>(null)
+  const [routeBusy, setRouteBusy] = useState(false)
+  const [navActive, setNavActive] = useState(false)
+  const [navVoice, setNavVoice] = useState(false)
+  const [navFollow, setNavFollow] = useState(true)
+  const [navArrived, setNavArrived] = useState(false)
+  const [navMode, setNavMode] = useState<TravelMode>("driving")
+  const [navVehicle, setNavVehicle] = useState<NavVehicleType>("car")
+  const [navBearing, setNavBearing] = useState(0)
+  const [currentStepIdx, setCurrentStepIdx] = useState(0)
+  const routeCheckpointRef = useRef<Checkpoint | null>(null)
+  const [navigationCamera, setNavigationCamera] = useState<{
+    lng: number
+    lat: number
+    bearing?: number
+    pitch?: number
+    zoom?: number
+  } | null>(null)
+  const watchIdRef = useRef<number | null>(null)
+  const lastSpokenStepRef = useRef<number>(-1)
   const [savedOnly, setSavedOnly] = useState(false)
   const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks())
   const [authBusy, setAuthBusy] = useState(false)
@@ -473,12 +640,330 @@ export function ExplorerPage() {
     }
   }
 
+  const runDirections = async (
+    provider: DirectionProvider,
+    cp: Checkpoint,
+    modeOverride?: TravelMode
+  ) => {
+    const dest = cp.location
+    const activeMode = modeOverride ?? navMode
+    if (provider !== "web") {
+      const urlMap: Record<Exclude<DirectionProvider, "web">, string> = {
+        google: `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`,
+        apple: `https://maps.apple.com/?daddr=${dest.lat},${dest.lng}`,
+        waze: `https://waze.com/ul?ll=${dest.lat},${dest.lng}&navigate=yes`,
+        osm: `https://www.openstreetmap.org/directions?to=${dest.lat}%2C${dest.lng}`,
+      }
+      window.open(urlMap[provider], "_blank", "noopener,noreferrer")
+      return
+    }
+
+    routeCheckpointRef.current = cp
+    setRouteBusy(true)
+    if (window.innerWidth < 640) {
+      setSelectedCheckpoint(null)
+    }
+    setMobileView("map")
+
+    let origin: GeoPoint | null = null
+    let notice: string | undefined
+
+    if (navigator.geolocation) {
+      origin = await new Promise<GeoPoint | null>((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) =>
+            resolve({
+              lat: Number(pos.coords.latitude.toFixed(6)),
+              lng: Number(pos.coords.longitude.toFixed(6)),
+            }),
+          () => resolve(null),
+          { enableHighAccuracy: true, timeout: 5000, maximumAge: 60_000 }
+        )
+      })
+    }
+
+    if (!origin) {
+      const view = mainMapViewRef.current
+      origin = view ? { lat: view.lat, lng: view.lng } : { lat: 11.5564, lng: 104.9282 }
+      notice = t(locale, "dirGpsDenied")
+    }
+
+    const defaultSpeedKmh = activeMode === "foot" ? 5 : activeMode === "cycling" ? 25 : 40
+    let path: [number, number][] = [
+      [origin.lng, origin.lat],
+      [dest.lng, dest.lat],
+    ]
+    let distanceKm = haversineKm(origin, dest)
+    let durationMin = Math.max(1, Math.round((distanceKm / defaultSpeedKmh) * 60))
+    let steps: RouteStep[] = [
+      {
+        instructionEn: `${t("en", "navFollowRoute")} ${cp.name.en}`,
+        instructionKm: `${t("km", "navFollowRoute")} ${cp.name.km || cp.name.en}`,
+        distanceM: Math.round(distanceKm * 1000),
+        location: dest,
+      },
+    ]
+
+    try {
+      const controller = new AbortController()
+      const timer = window.setTimeout(() => controller.abort(), 5000)
+      const res = await fetch(
+        `https://router.project-osrm.org/route/v1/${activeMode}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`,
+        { signal: controller.signal }
+      )
+      window.clearTimeout(timer)
+      if (res.ok) {
+        const data = (await res.json()) as {
+          routes?: Array<{
+            distance?: number
+            duration?: number
+            geometry?: { coordinates?: [number, number][] }
+            legs?: Array<{
+              steps?: Array<{
+                distance?: number
+                name?: string
+                maneuver?: {
+                  type?: string
+                  modifier?: string
+                  location?: [number, number]
+                }
+              }>
+            }>
+          }>
+        }
+        const route = data.routes?.[0]
+        if (route?.geometry?.coordinates && route.geometry.coordinates.length >= 2) {
+          const coords = route.geometry.coordinates
+          const first = coords[0]
+          const distFromOriginM = haversineKm(origin, { lng: first[0], lat: first[1] }) * 1000
+          if (distFromOriginM <= 300) {
+            origin = { lng: first[0], lat: first[1] }
+            path = coords
+          } else {
+            path = [[origin.lng, origin.lat], ...coords]
+          }
+          if (typeof route.distance === "number") {
+            distanceKm = route.distance / 1000
+          }
+          if (typeof route.duration === "number") {
+            durationMin = Math.max(1, Math.round(route.duration / 60))
+          }
+          const rawSteps = route.legs?.[0]?.steps ?? []
+          if (rawSteps.length > 0) {
+            steps = rawSteps
+              .filter((s) => s.maneuver?.location && s.maneuver.location.length >= 2)
+              .map((s) => {
+                const formatted = formatOsrmStep(s.maneuver?.type, s.maneuver?.modifier, s.name)
+                const loc = s.maneuver!.location!
+                return {
+                  instructionEn: formatted.en,
+                  instructionKm: formatted.km,
+                  modifier: s.maneuver?.modifier,
+                  type: s.maneuver?.type,
+                  distanceM: Math.round(s.distance ?? 0),
+                  location: { lng: loc[0], lat: loc[1] },
+                }
+              })
+          }
+        }
+      }
+    } catch {
+      // Fallback to straight-line route if OSRM is unreachable
+    } finally {
+      setRouteBusy(false)
+    }
+
+    setNavActive(false)
+    setNavArrived(false)
+    setCurrentStepIdx(0)
+    lastSpokenStepRef.current = -1
+    setNavigationCamera(null)
+    setActiveRoute({
+      path,
+      origin,
+      destination: dest,
+      distanceKm,
+      durationMin,
+      destinationName: localize(cp.name, locale),
+      steps,
+      notice,
+    })
+  }
+
+  const stopLiveNavigation = (clearRoute = false) => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel()
+    }
+    setNavActive(false)
+    setNavArrived(false)
+    setNavigationCamera(null)
+    if (clearRoute) {
+      setActiveRoute(null)
+    }
+  }
+
+  const speakInstruction = (text: string) => {
+    if (!navVoice || typeof window === "undefined" || !("speechSynthesis" in window)) return
+    try {
+      window.speechSynthesis.cancel()
+      const utter = new SpeechSynthesisUtterance(text)
+      utter.lang = locale === "km" ? "km-KH" : "en-US"
+      window.speechSynthesis.speak(utter)
+    } catch {
+      // ignore speech synthesis errors
+    }
+  }
+
+  const startLiveNavigation = () => {
+    if (!activeRoute) return
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current)
+      watchIdRef.current = null
+    }
+
+    setSelectedCheckpoint(null)
+    setNavActive(true)
+    setNavFollow(true)
+    setNavArrived(false)
+    setCurrentStepIdx(0)
+    lastSpokenStepRef.current = 0
+
+    const firstStep = activeRoute.steps[0]
+    if (firstStep) {
+      speakInstruction(locale === "km" ? firstStep.instructionKm : firstStep.instructionEn)
+    }
+
+    const routeStart: GeoPoint =
+      activeRoute.path.length >= 1
+        ? { lng: activeRoute.path[0][0], lat: activeRoute.path[0][1] }
+        : activeRoute.origin
+    const firstTarget = findLookaheadPoint(routeStart, activeRoute.path, activeRoute.destination, 12)
+    const initialBearing = computeBearing(routeStart, firstTarget)
+    setNavBearing(initialBearing)
+    setNavigationCamera({
+      lng: activeRoute.origin.lng,
+      lat: activeRoute.origin.lat,
+      zoom: navMode === "foot" ? 18 : 17.5,
+      pitch: 55,
+      bearing: initialBearing,
+    })
+
+    if (!navigator.geolocation) return
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        const userPt: GeoPoint = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        }
+        const gpsHeading =
+          typeof pos.coords.heading === "number" &&
+          Number.isFinite(pos.coords.heading) &&
+          typeof pos.coords.speed === "number" &&
+          pos.coords.speed > 1
+            ? pos.coords.heading
+            : undefined
+        const fallbackSpeed = navMode === "foot" ? 5 : navMode === "cycling" ? 25 : 40
+        const speedKmh =
+          typeof pos.coords.speed === "number" && Number.isFinite(pos.coords.speed) && pos.coords.speed > 1.5
+            ? pos.coords.speed * 3.6
+            : fallbackSpeed
+
+        let computedBearing = gpsHeading
+
+        setActiveRoute((prev) => {
+          if (!prev) return prev
+          const remKm = haversineKm(userPt, prev.destination)
+          const remMin = Math.max(1, Math.round((remKm / speedKmh) * 60))
+
+          let targetForBearing = prev.destination
+          if (remKm * 1000 <= 35) {
+            setNavArrived(true)
+          } else {
+            let bestIdx = 0
+            for (let i = 0; i < prev.steps.length - 1; i++) {
+              const d = haversineKm(userPt, prev.steps[i].location) * 1000
+              if (d <= 35) {
+                bestIdx = Math.min(i + 1, prev.steps.length - 1)
+              }
+            }
+            targetForBearing = prev.steps[bestIdx]?.location ?? prev.destination
+            setCurrentStepIdx((curr) => {
+              const nextIdx = Math.max(curr, bestIdx)
+              if (nextIdx !== lastSpokenStepRef.current && prev.steps[nextIdx]) {
+                lastSpokenStepRef.current = nextIdx
+                speakInstruction(
+                  locale === "km" ? prev.steps[nextIdx].instructionKm : prev.steps[nextIdx].instructionEn
+                )
+              }
+              return nextIdx
+            })
+          }
+
+          if (computedBearing === undefined) {
+            const lookahead = findLookaheadPoint(userPt, prev.path, targetForBearing, 35)
+            computedBearing = computeBearing(userPt, lookahead)
+          }
+
+          return {
+            ...prev,
+            origin: userPt,
+            distanceKm: remKm,
+            durationMin: remMin,
+          }
+        })
+
+        const finalBearing = computedBearing ?? computeBearing(userPt, activeRoute.destination)
+        setNavBearing(finalBearing)
+        setNavFollow((following) => {
+          if (following) {
+            setNavigationCamera({
+              lng: userPt.lng,
+              lat: userPt.lat,
+              zoom: navMode === "foot" ? 18 : 17.5,
+              pitch: 55,
+              bearing: finalBearing,
+            })
+          }
+          return following
+        })
+      },
+      () => {
+        // Keep current camera if GPS watch drops temporarily
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+    )
+  }
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+      }
+    }
+  }, [])
+
+  const handleSelectDirectionProvider = (provider: DirectionProvider) => {
+    if (!activeCheckpoint) return
+    if (directionsAlways) {
+      saveDirectionPref(provider)
+      setSavedDirectionPref(provider)
+    }
+    setDirectionsDialogOpen(false)
+    void runDirections(provider, activeCheckpoint)
+  }
+
   const filteredCheckpoints = useMemo(() => {
     const list = bundle?.checkpoints ?? []
     const q = search.trim().toLowerCase()
     return list.filter((cp) => {
       if (provinceFilter !== "ALL" && cp.province !== provinceFilter) return false
       if (safetyFilter !== "ALL" && cp.safety.status !== safetyFilter) return false
+      if (categoryFilter !== "ALL" && cp.category !== categoryFilter) return false
       if (savedOnly && !bookmarks.includes(cp.id)) return false
       if (q) {
         const hay = `${cp.name.en} ${cp.name.km ?? ""} ${cp.notes?.en ?? ""}`.toLowerCase()
@@ -486,7 +971,7 @@ export function ExplorerPage() {
       }
       return true
     })
-  }, [bundle?.checkpoints, provinceFilter, safetyFilter, savedOnly, bookmarks, search])
+  }, [bundle?.checkpoints, provinceFilter, safetyFilter, categoryFilter, savedOnly, bookmarks, search])
 
   const filteredZones = useMemo(() => {
     const list = bundle?.safety_zones ?? []
@@ -640,16 +1125,16 @@ export function ExplorerPage() {
   }
 
   return (
-    <div className="flex h-screen flex-col bg-background text-foreground">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Top Bar */}
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border/70 bg-background/95 px-4 backdrop-blur-md">
-        <div className="flex items-center gap-3">
-          <div className="flex size-9 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm">
-            <Compass className="size-5" />
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 py-1.5 backdrop-blur-md sm:gap-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm sm:size-9">
+            <Compass className="size-4 sm:size-5" />
           </div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-base font-bold tracking-tight">Dengler</h1>
-            <Badge variant="secondary" className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium sm:inline-flex">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="truncate text-sm font-bold tracking-tight sm:text-base">Dengler</h1>
+            <Badge variant="secondary" className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex">
               {t(locale, "badgeRegion")}
             </Badge>
             <span className="hidden text-xs text-muted-foreground xl:inline">
@@ -658,24 +1143,25 @@ export function ExplorerPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" className="rounded-full" onClick={toggleLocale}>
-            <Globe className="mr-1.5 size-3.5" />
-            {locale === "en" ? "EN → ខ្មែរ" : "ខ្មែរ → EN"}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <Button variant="ghost" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3" onClick={toggleLocale}>
+            <Globe className="size-3.5 sm:mr-1.5" />
+            <span className="ml-1 sm:ml-0">{locale === "en" ? "ខ្មែរ" : "EN"}</span>
           </Button>
           <Button
             size="sm"
-            className="rounded-full shadow-sm"
+            className="h-8 rounded-full px-2.5 text-xs shadow-sm sm:h-9 sm:px-3.5"
             onClick={openSuggestFromCurrentView}
+            title={t(locale, "suggestSpot")}
           >
-            <MapPinPlus className="mr-1.5 size-3.5" />
-            {t(locale, "suggestSpot")}
+            <MapPinPlus className="size-3.5 sm:mr-1.5" />
+            <span className="hidden sm:inline">{t(locale, "suggestSpot")}</span>
           </Button>
           {me ? (
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5 rounded-full pl-1.5"
+              className="h-8 gap-1.5 rounded-full pl-1.5 pr-2.5 sm:h-9"
               disabled={authBusy}
               onClick={() => {
                 setAuthError(null)
@@ -694,48 +1180,49 @@ export function ExplorerPage() {
                   {(me.display_name || "U").slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <span className="max-w-[120px] truncate">{me.display_name}</span>
+              <span className="hidden max-w-[100px] truncate sm:inline">{me.display_name}</span>
               {me.email.endsWith("@guest.dengler.local") && (
-                <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                <Badge variant="secondary" className="hidden h-4 px-1.5 text-[10px] md:inline-flex">
                   {t(locale, "guest")}
                 </Badge>
               )}
             </Button>
           ) : (
-            <div className="flex items-center gap-1.5">
-              <Button variant="outline" size="sm" className="rounded-full" disabled={authBusy} onClick={handleGuestSignIn}>
-                <Users className="mr-1.5 size-3.5" />
-                {authBusy ? t(locale, "signingIn") : t(locale, "guest")}
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <Button variant="outline" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3" disabled={authBusy} onClick={handleGuestSignIn} title={t(locale, "guest")}>
+                <Users className="size-3.5 sm:mr-1.5" />
+                <span className="hidden sm:inline">{authBusy ? t(locale, "signingIn") : t(locale, "guest")}</span>
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                className="rounded-full"
+                className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3"
                 disabled={authBusy}
+                title={t(locale, "account")}
                 onClick={() => {
                   setAuthError(null)
                   setAuthMode("register")
                   setAuthDialogOpen(true)
                 }}
               >
-                <UserPlus className="mr-1.5 size-3.5" />
-                {t(locale, "account")}
+                <UserPlus className="size-3.5 sm:mr-1.5" />
+                <span className="hidden sm:inline">{t(locale, "account")}</span>
               </Button>
             </div>
           )}
-          <Link to="/admin/approvals">
-            <Button variant="secondary" size="sm" className="rounded-full">
-              <ShieldCheck className="mr-1.5 size-3.5" />
-              {t(locale, "adminPortal")}
+          <Link to="/admin/approvals" title={t(locale, "adminPortal")}>
+            <Button variant="secondary" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3">
+              <ShieldCheck className="size-3.5 md:mr-1.5" />
+              <span className="hidden md:inline">{t(locale, "adminPortal")}</span>
             </Button>
           </Link>
         </div>
       </header>
 
       {/* Main Split View */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[380px_1fr]">
+      <div className="relative grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[320px_1fr] lg:grid-cols-[380px_1fr]">
         {/* Left Sidebar */}
-        <aside className="flex min-h-0 flex-col border-r border-border/70 bg-background">
+        <aside className={`${mobileView === "list" ? "flex" : "hidden"} min-h-0 flex-col border-r border-border/70 bg-background md:flex`}>
           <div className="space-y-2.5 border-b border-border/60 p-3.5">
             {authError && (
               <Alert variant="destructive" className="rounded-2xl py-2.5">
@@ -826,6 +1313,41 @@ export function ExplorerPage() {
               </Select>
             </div>
 
+            <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v ?? "ALL")}>
+              <SelectTrigger className="w-full">
+                <SelectValue>
+                  {categoryFilter === "ALL" ? (
+                    t(locale, "allCategories")
+                  ) : (
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: getCategoryColor(categoryFilter) }}
+                      />
+                      {(() => {
+                        const found = CATEGORIES.find((c) => c.value === categoryFilter)
+                        return found ? (locale === "km" ? found.km : found.label) : categoryFilter
+                      })()}
+                    </span>
+                  )}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">{t(locale, "allCategories")}</SelectItem>
+                {CATEGORIES.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="size-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: getCategoryColor(c.value) }}
+                      />
+                      {locale === "km" ? c.km : c.label}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {isLoading
@@ -880,6 +1402,7 @@ export function ExplorerPage() {
                     } else {
                       setSelectedCheckpoint(cp)
                       setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+                      setMobileView("map")
                     }
                   }}
                 />
@@ -897,7 +1420,10 @@ export function ExplorerPage() {
                   key={zone.id}
                   zone={zone}
                   locale={locale}
-                  onAction={() => setFocusTarget({ lng: zone.center.lng, lat: zone.center.lat, zoom: 10 })}
+                  onAction={() => {
+                    setFocusTarget({ lng: zone.center.lng, lat: zone.center.lat, zoom: 10 })
+                    setMobileView("map")
+                  }}
                 />
               ))}
               {visibleZones.length === 0 && (
@@ -910,12 +1436,18 @@ export function ExplorerPage() {
         </aside>
 
         {/* Interactive MapLibre Map */}
-        <main className="relative min-h-[420px]">
+        <main className={`${mobileView === "map" ? "relative" : "hidden"} h-full min-h-0 md:relative md:block`}>
           <CambodiaMap
             defaultStyle="google_hybrid"
             locale={locale}
             checkpoints={filteredCheckpoints}
             safetyZones={filteredZones}
+            routePath={activeRoute?.path}
+            routeOrigin={activeRoute?.origin}
+            navActive={navActive}
+            navVehicle={navVehicle}
+            navBearing={navBearing}
+            navigationCamera={navigationCamera}
             focusTarget={focusTarget}
             onStyleChange={setMainMapStyle}
             onViewChange={(v) => {
@@ -928,22 +1460,259 @@ export function ExplorerPage() {
             }}
           />
 
+          {/* In-App Route Preview Pill (with Travel Mode, SVG Vehicle & Start button) */}
+          {(routeBusy || (activeRoute && !navActive)) && (
+            <div
+              className={`absolute bottom-13 left-3 z-20 flex flex-col gap-2 rounded-2xl border border-border/70 bg-background/95 px-3 py-2.5 text-xs shadow-xl backdrop-blur-md sm:bottom-14 sm:left-4 ${
+                activeCheckpoint
+                  ? "max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-27rem)]"
+                  : "max-w-[calc(100%-1.5rem)]"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Navigation className="size-4 shrink-0 text-blue-600" />
+                {routeBusy ? (
+                  <span className="font-medium">{t(locale, "dirCalculatingRoute")}</span>
+                ) : activeRoute ? (
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 font-semibold">
+                      <span className="max-w-[130px] truncate sm:max-w-[200px]">{activeRoute.destinationName}</span>
+                      <span className="shrink-0 text-blue-600">
+                        {activeRoute.distanceKm.toFixed(1)} km · ~{activeRoute.durationMin} min
+                      </span>
+                    </div>
+                    {activeRoute.notice && (
+                      <p className="truncate text-[10px] text-muted-foreground">{activeRoute.notice}</p>
+                    )}
+                  </div>
+                ) : null}
+                {activeRoute && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 rounded-full bg-emerald-600 px-3 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                      onClick={startLiveNavigation}
+                    >
+                      <Play className="mr-1 size-3 fill-current" />
+                      {t(locale, "navStart")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      className="size-7 shrink-0 rounded-full"
+                      title={t(locale, "dirClearRoute")}
+                      onClick={() => stopLiveNavigation(true)}
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {activeRoute && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-border/50 pt-1.5">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { mode: "driving", vehicle: "car", icon: Car, label: t(locale, "modeCar") },
+                        { mode: "cycling", vehicle: "moto", icon: Bike, label: t(locale, "modeMoto") },
+                        { mode: "foot", vehicle: "walk", icon: Footprints, label: t(locale, "modeWalk") },
+                      ] as const
+                    ).map((opt) => {
+                      const Icon = opt.icon
+                      const active = navMode === opt.mode
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          onClick={() => {
+                            setNavMode(opt.mode)
+                            setNavVehicle(opt.vehicle)
+                            if (routeCheckpointRef.current) {
+                              void runDirections("web", routeCheckpointRef.current, opt.mode)
+                            }
+                          }}
+                          className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition ${
+                            active
+                              ? "bg-primary text-primary-foreground"
+                              : "bg-muted text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <Icon className="size-3" />
+                          {opt.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setNavVehicle((v) =>
+                        v === "car" ? "moto" : v === "moto" ? "walk" : v === "walk" ? "arrow" : "car"
+                      )
+                    }
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
+                    title="SVG Icon"
+                  >
+                    {navVehicle === "car" ? (
+                      <Car className="size-3 text-blue-600" />
+                    ) : navVehicle === "moto" ? (
+                      <Bike className="size-3 text-emerald-600" />
+                    ) : navVehicle === "walk" ? (
+                      <Footprints className="size-3 text-blue-600" />
+                    ) : (
+                      <Navigation className="size-3 text-blue-600" />
+                    )}
+                    <span>
+                      {navVehicle === "car"
+                        ? t(locale, "modeCar")
+                        : navVehicle === "moto"
+                          ? t(locale, "modeMoto")
+                          : navVehicle === "walk"
+                            ? t(locale, "modeWalk")
+                            : t(locale, "vehicleArrow")}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Car-GPS Live Navigation HUD */}
+          {activeRoute && navActive && (() => {
+            const step = activeRoute.steps[Math.min(currentStepIdx, Math.max(0, activeRoute.steps.length - 1))]
+            const mod = step?.modifier ?? ""
+            const TurnIcon = navArrived
+              ? Flag
+              : mod.includes("left")
+                ? CornerUpLeft
+                : mod.includes("right")
+                  ? CornerUpRight
+                  : ArrowUp
+            const stepText = navArrived
+              ? t(locale, "navArrived")
+              : step
+                ? locale === "km"
+                  ? step.instructionKm
+                  : step.instructionEn
+                : activeRoute.destinationName
+            const stepDistText =
+              !navArrived && step && step.distanceM > 0
+                ? step.distanceM >= 1000
+                  ? `${(step.distanceM / 1000).toFixed(1)} km`
+                  : `${step.distanceM} m`
+                : null
+
+            return (
+              <>
+                <div className="absolute top-14 left-1/2 z-20 flex w-[min(420px,calc(100%-1.5rem))] -translate-x-1/2 items-center gap-3 rounded-3xl border border-emerald-500/40 bg-emerald-700/95 px-4 py-3 text-white shadow-2xl backdrop-blur-md">
+                  <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-white/15">
+                    <TurnIcon className="size-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {stepDistText && (
+                      <p className="text-xs font-semibold text-emerald-100">{stepDistText}</p>
+                    )}
+                    <p className="truncate text-sm font-bold">{stepText}</p>
+                  </div>
+                </div>
+
+                <div className="absolute bottom-3 left-1/2 z-20 flex w-[min(420px,calc(100%-1.5rem))] -translate-x-1/2 items-center justify-between gap-2 rounded-3xl border border-border/70 bg-background/95 px-4 py-2.5 shadow-2xl backdrop-blur-md sm:bottom-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                      {activeRoute.durationMin} min · {activeRoute.distanceKm.toFixed(1)} km
+                    </p>
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {activeRoute.destinationName}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      className="rounded-full"
+                      title="SVG Icon"
+                      onClick={() =>
+                        setNavVehicle((v) =>
+                          v === "car" ? "moto" : v === "moto" ? "walk" : v === "walk" ? "arrow" : "car"
+                        )
+                      }
+                    >
+                      {navVehicle === "car" ? (
+                        <Car className="size-4 text-blue-600" />
+                      ) : navVehicle === "moto" ? (
+                        <Bike className="size-4 text-emerald-600" />
+                      ) : navVehicle === "walk" ? (
+                        <Footprints className="size-4 text-blue-600" />
+                      ) : (
+                        <Navigation className="size-4 text-blue-600" />
+                      )}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant={navVoice ? "secondary" : "outline"}
+                      className="rounded-full"
+                      title={t(locale, "navVoiceToggle")}
+                      onClick={() => setNavVoice((v) => !v)}
+                    >
+                      {navVoice ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant={navFollow ? "secondary" : "outline"}
+                      className="rounded-full"
+                      title={t(locale, "navRecenter")}
+                      onClick={() => {
+                        setNavFollow(true)
+                        setNavigationCamera({
+                          lng: activeRoute.origin.lng,
+                          lat: activeRoute.origin.lat,
+                          zoom: navMode === "foot" ? 18 : 17.5,
+                          pitch: 55,
+                          bearing: navBearing,
+                        })
+                      }}
+                    >
+                      <Crosshair className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="destructive"
+                      className="h-8 rounded-full px-3.5 text-xs font-semibold"
+                      onClick={() => stopLiveNavigation(true)}
+                    >
+                      {t(locale, "navEnd")}
+                    </Button>
+                  </div>
+                </div>
+              </>
+            )
+          })()}
+
           {/* Map Legend */}
-          <div className="pointer-events-none absolute bottom-4 left-4 flex flex-wrap gap-2.5 rounded-full border border-border/60 bg-background/90 px-3.5 py-1.5 text-xs shadow-lg backdrop-blur-md">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-emerald-500" /> {t(locale, "safe")}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-amber-500" /> {t(locale, "caution")}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2.5 rounded-full bg-red-500" /> {t(locale, "restrictedExpired")}
-            </span>
-          </div>
+          {!navActive && (
+            <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-2 rounded-full border border-border/60 bg-background/90 px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-md sm:bottom-4 sm:left-4 sm:gap-2.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-emerald-500" /> {t(locale, "safe")}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-amber-500" /> {t(locale, "caution")}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full bg-red-500" /> {t(locale, "restrictedExpired")}
+              </span>
+            </div>
+          )}
 
           {/* Floating Checkpoint Detail Panel (Non-blocking, unblurred map) */}
-          {activeCheckpoint && (
-            <div className="absolute top-3 right-3 bottom-3 z-20 flex w-[min(410px,calc(100%-1.5rem))] flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl">
+          {activeCheckpoint && !navActive && (
+            <div className="absolute inset-2.5 top-14 z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl sm:inset-auto sm:top-14 sm:right-3 sm:bottom-3 sm:w-[min(400px,calc(100%-1.5rem))] xl:top-3">
               <div className="flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4">
                 <div className="min-w-0">
                   <h2 className="truncate text-lg font-semibold tracking-tight">
@@ -1666,22 +2435,39 @@ export function ExplorerPage() {
                 <span className="text-xs text-muted-foreground">
                   {activeCheckpoint.location.lat.toFixed(4)}, {activeCheckpoint.location.lng.toFixed(4)}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <Button
                     size="sm"
                     className="rounded-full"
                     onClick={() => {
-                      const { lat, lng } = activeCheckpoint.location
-                      window.open(
-                        `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,
-                        "_blank",
-                        "noopener,noreferrer"
-                      )
+                      if (savedDirectionPref) {
+                        void runDirections(savedDirectionPref, activeCheckpoint)
+                      } else {
+                        setDirectionsAlways(false)
+                        setDirectionsDialogOpen(true)
+                      }
                     }}
                   >
                     <Navigation className="mr-1.5 size-3.5" />
                     {t(locale, "getDirections")}
                   </Button>
+                  {savedDirectionPref && (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      className="rounded-full"
+                      title={t(locale, "dirChangeDefault")}
+                      onClick={() => {
+                        saveDirectionPref(null)
+                        setSavedDirectionPref(null)
+                        setDirectionsAlways(false)
+                        setDirectionsDialogOpen(true)
+                      }}
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -1720,11 +2506,35 @@ export function ExplorerPage() {
             </div>
           )}
         </main>
+
+        {/* Mobile Portrait / Landscape View Switcher (Map <-> List) */}
+        {!navActive && !(mobileView === "map" && activeCheckpoint) && (
+          <div className="fixed right-3 bottom-3 z-30 md:hidden">
+            <Button
+              type="button"
+              size="sm"
+              className="h-9 rounded-full px-4 shadow-xl ring-1 ring-black/10"
+              onClick={() => setMobileView((v) => (v === "map" ? "list" : "map"))}
+            >
+              {mobileView === "map" ? (
+                <>
+                  <List className="mr-1.5 size-4" />
+                  {t(locale, "listView")} ({visibleCheckpoints.length})
+                </>
+              ) : (
+                <>
+                  <MapIcon className="mr-1.5 size-4" />
+                  {t(locale, "mapView")}
+                </>
+              )}
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
       <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
+        <DialogContent className="max-h-[92dvh] w-[calc(100%-1rem)] overflow-y-auto p-4 sm:max-w-4xl sm:p-6">
           <DialogHeader>
             <DialogTitle>{t(locale, "suggestTitle")}</DialogTitle>
             <DialogDescription>
@@ -1735,7 +2545,7 @@ export function ExplorerPage() {
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {/* Left Column: Details Form */}
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>{t(locale, "requestType")}</Label>
                   <Select value={subType} onValueChange={(v) => v && setSubType(v as SubmissionType)}>
@@ -1777,7 +2587,7 @@ export function ExplorerPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>{t(locale, "placeNameEn")}</Label>
                   <Input value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder={t(locale, "placeNameEnPlaceholder")} />
@@ -1788,7 +2598,7 @@ export function ExplorerPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>{t(locale, "safetyLevel")}</Label>
                   <Select value={subSafety} onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}>
@@ -1983,7 +2793,7 @@ export function ExplorerPage() {
                 </Button>
               </div>
 
-              <div className="h-[360px] flex-1 overflow-hidden rounded-2xl border lg:min-h-[420px]">
+              <div className="h-[240px] flex-1 overflow-hidden rounded-2xl border sm:h-[340px] lg:min-h-[420px]">
                 <CambodiaMap
                   defaultStyle={mainMapStyle}
                   locale={locale}
@@ -2298,6 +3108,93 @@ export function ExplorerPage() {
               </DialogFooter>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+      {/* Directions Chooser Dialog (On This Web or External Map Apps, One Time or Always) */}
+      <Dialog open={directionsDialogOpen} onOpenChange={setDirectionsDialogOpen}>
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t(locale, "chooseDirectionsTitle")}</DialogTitle>
+            <DialogDescription>{t(locale, "chooseDirectionsDesc")}</DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border bg-muted/40 p-1">
+            <button
+              type="button"
+              onClick={() => setDirectionsAlways(false)}
+              className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                !directionsAlways
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t(locale, "dirOneTime")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDirectionsAlways(true)}
+              className={`cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                directionsAlways
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {t(locale, "dirAlways")}
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <Button
+              type="button"
+              className="h-auto w-full justify-between rounded-2xl px-4 py-3 text-left"
+              onClick={() => handleSelectDirectionProvider("web")}
+            >
+              <div>
+                <div className="text-sm font-semibold">{t(locale, "dirOnThisWeb")}</div>
+                <div className="text-[11px] font-normal opacity-85">{t(locale, "dirOnThisWebSub")}</div>
+              </div>
+              <Navigation className="size-4 shrink-0" />
+            </Button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-between rounded-2xl"
+                onClick={() => handleSelectDirectionProvider("google")}
+              >
+                <span>{t(locale, "dirGoogleMaps")}</span>
+                <ExternalLink className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-between rounded-2xl"
+                onClick={() => handleSelectDirectionProvider("apple")}
+              >
+                <span>{t(locale, "dirAppleMaps")}</span>
+                <ExternalLink className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-between rounded-2xl"
+                onClick={() => handleSelectDirectionProvider("waze")}
+              >
+                <span>{t(locale, "dirWaze")}</span>
+                <ExternalLink className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="justify-between rounded-2xl"
+                onClick={() => handleSelectDirectionProvider("osm")}
+              >
+                <span>{t(locale, "dirOpenStreetMap")}</span>
+                <ExternalLink className="size-3.5 text-muted-foreground" />
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

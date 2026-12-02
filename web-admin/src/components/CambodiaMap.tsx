@@ -4,7 +4,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { Box, Check, ChevronDown, Layers, Maximize2, Minimize2 } from "lucide-react"
 import type { Checkpoint, CheckpointCategory, GeoPoint, Locale, SafetyLevel, SafetyZone } from "@/api/types"
-import { buildCategoryPinElement, getCategoryColor, getCategoryPinImageId, registerCategoryMapIcons } from "@/lib/category-icons"
+import { buildCategoryPinElement, buildVehicleSvgElement, getCategoryColor, getCategoryPinImageId, registerCategoryMapIcons, type NavVehicleType } from "@/lib/category-icons"
 import { t, type TranslationKey } from "@/lib/i18n"
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
@@ -240,6 +240,34 @@ function buildPreviewGeoJSON(pt: GeoPoint | null | undefined, radius: number | u
   }
 }
 
+function buildRouteGeoJSON(
+  routePath: [number, number][] | null | undefined,
+  routeOrigin: GeoPoint | null | undefined
+) {
+  const features: Array<{
+    type: "Feature"
+    properties: { kind: "line" | "origin" }
+    geometry:
+      | { type: "LineString"; coordinates: [number, number][] }
+      | { type: "Point"; coordinates: [number, number] }
+  }> = []
+  if (routePath && routePath.length >= 2) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "line" },
+      geometry: { type: "LineString", coordinates: routePath },
+    })
+  }
+  if (routeOrigin && Number.isFinite(routeOrigin.lng) && Number.isFinite(routeOrigin.lat)) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "origin" },
+      geometry: { type: "Point", coordinates: [routeOrigin.lng, routeOrigin.lat] },
+    })
+  }
+  return { type: "FeatureCollection" as const, features }
+}
+
 export interface MapViewInfo {
   lng: number
   lat: number
@@ -259,6 +287,12 @@ export interface CambodiaMapProps {
   selectedCategory?: CheckpointCategory
   selectedSafetyLevel?: SafetyLevel
   previewRadiusM?: number
+  routePath?: [number, number][] | null
+  routeOrigin?: GeoPoint | null
+  navActive?: boolean
+  navVehicle?: NavVehicleType
+  navBearing?: number
+  navigationCamera?: { lng: number; lat: number; bearing?: number; pitch?: number; zoom?: number } | null
   focusTarget?: { lng: number; lat: number; zoom?: number } | null
   onSelectCheckpoint?: (cp: Checkpoint) => void
   onPickLocation?: (pt: GeoPoint) => void
@@ -277,6 +311,12 @@ export function CambodiaMap({
   selectedCategory,
   selectedSafetyLevel,
   previewRadiusM,
+  routePath,
+  routeOrigin,
+  navActive = false,
+  navVehicle = "car",
+  navBearing = 0,
+  navigationCamera,
   focusTarget,
   onSelectCheckpoint,
   onPickLocation,
@@ -297,6 +337,7 @@ export function CambodiaMap({
   const styleMenuRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null)
+  const vehicleMarkerRef = useRef<maplibregl.Marker | null>(null)
   const is3DRef = useRef(is3D)
   const mapStyleRef = useRef(mapStyle)
 
@@ -312,6 +353,9 @@ export function CambodiaMap({
   const safetyZonesRef = useRef<SafetyZone[]>(safetyZones)
   const selectedPointRef = useRef<GeoPoint | null | undefined>(selectedPoint)
   const previewRadiusRef = useRef<number | undefined>(previewRadiusM)
+  const routePathRef = useRef<[number, number][] | null | undefined>(routePath)
+  const routeOriginRef = useRef<GeoPoint | null | undefined>(routeOrigin)
+  const navigationCameraRef = useRef(navigationCamera)
 
   useEffect(() => {
     is3DRef.current = is3D
@@ -325,6 +369,9 @@ export function CambodiaMap({
     safetyZonesRef.current = safetyZones
     selectedPointRef.current = selectedPoint
     previewRadiusRef.current = previewRadiusM
+    routePathRef.current = routePath
+    routeOriginRef.current = routeOrigin
+    navigationCameraRef.current = navigationCamera
   }, [
     is3D,
     mapStyle,
@@ -337,6 +384,9 @@ export function CambodiaMap({
     safetyZones,
     selectedPoint,
     previewRadiusM,
+    routePath,
+    routeOrigin,
+    navigationCamera,
   ])
 
   useEffect(() => {
@@ -404,6 +454,10 @@ export function CambodiaMap({
           "preview-circle": {
             type: "geojson",
             data: buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current),
+          },
+          route: {
+            type: "geojson",
+            data: buildRouteGeoJSON(routePathRef.current, routeOriginRef.current),
           },
           checkpoints: {
             type: "geojson",
@@ -484,6 +538,34 @@ export function CambodiaMap({
             type: "line",
             source: "preview-circle",
             paint: { "line-color": "#2563eb", "line-width": 2 },
+          },
+          {
+            id: "route-line-casing",
+            type: "line",
+            source: "route",
+            filter: ["==", ["get", "kind"], "line"],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.9 },
+          },
+          {
+            id: "route-line",
+            type: "line",
+            source: "route",
+            filter: ["==", ["get", "kind"], "line"],
+            layout: { "line-cap": "round", "line-join": "round" },
+            paint: { "line-color": "#2563eb", "line-width": 5 },
+          },
+          {
+            id: "route-origin",
+            type: "circle",
+            source: "route",
+            filter: ["==", ["get", "kind"], "origin"],
+            paint: {
+              "circle-color": "#2563eb",
+              "circle-radius": 7,
+              "circle-stroke-width": 2.5,
+              "circle-stroke-color": "#ffffff",
+            },
           },
           {
             id: "checkpoints-far",
@@ -709,6 +791,7 @@ export function CambodiaMap({
     mapRef.current = map
     return () => {
       pickMarkerRef.current?.remove()
+      vehicleMarkerRef.current?.remove()
       map.remove()
       mapRef.current = null
     }
@@ -770,6 +853,103 @@ export function CambodiaMap({
     src?.setData(buildPreviewGeoJSON(selectedPoint, previewRadiusM))
   }, [selectedPoint, previewRadiusM, selectedCategory, selectedSafetyLevel])
 
+  // Update in-app navigation route and fit bounds
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const src = map.getSource("route") as maplibregl.GeoJSONSource | undefined
+    src?.setData(buildRouteGeoJSON(routePath, routeOrigin))
+
+    if (routePath && routePath.length >= 2 && !navigationCameraRef.current) {
+      const bounds = new maplibregl.LngLatBounds(routePath[0], routePath[0])
+      for (const coord of routePath) {
+        bounds.extend(coord)
+      }
+      map.fitBounds(bounds, {
+        padding: { top: 72, bottom: 72, left: 48, right: 48 },
+        maxZoom: 16,
+        duration: 700,
+      })
+    }
+  }, [routePath, routeOrigin])
+
+  // Live car-style camera follow when navigation is active
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !navigationCamera) return
+    map.easeTo({
+      center: [navigationCamera.lng, navigationCamera.lat],
+      zoom: navigationCamera.zoom ?? 17.5,
+      pitch: navigationCamera.pitch ?? 55,
+      bearing: navigationCamera.bearing ?? 0,
+      duration: 500,
+    })
+  }, [navigationCamera])
+
+  // Rotatable 3D Vehicle / Walk / Arrow marker locked to exact projected road angle on screen
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    vehicleMarkerRef.current?.remove()
+    vehicleMarkerRef.current = null
+
+    if (map.getLayer("route-origin")) {
+      map.setLayoutProperty("route-origin", "visibility", navActive ? "none" : "visible")
+    }
+
+    if (!navActive || !routeOrigin || !Number.isFinite(routeOrigin.lng) || !Number.isFinite(routeOrigin.lat)) {
+      return
+    }
+
+    const marker = new maplibregl.Marker({
+      element: buildVehicleSvgElement(navVehicle),
+      anchor: "center",
+      rotationAlignment: "viewport",
+      pitchAlignment: "viewport",
+    })
+      .setLngLat([routeOrigin.lng, routeOrigin.lat])
+      .addTo(map)
+    vehicleMarkerRef.current = marker
+
+    const updateProjectedRotation = () => {
+      const path = routePathRef.current
+      if (path && path.length >= 2) {
+        // Find a point ~35-45m ahead along the route so short curb-snap segments don't skew the angle
+        let ahead: [number, number] = path[path.length - 1]
+        for (let i = 1; i < path.length; i++) {
+          const dLng = path[i][0] - routeOrigin.lng
+          const dLat = path[i][1] - routeOrigin.lat
+          if (Math.hypot(dLng, dLat) >= 0.00035) {
+            ahead = path[i]
+            break
+          }
+        }
+        const p1 = map.project([routeOrigin.lng, routeOrigin.lat])
+        const p2 = map.project(ahead)
+        const dx = p2.x - p1.x
+        const dy = p2.y - p1.y
+        if (Math.hypot(dx, dy) > 0.5) {
+          const deg = (Math.atan2(dx, -dy) * 180) / Math.PI
+          marker.setRotation(deg)
+          return
+        }
+      }
+      marker.setRotation(navBearing - map.getBearing())
+    }
+
+    updateProjectedRotation()
+    map.on("move", updateProjectedRotation)
+
+    return () => {
+      map.off("move", updateProjectedRotation)
+      marker.remove()
+      if (vehicleMarkerRef.current === marker) {
+        vehicleMarkerRef.current = null
+      }
+    }
+  }, [navActive, navVehicle, navBearing, routeOrigin, routePath])
+
   // Fly to focusTarget
   useEffect(() => {
     const map = mapRef.current
@@ -821,12 +1001,20 @@ export function CambodiaMap({
     }
   }, [mapStyle])
 
-  // Resize MapLibre canvas when expanded/collapsed
+  // Resize MapLibre canvas when expanded/collapsed or container resizes (mobile/tablet rotation & view switch)
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
+    const el = containerRef.current
+    if (!map || !el) return
     const timer = window.setTimeout(() => map.resize(), 60)
-    return () => window.clearTimeout(timer)
+    const ro = new ResizeObserver(() => {
+      map.resize()
+    })
+    ro.observe(el)
+    return () => {
+      window.clearTimeout(timer)
+      ro.disconnect()
+    }
   }, [expanded])
 
   const activeStyleOption = MAP_STYLES.find((s) => s.id === mapStyle) ?? MAP_STYLES[0]
@@ -835,17 +1023,17 @@ export function CambodiaMap({
     <div
       className={
         expanded
-          ? "fixed inset-4 z-[60] overflow-hidden rounded-3xl border bg-background shadow-2xl"
+          ? "fixed inset-2 z-[60] overflow-hidden rounded-3xl border bg-background shadow-2xl sm:inset-4"
           : `relative ${className}`
       }
     >
       <div ref={containerRef} className="h-full w-full" />
-      <div className="absolute top-2.5 left-14 z-10 flex items-center gap-1.5">
-        <div ref={styleMenuRef} className="relative">
+      <div className="pointer-events-none absolute top-2.5 right-2.5 left-12 z-10 flex flex-wrap items-center gap-1 sm:right-auto sm:left-14 sm:gap-1.5">
+        <div ref={styleMenuRef} className="pointer-events-auto relative">
           <button
             type="button"
             onClick={() => setStyleMenuOpen((o) => !o)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
+            className="inline-flex cursor-pointer items-center gap-1 rounded-2xl bg-card/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
             title="Choose map style"
           >
             <Layers className="size-3.5" />
@@ -887,7 +1075,7 @@ export function CambodiaMap({
         <button
           type="button"
           onClick={() => setIs3D((v) => !v)}
-          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-2xl px-3 py-1.5 text-xs font-medium shadow-md ring-1 backdrop-blur-md transition ${
+          className={`pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-2xl px-2.5 py-1 text-[11px] font-medium shadow-md ring-1 backdrop-blur-md transition sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs ${
             is3D
               ? "bg-primary text-primary-foreground ring-primary/40 hover:bg-primary/90"
               : "bg-card/90 text-foreground ring-border hover:bg-card"
@@ -900,7 +1088,7 @@ export function CambodiaMap({
         <button
           type="button"
           onClick={() => setExpanded((e) => !e)}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
+          className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-2xl bg-card/90 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card sm:gap-1.5 sm:py-1.5 sm:text-xs"
           title={expanded ? t(locale, "mapExitLargeTitle") : t(locale, "mapExpandTitle")}
         >
           {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}

@@ -57,6 +57,14 @@ export type CheckpointCategory =
   | "CHECKPOINT_CATEGORY_LODGING"
   | "CHECKPOINT_CATEGORY_REPAIR_GARAGE"
   | "CHECKPOINT_CATEGORY_BORDER_GATE"
+  | "CHECKPOINT_CATEGORY_PHARMACY"
+  | "CHECKPOINT_CATEGORY_RESORT"
+  | "CHECKPOINT_CATEGORY_MARKET_MART"
+  | "CHECKPOINT_CATEGORY_ATM_BANK"
+  | "CHECKPOINT_CATEGORY_PARKING"
+  | "CHECKPOINT_CATEGORY_RESTROOM"
+  | "CHECKPOINT_CATEGORY_BOAT_PIER"
+  | "CHECKPOINT_CATEGORY_BUS_TRANSPORT"
 
 export type SafetyLevel =
   | "SAFETY_LEVEL_SAFE"
@@ -301,6 +309,14 @@ export const CATEGORIES: { value: CheckpointCategory; label: string; km: string 
   { value: "CHECKPOINT_CATEGORY_LODGING", label: "Homestay / Hotel", km: "ផ្ទះសំណាក់ / សណ្ឋាគារ" },
   { value: "CHECKPOINT_CATEGORY_REPAIR_GARAGE", label: "Mechanic / Garage", km: "ជាងជួសជុលយានយន្ត" },
   { value: "CHECKPOINT_CATEGORY_BORDER_GATE", label: "Border / Checkpoint", km: "ច្រកព្រំដែន / ប៉ុស្តិ៍ត្រួតពិនិត្យ" },
+  { value: "CHECKPOINT_CATEGORY_PHARMACY", label: "Pharmacy", km: "ឱសថស្ថាន / លក់ថ្នាំពេទ្យ" },
+  { value: "CHECKPOINT_CATEGORY_RESORT", label: "Resort", km: "រីស័ត" },
+  { value: "CHECKPOINT_CATEGORY_MARKET_MART", label: "Market / Mini-Mart", km: "ផ្សារ / ម៉ាត" },
+  { value: "CHECKPOINT_CATEGORY_ATM_BANK", label: "ATM / Bank", km: "ធនាគារ / ទូ ATM" },
+  { value: "CHECKPOINT_CATEGORY_PARKING", label: "Parking", km: "ចំណតយានយន្ត" },
+  { value: "CHECKPOINT_CATEGORY_RESTROOM", label: "Public Restroom", km: "បន្ទប់ទឹកសាធារណៈ" },
+  { value: "CHECKPOINT_CATEGORY_BOAT_PIER", label: "Boat / Pier", km: "កំពង់ទូក / កំពង់ផែ" },
+  { value: "CHECKPOINT_CATEGORY_BUS_TRANSPORT", label: "Bus / Transport", km: "ចំណតរថយន្តក្រុង" },
 ]
 
 export function localize(text: LocalizedText | undefined, locale: Locale): string {

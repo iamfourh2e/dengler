@@ -60,26 +60,32 @@ export function AdminLayout() {
   const pendingCount = subs?.pending_count ?? 0
 
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-background md:grid-cols-[260px_1fr]">
-      <aside className="flex flex-col border-r bg-card/60 p-4">
-        <div className="flex items-center gap-2.5 px-2 py-1">
-          <div className="flex size-9 items-center justify-center rounded-2xl bg-primary text-primary-foreground">
-            <Compass className="size-5" />
+    <div className="grid min-h-dvh grid-cols-1 bg-background md:grid-cols-[240px_1fr] lg:grid-cols-[260px_1fr]">
+      <aside className="flex flex-col border-b bg-card/60 p-3 md:border-r md:border-b-0 md:p-4">
+        <div className="flex items-center justify-between gap-2.5 px-1 py-1 md:px-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex size-8 items-center justify-center rounded-2xl bg-primary text-primary-foreground md:size-9">
+              <Compass className="size-4 md:size-5" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">Dengler Admin</p>
+              <p className="text-xs text-muted-foreground">Safety Operations</p>
+            </div>
           </div>
-          <div>
-            <p className="text-sm font-semibold">Dengler Admin</p>
-            <p className="text-xs text-muted-foreground">Safety Operations</p>
-          </div>
+          <Button variant="outline" size="sm" className="md:hidden" onClick={handleLogout}>
+            <LogOut className="mr-1 size-3.5" />
+            Sign Out
+          </Button>
         </div>
 
-        <Separator className="my-4" />
+        <Separator className="my-2.5 md:my-4" />
 
-        <nav className="flex-1 space-y-1">
+        <nav className="flex flex-row gap-1.5 overflow-x-auto pb-1 md:flex-1 md:flex-col md:gap-0 md:space-y-1 md:overflow-visible md:pb-0">
           <Link
             to="/admin/approvals"
-            className="flex items-center justify-between rounded-2xl px-3 py-2 text-sm font-medium transition hover:bg-muted [&.active]:bg-primary [&.active]:text-primary-foreground"
+            className="flex shrink-0 items-center justify-between gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
           >
-            <span className="flex items-center gap-2.5">
+            <span className="flex items-center gap-2">
               <CheckSquare className="size-4" />
               Approval Queue
             </span>
@@ -92,7 +98,7 @@ export function AdminLayout() {
 
           <Link
             to="/admin/checkpoints"
-            className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium transition hover:bg-muted [&.active]:bg-primary [&.active]:text-primary-foreground"
+            className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
           >
             <MapPin className="size-4" />
             Checkpoints
@@ -100,7 +106,7 @@ export function AdminLayout() {
 
           <Link
             to="/admin/safety-zones"
-            className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium transition hover:bg-muted [&.active]:bg-primary [&.active]:text-primary-foreground"
+            className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
           >
             <ShieldAlert className="size-4" />
             Safety Zones
@@ -109,25 +115,25 @@ export function AdminLayout() {
           {me?.role === "USER_ROLE_ADMIN" && (
             <Link
               to="/admin/users"
-              className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm font-medium transition hover:bg-muted [&.active]:bg-primary [&.active]:text-primary-foreground"
+              className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
             >
               <Users className="size-4" />
               Users
             </Link>
           )}
 
-          <Separator className="my-3" />
+          <Separator className="my-3 hidden md:block" />
 
           <Link
             to="/"
-            className="flex items-center gap-2.5 rounded-2xl px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground sm:text-sm"
           >
             <MapIcon className="size-4" />
             Public Explorer Map
           </Link>
         </nav>
 
-        <div className="mt-4 space-y-3 rounded-3xl border bg-background/70 p-3">
+        <div className="mt-4 hidden space-y-3 rounded-3xl border bg-background/70 p-3 md:block">
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{me.display_name}</p>
             <p className="truncate text-xs text-muted-foreground">{me.email}</p>
@@ -142,7 +148,7 @@ export function AdminLayout() {
         </div>
       </aside>
 
-      <main className="min-w-0 p-6">
+      <main className="min-w-0 p-3 sm:p-4 md:p-6">
         <Outlet />
       </main>
     </div>
