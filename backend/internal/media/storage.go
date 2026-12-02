@@ -16,12 +16,30 @@ import (
 	"github.com/google/uuid"
 )
 
-const MaxUploadBytes = 5 << 20 // 5 MB
+const MaxUploadBytes = 20 << 20 // 20 MB (supports photos and short videos)
 
 var allowedMIMEs = map[string]string{
-	"image/jpeg": ".jpg",
-	"image/png":  ".png",
-	"image/webp": ".webp",
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
+	"image/webp":      ".webp",
+	"video/mp4":       ".mp4",
+	"video/webm":      ".webm",
+	"video/quicktime": ".mov",
+}
+
+func detectAllowedMedia(data []byte, headerType string) (string, string, bool) {
+	mimeType := http.DetectContentType(data)
+	if ext, ok := allowedMIMEs[mimeType]; ok {
+		return mimeType, ext, true
+	}
+	// QuickTime (.mov) or some MP4 variants may sniff as application/octet-stream
+	if mimeType == "application/octet-stream" {
+		ht := strings.ToLower(strings.TrimSpace(strings.Split(headerType, ";")[0]))
+		if ext, ok := allowedMIMEs[ht]; ok {
+			return ht, ext, true
+		}
+	}
+	return mimeType, "", false
 }
 
 // MediaStorage abstracts photo persistence (LocalStorage in dev, R2/S3 in prod).
@@ -83,7 +101,7 @@ func UploadHandler(authSvc *auth.Service, storage MediaStorage) http.HandlerFunc
 			return
 		}
 
-		file, _, err := r.FormFile("file")
+		file, hdr, err := r.FormFile("file")
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, "missing 'file' form field")
 			return
@@ -96,14 +114,13 @@ func UploadHandler(authSvc *auth.Service, storage MediaStorage) http.HandlerFunc
 			return
 		}
 		if len(data) == 0 || len(data) > MaxUploadBytes {
-			writeJSONError(w, http.StatusBadRequest, "file must be between 1 byte and 5 MB")
+			writeJSONError(w, http.StatusBadRequest, "file must be between 1 byte and 20 MB")
 			return
 		}
 
-		mimeType := http.DetectContentType(data)
-		ext, ok := allowedMIMEs[mimeType]
+		mimeType, ext, ok := detectAllowedMedia(data, hdr.Header.Get("Content-Type"))
 		if !ok {
-			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("unsupported image type: %s (allowed: jpeg, png, webp)", mimeType))
+			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("unsupported media type: %s (allowed: jpeg, png, webp, mp4, webm, mov)", mimeType))
 			return
 		}
 
@@ -122,9 +139,9 @@ func UploadHandler(authSvc *auth.Service, storage MediaStorage) http.HandlerFunc
 	}
 }
 
-// PublicUploadHandler accepts rate-limited (10/hr per IP) evidence photos for community submissions.
+// PublicUploadHandler accepts rate-limited (30/hr per IP) evidence photos/videos for community submissions & feedback.
 func PublicUploadHandler(storage MediaStorage) http.HandlerFunc {
-	limiter := auth.NewSlidingWindowLimiter(10, time.Hour)
+	limiter := auth.NewSlidingWindowLimiter(30, time.Hour)
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -139,16 +156,16 @@ func PublicUploadHandler(storage MediaStorage) http.HandlerFunc {
 			}
 		}
 		if !limiter.Allow(ip) {
-			writeJSONError(w, http.StatusTooManyRequests, "photo upload rate limit exceeded (max 10/hour)")
+			writeJSONError(w, http.StatusTooManyRequests, "media upload rate limit exceeded (max 30/hour)")
 			return
 		}
 
 		r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes+1024)
 		if err := r.ParseMultipartForm(MaxUploadBytes); err != nil {
-			writeJSONError(w, http.StatusBadRequest, "invalid multipart upload or file exceeds 5 MB")
+			writeJSONError(w, http.StatusBadRequest, "invalid multipart upload or file exceeds 20 MB")
 			return
 		}
-		file, _, err := r.FormFile("file")
+		file, hdr, err := r.FormFile("file")
 		if err != nil {
 			writeJSONError(w, http.StatusBadRequest, "missing 'file' form field")
 			return
@@ -157,13 +174,12 @@ func PublicUploadHandler(storage MediaStorage) http.HandlerFunc {
 
 		data, err := io.ReadAll(io.LimitReader(file, MaxUploadBytes+1))
 		if err != nil || len(data) == 0 || len(data) > MaxUploadBytes {
-			writeJSONError(w, http.StatusBadRequest, "file must be between 1 byte and 5 MB")
+			writeJSONError(w, http.StatusBadRequest, "file must be between 1 byte and 20 MB")
 			return
 		}
-		mimeType := http.DetectContentType(data)
-		ext, ok := allowedMIMEs[mimeType]
+		mimeType, ext, ok := detectAllowedMedia(data, hdr.Header.Get("Content-Type"))
 		if !ok {
-			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("unsupported image type: %s", mimeType))
+			writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("unsupported media type: %s", mimeType))
 			return
 		}
 		publicURL, err := storage.Save(r.Context(), "sub-"+uuid.NewString()+ext, data)

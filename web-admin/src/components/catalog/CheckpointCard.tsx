@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { t } from "@/lib/i18n"
-import { PROVINCES, formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
+import { CATEGORIES, PROVINCES, formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
 
 export interface CheckpointCardProps {
@@ -31,6 +31,12 @@ export function CheckpointCard({
       ? provinceObj.km
       : provinceObj.label
     : formatEnumLabel(checkpoint.province)
+  const categoryObj = CATEGORIES.find((c) => c.value === checkpoint.category)
+  const categoryLabel = categoryObj
+    ? locale === "km"
+      ? categoryObj.km
+      : categoryObj.label
+    : formatEnumLabel(checkpoint.category)
 
   return (
     <Card
@@ -43,7 +49,7 @@ export function CheckpointCard({
             <CardTitle className="truncate text-base">{localize(checkpoint.name, locale)}</CardTitle>
             <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
               <MapPin className="size-3" />
-              {provinceLabel} · {formatEnumLabel(checkpoint.category)}
+              {provinceLabel} · {categoryLabel}
             </p>
           </div>
           <Button

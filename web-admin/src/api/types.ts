@@ -49,6 +49,14 @@ export type CheckpointCategory =
   | "CHECKPOINT_CATEGORY_WATER_SOURCE"
   | "CHECKPOINT_CATEGORY_FUEL_CHARGING"
   | "CHECKPOINT_CATEGORY_HAZARD"
+  | "CHECKPOINT_CATEGORY_WATERFALL"
+  | "CHECKPOINT_CATEGORY_VIEWPOINT"
+  | "CHECKPOINT_CATEGORY_TEMPLE_PAGODA"
+  | "CHECKPOINT_CATEGORY_BEACH_ISLAND"
+  | "CHECKPOINT_CATEGORY_FOOD_CAFE"
+  | "CHECKPOINT_CATEGORY_LODGING"
+  | "CHECKPOINT_CATEGORY_REPAIR_GARAGE"
+  | "CHECKPOINT_CATEGORY_BORDER_GATE"
 
 export type SafetyLevel =
   | "SAFETY_LEVEL_SAFE"
@@ -239,7 +247,10 @@ export interface CheckpointComment {
   user_name: string
   user_avatar?: string
   content: string
+  link_url?: string
+  media_urls?: string[]
   created_at: string
+  updated_at?: string
 }
 
 export const PROVINCES: { value: Province; label: string; km: string }[] = [
@@ -271,17 +282,25 @@ export const PROVINCES: { value: Province; label: string; km: string }[] = [
   { value: "PROVINCE_OTHER", label: "Other", km: "ផ្សេងៗ" },
 ]
 
-export const CATEGORIES: { value: CheckpointCategory; label: string }[] = [
-  { value: "CHECKPOINT_CATEGORY_ATTRACTION", label: "Attraction" },
-  { value: "CHECKPOINT_CATEGORY_TRAILHEAD", label: "Trailhead" },
-  { value: "CHECKPOINT_CATEGORY_REST_STOP", label: "Rest Stop" },
-  { value: "CHECKPOINT_CATEGORY_CAMPING", label: "Camping" },
-  { value: "CHECKPOINT_CATEGORY_RANGER_STATION", label: "Ranger Station" },
-  { value: "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL", label: "Emergency Medical" },
-  { value: "CHECKPOINT_CATEGORY_POLICE_TOURIST", label: "Tourist Police" },
-  { value: "CHECKPOINT_CATEGORY_WATER_SOURCE", label: "Water Source" },
-  { value: "CHECKPOINT_CATEGORY_FUEL_CHARGING", label: "Fuel / Charging" },
-  { value: "CHECKPOINT_CATEGORY_HAZARD", label: "Hazard" },
+export const CATEGORIES: { value: CheckpointCategory; label: string; km: string }[] = [
+  { value: "CHECKPOINT_CATEGORY_ATTRACTION", label: "Attraction", km: "តំបន់ទេសចរណ៍" },
+  { value: "CHECKPOINT_CATEGORY_TRAILHEAD", label: "Trailhead", km: "ច្រកចូលផ្លូវដើរព្រៃ" },
+  { value: "CHECKPOINT_CATEGORY_REST_STOP", label: "Rest Stop", km: "កន្លែងឈប់សម្រាក" },
+  { value: "CHECKPOINT_CATEGORY_CAMPING", label: "Camping", km: "កន្លែងបោះតង់" },
+  { value: "CHECKPOINT_CATEGORY_RANGER_STATION", label: "Ranger Station", km: "ស្ថានីយ៍ឧទ្យានុរក្ស" },
+  { value: "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL", label: "Emergency Medical", km: "សង្គ្រោះបន្ទាន់វេជ្ជសាស្ត្រ" },
+  { value: "CHECKPOINT_CATEGORY_POLICE_TOURIST", label: "Tourist Police", km: "នគរបាលទេសចរណ៍" },
+  { value: "CHECKPOINT_CATEGORY_WATER_SOURCE", label: "Water Source", km: "ប្រភពទឹក" },
+  { value: "CHECKPOINT_CATEGORY_FUEL_CHARGING", label: "Fuel / Charging", km: "សាំង / សាកថ្ម" },
+  { value: "CHECKPOINT_CATEGORY_HAZARD", label: "Hazard", km: "តំបន់គ្រោះថ្នាក់" },
+  { value: "CHECKPOINT_CATEGORY_WATERFALL", label: "Waterfall", km: "ទឹកជ្រោះ" },
+  { value: "CHECKPOINT_CATEGORY_VIEWPOINT", label: "Viewpoint", km: "កន្លែងទស្សនាទេសភាព" },
+  { value: "CHECKPOINT_CATEGORY_TEMPLE_PAGODA", label: "Temple / Pagoda", km: "ប្រាសាទ / វត្តអារាម" },
+  { value: "CHECKPOINT_CATEGORY_BEACH_ISLAND", label: "Beach / Island", km: "ឆ្នេរ / កោះ" },
+  { value: "CHECKPOINT_CATEGORY_FOOD_CAFE", label: "Food / Cafe", km: "អាហារដ្ឋាន / កាហ្វេ" },
+  { value: "CHECKPOINT_CATEGORY_LODGING", label: "Homestay / Hotel", km: "ផ្ទះសំណាក់ / សណ្ឋាគារ" },
+  { value: "CHECKPOINT_CATEGORY_REPAIR_GARAGE", label: "Mechanic / Garage", km: "ជាងជួសជុលយានយន្ត" },
+  { value: "CHECKPOINT_CATEGORY_BORDER_GATE", label: "Border / Checkpoint", km: "ច្រកព្រំដែន / ប៉ុស្តិ៍ត្រួតពិនិត្យ" },
 ]
 
 export function localize(text: LocalizedText | undefined, locale: Locale): string {

@@ -559,13 +559,28 @@ func handleUpdateUserHTTP(svc *auth.Service) http.HandlerFunc {
 
 func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		checkpointID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/v1/checkpoint-comments/"))
-		if checkpointID == "" || strings.Contains(checkpointID, "/") {
-			writeJSONError(w, http.StatusBadRequest, "invalid checkpoint id")
+		rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/checkpoint-comments/"), "/")
+		parts := strings.Split(rest, "/")
+		if len(parts) == 0 || parts[0] == "" || len(parts) > 2 {
+			writeJSONError(w, http.StatusBadRequest, "invalid checkpoint comment path")
 			return
 		}
+		checkpointID := parts[0]
+		commentID := ""
+		if len(parts) == 2 {
+			commentID = parts[1]
+			if commentID == "" {
+				writeJSONError(w, http.StatusBadRequest, "invalid comment id")
+				return
+			}
+		}
+
 		switch r.Method {
 		case http.MethodGet:
+			if commentID != "" {
+				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
 			items, err := repo.ListByCheckpoint(r.Context(), checkpointID)
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, "failed to load comments")
@@ -574,6 +589,10 @@ func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"comments": items})
 		case http.MethodPost:
+			if commentID != "" {
+				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
 			if authSvc == nil {
 				writeJSONError(w, http.StatusServiceUnavailable, "auth unavailable")
 				return
@@ -584,16 +603,25 @@ func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service
 				return
 			}
 			var body struct {
-				Content  string `json:"content"`
-				ParentID string `json:"parent_id"`
+				Content   string   `json:"content"`
+				ParentID  string   `json:"parent_id"`
+				LinkURL   string   `json:"link_url"`
+				MediaURLs []string `json:"media_urls"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				writeJSONError(w, http.StatusBadRequest, "invalid request body")
 				return
 			}
 			content := strings.TrimSpace(body.Content)
-			if content == "" || len(content) > 500 {
-				writeJSONError(w, http.StatusBadRequest, "comment must be 1 to 500 characters")
+			linkURL := strings.TrimSpace(body.LinkURL)
+			var mediaURLs []string
+			for _, u := range body.MediaURLs {
+				if trimmed := strings.TrimSpace(u); trimmed != "" && len(mediaURLs) < 4 {
+					mediaURLs = append(mediaURLs, trimmed)
+				}
+			}
+			if (content == "" && linkURL == "" && len(mediaURLs) == 0) || len(content) > 500 {
+				writeJSONError(w, http.StatusBadRequest, "comment must include text, a link, or media (max 500 chars)")
 				return
 			}
 			userName := p.Email
@@ -611,6 +639,8 @@ func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service
 				UserName:     userName,
 				UserAvatar:   userAvatar,
 				Content:      content,
+				LinkURL:      linkURL,
+				MediaURLs:    mediaURLs,
 			})
 			if err != nil {
 				writeJSONError(w, http.StatusInternalServerError, "failed to save comment")
@@ -618,6 +648,91 @@ func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"comment": created})
+		case http.MethodPatch:
+			if commentID == "" {
+				writeJSONError(w, http.StatusBadRequest, "comment id required")
+				return
+			}
+			if authSvc == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "auth unavailable")
+				return
+			}
+			p, status, msg := requireAuthHTTP(r, authSvc)
+			if status != http.StatusOK {
+				writeJSONError(w, status, msg)
+				return
+			}
+			existing, err := repo.GetByID(r.Context(), commentID)
+			if err != nil || existing.CheckpointID != checkpointID {
+				writeJSONError(w, http.StatusNotFound, "comment not found")
+				return
+			}
+			if existing.UserID != p.UserID && p.Role != auth.RoleAdmin {
+				writeJSONError(w, http.StatusForbidden, "you can only edit your own feedback")
+				return
+			}
+			var body struct {
+				Content   string   `json:"content"`
+				LinkURL   *string  `json:"link_url"`
+				MediaURLs []string `json:"media_urls"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid request body")
+				return
+			}
+			existing.Content = strings.TrimSpace(body.Content)
+			if body.LinkURL != nil {
+				existing.LinkURL = strings.TrimSpace(*body.LinkURL)
+			}
+			if body.MediaURLs != nil {
+				var cleaned []string
+				for _, u := range body.MediaURLs {
+					if trimmed := strings.TrimSpace(u); trimmed != "" && len(cleaned) < 4 {
+						cleaned = append(cleaned, trimmed)
+					}
+				}
+				existing.MediaURLs = cleaned
+			}
+			if (existing.Content == "" && existing.LinkURL == "" && len(existing.MediaURLs) == 0) || len(existing.Content) > 500 {
+				writeJSONError(w, http.StatusBadRequest, "comment must include text, a link, or media (max 500 chars)")
+				return
+			}
+			updated, err := repo.Update(r.Context(), existing)
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to update comment")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"comment": updated})
+		case http.MethodDelete:
+			if commentID == "" {
+				writeJSONError(w, http.StatusBadRequest, "comment id required")
+				return
+			}
+			if authSvc == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "auth unavailable")
+				return
+			}
+			p, status, msg := requireAuthHTTP(r, authSvc)
+			if status != http.StatusOK {
+				writeJSONError(w, status, msg)
+				return
+			}
+			existing, err := repo.GetByID(r.Context(), commentID)
+			if err != nil || existing.CheckpointID != checkpointID {
+				writeJSONError(w, http.StatusNotFound, "comment not found")
+				return
+			}
+			if existing.UserID != p.UserID && p.Role != auth.RoleAdmin {
+				writeJSONError(w, http.StatusForbidden, "you can only delete your own feedback")
+				return
+			}
+			if err := repo.Delete(r.Context(), commentID); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to delete comment")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"deleted": true})
 		default:
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}

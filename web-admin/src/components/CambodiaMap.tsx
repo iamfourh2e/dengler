@@ -3,7 +3,9 @@ import * as maplibregl from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { Box, Check, ChevronDown, Layers, Maximize2, Minimize2 } from "lucide-react"
-import type { Checkpoint, GeoPoint, SafetyLevel, SafetyZone } from "@/api/types"
+import type { Checkpoint, CheckpointCategory, GeoPoint, Locale, SafetyLevel, SafetyZone } from "@/api/types"
+import { buildCategoryPinElement, getCategoryColor, getCategoryPinImageId, registerCategoryMapIcons } from "@/lib/category-icons"
+import { t, type TranslationKey } from "@/lib/i18n"
 
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
 
@@ -28,6 +30,15 @@ interface MapStyleOption {
   maxzoom: number
   attribution: string
   paint?: maplibregl.RasterLayerSpecification["paint"]
+}
+
+const STYLE_I18N: Record<MapStyleId, { label: TranslationKey; sublabel: TranslationKey }> = {
+  osm: { label: "mapStyleStreet", sublabel: "mapStyleStreetSub" },
+  google_satellite: { label: "mapStyleSatellite", sublabel: "mapStyleSatelliteSub" },
+  google_hybrid: { label: "mapStyleHybrid", sublabel: "mapStyleHybridSub" },
+  google_terrain: { label: "mapStyleTerrain", sublabel: "mapStyleTerrainSub" },
+  opentopo: { label: "mapStyleTerrain", sublabel: "mapStyleTerrainSub" },
+  google_dark: { label: "mapStyleDark", sublabel: "mapStyleDarkSub" },
 }
 
 const MAP_STYLES: MapStyleOption[] = [
@@ -60,10 +71,10 @@ const MAP_STYLES: MapStyleOption[] = [
     sublabel: "Satellite + Labels",
     layerId: "google-hybrid-tiles",
     tiles: [
-      "https://mt0.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=y&x={x}&y={y}&z={z}",
+      "https://mt0.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
     ],
     maxzoom: 21,
     attribution: "Map data © Google",
@@ -74,10 +85,10 @@ const MAP_STYLES: MapStyleOption[] = [
     sublabel: "Relief & Roads",
     layerId: "google-terrain-tiles",
     tiles: [
-      "https://mt0.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=p&x={x}&y={y}&z={z}",
+      "https://mt0.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
     ],
     maxzoom: 20,
     attribution: "Map data © Google",
@@ -101,10 +112,10 @@ const MAP_STYLES: MapStyleOption[] = [
     sublabel: "Dark + Crisp Labels",
     layerId: "google-dark-tiles",
     tiles: [
-      "https://mt0.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=h&x={x}&y={y}&z={z}",
+      "https://mt0.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt1.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt2.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
+      "https://mt3.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
     ],
     maxzoom: 21,
     attribution: "Map data © Google",
@@ -155,7 +166,19 @@ function levelColor(level: SafetyLevel): string {
   }
 }
 
-function buildCheckpointsGeoJSON(list: Checkpoint[]) {
+function checkpointPriority(cp: Checkpoint): number {
+  const base =
+    cp.safety.status === "SAFETY_LEVEL_RESTRICTED"
+      ? 0
+      : cp.safety.status === "SAFETY_LEVEL_CAUTION"
+        ? 10
+        : 20
+  const verifiedBonus = cp.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? 1 : 0
+  const confirmBonus = Math.min(cp.safety.confirm_count ?? 0, 5) * 0.1
+  return base - verifiedBonus - confirmBonus
+}
+
+function buildCheckpointsGeoJSON(list: Checkpoint[], locale: Locale = "en") {
   return {
     type: "FeatureCollection" as const,
     features: list
@@ -165,7 +188,10 @@ function buildCheckpointsGeoJSON(list: Checkpoint[]) {
         properties: {
           id: cp.id,
           name: cp.name.en,
-          color: levelColor(cp.safety.status),
+          label: locale === "km" && cp.name.km?.trim() ? cp.name.km : cp.name.en,
+          color: getCategoryColor(cp.category),
+          pinId: getCategoryPinImageId(cp.category),
+          priority: checkpointPriority(cp),
         },
         geometry: {
           type: "Point" as const,
@@ -230,6 +256,8 @@ export interface CambodiaMapProps {
   checkpoints?: Checkpoint[]
   safetyZones?: SafetyZone[]
   selectedPoint?: GeoPoint | null
+  selectedCategory?: CheckpointCategory
+  selectedSafetyLevel?: SafetyLevel
   previewRadiusM?: number
   focusTarget?: { lng: number; lat: number; zoom?: number } | null
   onSelectCheckpoint?: (cp: Checkpoint) => void
@@ -238,6 +266,7 @@ export interface CambodiaMapProps {
   onViewChange?: (view: MapViewInfo) => void
   defaultSatellite?: boolean
   defaultStyle?: MapStyleId
+  locale?: Locale
   className?: string
 }
 
@@ -245,6 +274,8 @@ export function CambodiaMap({
   checkpoints = [],
   safetyZones = [],
   selectedPoint,
+  selectedCategory,
+  selectedSafetyLevel,
   previewRadiusM,
   focusTarget,
   onSelectCheckpoint,
@@ -253,6 +284,7 @@ export function CambodiaMap({
   onViewChange,
   defaultSatellite = false,
   defaultStyle,
+  locale = "en",
   className = "h-full w-full",
 }: CambodiaMapProps) {
   const [mapStyle, setMapStyle] = useState<MapStyleId>(
@@ -276,6 +308,7 @@ export function CambodiaMap({
   const skipInitialFlyRef = useRef(Boolean(focusTarget))
   const checkpointByIdRef = useRef<Map<string, Checkpoint>>(new Map())
   const checkpointsRef = useRef<Checkpoint[]>(checkpoints)
+  const localeRef = useRef<Locale>(locale)
   const safetyZonesRef = useRef<SafetyZone[]>(safetyZones)
   const selectedPointRef = useRef<GeoPoint | null | undefined>(selectedPoint)
   const previewRadiusRef = useRef<number | undefined>(previewRadiusM)
@@ -288,6 +321,7 @@ export function CambodiaMap({
     onStyleChangeRef.current = onStyleChange
     onViewChangeRef.current = onViewChange
     checkpointsRef.current = checkpoints
+    localeRef.current = locale
     safetyZonesRef.current = safetyZones
     selectedPointRef.current = selectedPoint
     previewRadiusRef.current = previewRadiusM
@@ -299,6 +333,7 @@ export function CambodiaMap({
     onStyleChange,
     onViewChange,
     checkpoints,
+    locale,
     safetyZones,
     selectedPoint,
     previewRadiusM,
@@ -372,10 +407,8 @@ export function CambodiaMap({
           },
           checkpoints: {
             type: "geojson",
-            data: buildCheckpointsGeoJSON(checkpointsRef.current),
-            cluster: true,
-            clusterMaxZoom: 13,
-            clusterRadius: 48,
+            data: buildCheckpointsGeoJSON(checkpointsRef.current, localeRef.current),
+            cluster: false,
           },
         },
         layers: [
@@ -453,49 +486,95 @@ export function CambodiaMap({
             paint: { "line-color": "#2563eb", "line-width": 2 },
           },
           {
-            id: "clusters",
-            type: "circle",
-            source: "checkpoints",
-            filter: ["has", "point_count"],
-            paint: {
-              "circle-color": [
-                "step",
-                ["get", "point_count"],
-                "#2563eb",
-                10,
-                "#4f46e5",
-                50,
-                "#0f172a",
-              ],
-              "circle-radius": ["step", ["get", "point_count"], 18, 10, 22, 50, 26],
-              "circle-stroke-width": 2.5,
-              "circle-stroke-color": "#ffffff",
-            },
-          },
-          {
-            id: "cluster-count",
+            id: "checkpoints-far",
             type: "symbol",
             source: "checkpoints",
-            filter: ["has", "point_count"],
+            maxzoom: 14,
             layout: {
-              "text-field": ["get", "point_count_abbreviated"],
+              "icon-image": ["get", "pinId"],
+              "icon-anchor": "bottom",
+              "symbol-sort-key": ["get", "priority"],
+              "icon-size": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                6,
+                0.68,
+                11,
+                0.86,
+                13.5,
+                1.0,
+              ],
+              "icon-allow-overlap": false,
+              "icon-ignore-placement": false,
+              "text-field": ["step", ["zoom"], "", 11, ["get", "label"]],
               "text-font": ["Open Sans Semibold"],
-              "text-size": 12,
+              "text-size": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                11,
+                10.5,
+                13.9,
+                11.5,
+              ],
+              "text-anchor": "top",
+              "text-offset": [0, 0.25],
+              "text-max-width": 12,
+              "text-allow-overlap": false,
+              "text-optional": true,
             },
             paint: {
-              "text-color": "#ffffff",
+              "text-color": ["get", "color"],
+              "text-halo-color": "rgba(15, 23, 42, 0.92)",
+              "text-halo-width": 2.0,
+              "text-halo-blur": 0.3,
             },
           },
           {
-            id: "unclustered-point",
-            type: "circle",
+            id: "checkpoints-near",
+            type: "symbol",
             source: "checkpoints",
-            filter: ["!", ["has", "point_count"]],
+            minzoom: 14,
+            layout: {
+              "icon-image": ["get", "pinId"],
+              "icon-anchor": "bottom",
+              "symbol-sort-key": ["get", "priority"],
+              "icon-size": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                14,
+                1.02,
+                16,
+                1.18,
+                19,
+                1.35,
+              ],
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true,
+              "text-field": ["get", "label"],
+              "text-font": ["Open Sans Semibold"],
+              "text-size": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                14,
+                11.5,
+                19,
+                13,
+              ],
+              "text-anchor": "top",
+              "text-offset": [0, 0.25],
+              "text-max-width": 12,
+              "text-allow-overlap": false,
+              "text-optional": true,
+            },
             paint: {
-              "circle-color": ["get", "color"],
-              "circle-radius": 9,
-              "circle-stroke-width": 2.5,
-              "circle-stroke-color": "#ffffff",
+              "text-color": ["get", "color"],
+              "text-halo-color": "rgba(15, 23, 42, 0.92)",
+              "text-halo-width": 2.0,
+              "text-halo-blur": 0.3,
             },
           },
         ],
@@ -536,8 +615,9 @@ export function CambodiaMap({
 
     // Re-sync once style finishes initializing in case props arrived mid-init
     map.on("style.load", () => {
+      void registerCategoryMapIcons(map)
       const cpSrc = map.getSource("checkpoints") as maplibregl.GeoJSONSource | undefined
-      cpSrc?.setData(buildCheckpointsGeoJSON(checkpointsRef.current))
+      cpSrc?.setData(buildCheckpointsGeoJSON(checkpointsRef.current, localeRef.current))
       const szSrc = map.getSource("safety-zones") as maplibregl.GeoJSONSource | undefined
       szSrc?.setData(buildZonesGeoJSON(safetyZonesRef.current))
       const pvSrc = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
@@ -567,28 +647,8 @@ export function CambodiaMap({
       }
     })
 
-    // Click cluster -> zoom in to expand
-    map.on("click", "clusters", (e) => {
-      const features = map.queryRenderedFeatures(e.point, { layers: ["clusters"] })
-      if (!features.length) return
-      const clusterId = features[0].properties?.cluster_id as number | undefined
-      if (clusterId === undefined) return
-      const source = map.getSource("checkpoints") as maplibregl.GeoJSONSource | undefined
-      if (!source) return
-      void source.getClusterExpansionZoom(clusterId).then((zoom) => {
-        const geom = features[0].geometry
-        if (geom.type === "Point") {
-          map.easeTo({
-            center: geom.coordinates as [number, number],
-            zoom: Math.min(zoom + 0.5, 16),
-            duration: 500,
-          })
-        }
-      })
-    })
-
     // Click individual checkpoint -> open detail sheet
-    map.on("click", "unclustered-point", (e) => {
+    const handlePointClick = (e: maplibregl.MapLayerMouseEvent) => {
       const feature = e.features?.[0]
       const id = feature?.properties?.id as string | undefined
       if (!id) return
@@ -596,10 +656,12 @@ export function CambodiaMap({
       if (cp) {
         onSelectRef.current?.(cp)
       }
-    })
+    }
+    map.on("click", "checkpoints-far", handlePointClick)
+    map.on("click", "checkpoints-near", handlePointClick)
 
     // Pointer cursor on hover
-    for (const layerId of ["clusters", "unclustered-point"]) {
+    for (const layerId of ["checkpoints-far", "checkpoints-near"]) {
       map.on("mouseenter", layerId, () => {
         map.getCanvas().style.cursor = "pointer"
       })
@@ -611,7 +673,7 @@ export function CambodiaMap({
     // Click empty map -> pick location (Admin forms & Suggest dialog)
     map.on("click", (e: maplibregl.MapMouseEvent) => {
       if (!onPickRef.current) return
-      const hitLayers = ["clusters", "unclustered-point"].filter((id) => Boolean(map.getLayer(id)))
+      const hitLayers = ["checkpoints-far", "checkpoints-near"].filter((id) => Boolean(map.getLayer(id)))
       if (hitLayers.length > 0 && map.queryRenderedFeatures(e.point, { layers: hitLayers }).length > 0) {
         return
       }
@@ -638,7 +700,10 @@ export function CambodiaMap({
       })
     }
 
-    map.on("load", emitView)
+    map.on("load", () => {
+      void registerCategoryMapIcons(map)
+      emitView()
+    })
     map.on("moveend", emitView)
 
     mapRef.current = map
@@ -668,8 +733,8 @@ export function CambodiaMap({
     const map = mapRef.current
     if (!map) return
     const src = map.getSource("checkpoints") as maplibregl.GeoJSONSource | undefined
-    src?.setData(buildCheckpointsGeoJSON(checkpoints))
-  }, [checkpoints])
+    src?.setData(buildCheckpointsGeoJSON(checkpoints, locale))
+  }, [checkpoints, locale])
 
   // Update single picked location marker + optional preview circle
   useEffect(() => {
@@ -680,9 +745,12 @@ export function CambodiaMap({
     pickMarkerRef.current = null
 
     if (selectedPoint) {
+      const pinColor = selectedCategory ? getCategoryColor(selectedCategory) : "#2563eb"
+      const isDraggable = Boolean(onPickRef.current)
       const marker = new maplibregl.Marker({
-        color: "#2563eb",
-        draggable: Boolean(onPickRef.current),
+        element: buildCategoryPinElement(selectedCategory, pinColor, isDraggable),
+        anchor: "bottom",
+        draggable: isDraggable,
       })
         .setLngLat([selectedPoint.lng, selectedPoint.lat])
         .addTo(map)
@@ -700,7 +768,7 @@ export function CambodiaMap({
 
     const src = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
     src?.setData(buildPreviewGeoJSON(selectedPoint, previewRadiusM))
-  }, [selectedPoint, previewRadiusM])
+  }, [selectedPoint, previewRadiusM, selectedCategory, selectedSafetyLevel])
 
   // Fly to focusTarget
   useEffect(() => {
@@ -781,7 +849,7 @@ export function CambodiaMap({
             title="Choose map style"
           >
             <Layers className="size-3.5" />
-            {activeStyleOption.label}
+            {t(locale, STYLE_I18N[activeStyleOption.id].label)}
             <ChevronDown className={`size-3.5 transition-transform ${styleMenuOpen ? "rotate-180" : ""}`} />
           </button>
           {styleMenuOpen && (
@@ -804,9 +872,9 @@ export function CambodiaMap({
                     }`}
                   >
                     <div>
-                      <div>{styleOpt.label}</div>
+                      <div>{t(locale, STYLE_I18N[styleOpt.id].label)}</div>
                       <div className="text-[10px] font-normal text-muted-foreground">
-                        {styleOpt.sublabel}
+                        {t(locale, STYLE_I18N[styleOpt.id].sublabel)}
                       </div>
                     </div>
                     {selected && <Check className="size-3.5 shrink-0 text-primary" />}
@@ -824,7 +892,7 @@ export function CambodiaMap({
               ? "bg-primary text-primary-foreground ring-primary/40 hover:bg-primary/90"
               : "bg-card/90 text-foreground ring-border hover:bg-card"
           }`}
-          title="Toggle 3D Terrain & Extrusion / 2D Flat Map"
+          title={t(locale, "map3dTitle")}
         >
           <Box className="size-3.5" />
           {is3D ? "3D" : "2D"}
@@ -833,10 +901,10 @@ export function CambodiaMap({
           type="button"
           onClick={() => setExpanded((e) => !e)}
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 py-1.5 text-xs font-medium text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card"
-          title={expanded ? "Exit large map" : "Expand map"}
+          title={expanded ? t(locale, "mapExitLargeTitle") : t(locale, "mapExpandTitle")}
         >
           {expanded ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
-          {expanded ? "Done" : "Expand"}
+          {expanded ? t(locale, "mapDone") : t(locale, "mapExpand")}
         </button>
       </div>
     </div>

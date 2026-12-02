@@ -209,16 +209,49 @@ export const api = {
   async createCheckpointComment(
     checkpointId: string,
     content: string,
-    parentId?: string
+    parentId?: string,
+    linkUrl?: string,
+    mediaUrls?: string[]
   ): Promise<CheckpointComment> {
     const data = await request<{ comment: CheckpointComment }>(
       `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}`,
       {
         method: "POST",
-        body: JSON.stringify({ content, ...(parentId ? { parent_id: parentId } : {}) }),
+        body: JSON.stringify({
+          content,
+          ...(parentId ? { parent_id: parentId } : {}),
+          ...(linkUrl ? { link_url: linkUrl } : {}),
+          ...(mediaUrls && mediaUrls.length > 0 ? { media_urls: mediaUrls } : {}),
+        }),
       }
     )
     return data.comment
+  },
+
+  async updateCheckpointComment(
+    checkpointId: string,
+    commentId: string,
+    payload: { content: string; linkUrl?: string; mediaUrls?: string[] }
+  ): Promise<CheckpointComment> {
+    const data = await request<{ comment: CheckpointComment }>(
+      `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}/${encodeURIComponent(commentId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          content: payload.content,
+          ...(payload.linkUrl !== undefined ? { link_url: payload.linkUrl } : {}),
+          ...(payload.mediaUrls !== undefined ? { media_urls: payload.mediaUrls } : {}),
+        }),
+      }
+    )
+    return data.comment
+  },
+
+  async deleteCheckpointComment(checkpointId: string, commentId: string): Promise<void> {
+    await request(
+      `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}/${encodeURIComponent(commentId)}`,
+      { method: "DELETE" }
+    )
   },
 
   // Safety Zones

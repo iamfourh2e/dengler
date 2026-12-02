@@ -537,6 +537,8 @@ export function CheckpointsPage() {
                 <div className="h-48 overflow-hidden rounded-2xl border">
                   <CambodiaMap
                     selectedPoint={form.point}
+                    selectedCategory={form.category}
+                    selectedSafetyLevel={form.safetyLevel}
                     focusTarget={{ lng: form.point.lng, lat: form.point.lat, zoom: 11 }}
                     onPickLocation={(pt) => setForm((f) => ({ ...f, point: pt }))}
                   />

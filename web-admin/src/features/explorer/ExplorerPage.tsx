@@ -7,16 +7,20 @@ import {
   Crosshair,
   ExternalLink,
   Globe,
+  ImagePlus,
+  Link2,
   LogIn,
   LogOut,
   MapPinPlus,
   MessageSquare,
   Navigation,
+  Pencil,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
   ThumbsUp,
+  Trash2,
   Upload,
   UserPlus,
   Users,
@@ -29,8 +33,10 @@ import {
   useConfirmCheckpoint,
   useCreateCheckpointComment,
   useCreateSubmission,
+  useDeleteCheckpointComment,
   useMapBundle,
   useMe,
+  useUpdateCheckpointComment,
 } from "@/api/queries"
 import {
   isFirebaseConfigured,
@@ -52,6 +58,7 @@ import {
   localize,
   type Checkpoint,
   type CheckpointCategory,
+  type CheckpointComment,
   type GeoPoint,
   type Locale,
   type Province,
@@ -131,6 +138,124 @@ function parseNotesAndSocialLinks(raw?: string): {
   return { cleanNotes: kept.join("\n").trim(), links }
 }
 
+const URL_TOKEN_RE =
+  /((?:https?:\/\/|www\.|(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|tiktok\.com|vt\.tiktok\.com)\/)[^\s<]+)/gi
+
+function isVideoUrl(url: string): boolean {
+  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url)
+}
+
+function extractYouTubeEmbedUrl(raw: string): string | null {
+  const normalized = normalizeExternalUrl(raw)
+  if (!normalized) return null
+  try {
+    const u = new URL(normalized)
+    const host = u.hostname.replace(/^www\./, "")
+    if (host === "youtu.be") {
+      const id = u.pathname.split("/").filter(Boolean)[0]
+      return id ? `https://www.youtube.com/embed/${id}` : null
+    }
+    if (host === "youtube.com" || host === "m.youtube.com") {
+      const v = u.searchParams.get("v")
+      if (v) return `https://www.youtube.com/embed/${v}`
+      const parts = u.pathname.split("/").filter(Boolean)
+      if ((parts[0] === "shorts" || parts[0] === "embed") && parts[1]) {
+        return `https://www.youtube.com/embed/${parts[1]}`
+      }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function renderTextWithLinks(text: string) {
+  if (!text) return null
+  const parts = text.split(URL_TOKEN_RE)
+  return parts.map((part, i) => {
+    if (!part) return null
+    if (i % 2 === 1) {
+      const href = normalizeExternalUrl(part)
+      if (!href) return part
+      return (
+        <a
+          key={i}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all text-primary underline underline-offset-2 hover:opacity-80"
+        >
+          {part}
+        </a>
+      )
+    }
+    return <span key={i}>{part}</span>
+  })
+}
+
+function renderCommentAttachments(c: CheckpointComment) {
+  const ytFromLink = c.link_url ? extractYouTubeEmbedUrl(c.link_url) : null
+  const textMatch = c.content.match(URL_TOKEN_RE)
+  const ytFromText = !ytFromLink && textMatch ? extractYouTubeEmbedUrl(textMatch[0]) : null
+  const ytEmbed = ytFromLink ?? ytFromText
+  const normalizedLink = c.link_url ? normalizeExternalUrl(c.link_url) : ""
+  const mediaList = c.media_urls ?? []
+
+  if (!normalizedLink && !ytEmbed && mediaList.length === 0) return null
+
+  return (
+    <div className="mt-2 space-y-2">
+      {normalizedLink && (
+        <a
+          href={normalizedLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/15"
+        >
+          <ExternalLink className="size-3 shrink-0" />
+          <span className="truncate">{normalizedLink.replace(/^https?:\/\//i, "")}</span>
+        </a>
+      )}
+      {ytEmbed && (
+        <div className="overflow-hidden rounded-xl border bg-black">
+          <iframe
+            src={ytEmbed}
+            title="YouTube video"
+            className="aspect-video w-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+          />
+        </div>
+      )}
+      {mediaList.length > 0 && (
+        <div className="grid grid-cols-2 gap-1.5">
+          {mediaList.map((rawUrl, idx) => {
+            const src = rawUrl.startsWith("http") ? rawUrl : `${API_BASE}${rawUrl}`
+            return isVideoUrl(rawUrl) ? (
+              <video
+                key={idx}
+                src={src}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-44 w-full rounded-xl border bg-black object-cover"
+              />
+            ) : (
+              <a key={idx} href={src} target="_blank" rel="noopener noreferrer">
+                <img
+                  src={src}
+                  alt="Feedback attachment"
+                  className="h-28 w-full rounded-xl border object-cover transition hover:opacity-90"
+                />
+              </a>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function loadBookmarks(): string[] {
   try {
     const raw = localStorage.getItem(BOOKMARKS_KEY)
@@ -170,9 +295,17 @@ export function ExplorerPage() {
   const [authPassword, setAuthPassword] = useState("")
   const [confirmFeedback, setConfirmFeedback] = useState<string | null>(null)
   const [commentText, setCommentText] = useState("")
+  const [commentLinkOpen, setCommentLinkOpen] = useState(false)
+  const [commentLinkUrl, setCommentLinkUrl] = useState("")
+  const [commentMediaUrls, setCommentMediaUrls] = useState<string[]>([])
+  const [commentUploading, setCommentUploading] = useState(false)
+  const commentFileInputRef = useRef<HTMLInputElement | null>(null)
   const [commentError, setCommentError] = useState<string | null>(null)
   const [replyToId, setReplyToId] = useState<string | null>(null)
   const [replyText, setReplyText] = useState("")
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
+  const [editingCommentText, setEditingCommentText] = useState("")
+  const [editingCommentLink, setEditingCommentLink] = useState("")
 
   // When signed in, load cloud bookmarks and merge any guest bookmarks.
   useEffect(() => {
@@ -296,6 +429,8 @@ export function ExplorerPage() {
   )
   const { data: checkpointComments = [] } = useCheckpointComments(activeCheckpoint?.id)
   const createCheckpointComment = useCreateCheckpointComment()
+  const updateCheckpointComment = useUpdateCheckpointComment()
+  const deleteCheckpointComment = useDeleteCheckpointComment()
   const [focusTarget, setFocusTarget] = useState<{ lng: number; lat: number; zoom?: number } | null>(null)
   const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("google_hybrid")
   const mainMapViewRef = useRef<MapViewInfo | null>(null)
@@ -403,7 +538,7 @@ export function ExplorerPage() {
 
   const requireAccountForAction = (): boolean => {
     if (me) return true
-    setAuthError("Please create an account or sign in first to suggest or create a location.")
+    setAuthError(t(locale, "authRequiredSuggest"))
     setAuthMode("register")
     setAuthDialogOpen(true)
     return false
@@ -443,7 +578,7 @@ export function ExplorerPage() {
         is_published: true,
       })
       await qc.invalidateQueries({ queryKey: ["map-bundle"] })
-      setSubFeedback("Published directly to the live map!")
+      setSubFeedback(t(locale, "publishedLiveSuccess"))
       setSubNameEn("")
       setSubNameKm("")
       setSubSummary("")
@@ -486,10 +621,10 @@ export function ExplorerPage() {
       })
       if (created.status === "SUBMISSION_STATUS_APPROVED") {
         await qc.refetchQueries({ queryKey: ["map-bundle"] })
-        setSubFeedback("Published & verified on the map!")
+        setSubFeedback(t(locale, "publishedVerifiedSuccess"))
         setSuggestOpen(false)
       } else {
-        setSubFeedback("Submitted! An authorized Dengler reviewer/ranger will verify your request before publishing.")
+        setSubFeedback(t(locale, "submittedForReviewSuccess"))
       }
       setSubNameEn("")
       setSubNameKm("")
@@ -562,7 +697,7 @@ export function ExplorerPage() {
               <span className="max-w-[120px] truncate">{me.display_name}</span>
               {me.email.endsWith("@guest.dengler.local") && (
                 <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
-                  Guest
+                  {t(locale, "guest")}
                 </Badge>
               )}
             </Button>
@@ -570,7 +705,7 @@ export function ExplorerPage() {
             <div className="flex items-center gap-1.5">
               <Button variant="outline" size="sm" className="rounded-full" disabled={authBusy} onClick={handleGuestSignIn}>
                 <Users className="mr-1.5 size-3.5" />
-                {authBusy ? t(locale, "signingIn") : "Guest"}
+                {authBusy ? t(locale, "signingIn") : t(locale, "guest")}
               </Button>
               <Button
                 variant="outline"
@@ -584,7 +719,7 @@ export function ExplorerPage() {
                 }}
               >
                 <UserPlus className="mr-1.5 size-3.5" />
-                Account
+                {t(locale, "account")}
               </Button>
             </div>
           )}
@@ -611,7 +746,7 @@ export function ExplorerPage() {
               <Alert className="rounded-2xl py-2.5">
                 <Sparkles className="size-4" />
                 <AlertDescription className="text-xs">
-                  Previewing built-in Cambodia demo data. Start the Go backend on <code>:8080</code> for live MongoDB sync.
+                  {t(locale, "demoBanner")}
                 </AlertDescription>
               </Alert>
             )}
@@ -703,9 +838,9 @@ export function ExplorerPage() {
                   variant={inMapViewOnly ? "secondary" : "outline"}
                   className="h-7 rounded-full px-2.5 text-[11px]"
                   onClick={() => setInMapViewOnly((v) => !v)}
-                  title="Filter list by current map view"
+                  title={t(locale, "filterByMapViewTitle")}
                 >
-                  {inMapViewOnly ? "In View" : "All Areas"}
+                  {inMapViewOnly ? t(locale, "inView") : t(locale, "allAreas")}
                 </Button>
                 <Button
                   size="sm"
@@ -751,7 +886,7 @@ export function ExplorerPage() {
               ))}
               {visibleCheckpoints.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  No checkpoints in this map view. Pan/zoom out or switch to All Areas.
+                  {inMapViewOnly ? t(locale, "noCheckpointsInView") : t(locale, "noCheckpoints")}
                 </p>
               )}
             </TabsContent>
@@ -767,7 +902,7 @@ export function ExplorerPage() {
               ))}
               {visibleZones.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  No active safety zones in this map view.
+                  {inMapViewOnly ? t(locale, "noZonesInView") : t(locale, "noZones")}
                 </p>
               )}
             </TabsContent>
@@ -778,6 +913,7 @@ export function ExplorerPage() {
         <main className="relative min-h-[420px]">
           <CambodiaMap
             defaultStyle="google_hybrid"
+            locale={locale}
             checkpoints={filteredCheckpoints}
             safetyZones={filteredZones}
             focusTarget={focusTarget}
@@ -814,7 +950,13 @@ export function ExplorerPage() {
                     {localize(activeCheckpoint.name, locale)}
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    {formatEnumLabel(activeCheckpoint.province)} · {formatEnumLabel(activeCheckpoint.category)}
+                    {(() => {
+                      const p = PROVINCES.find((x) => x.value === activeCheckpoint.province)
+                      const c = CATEGORIES.find((x) => x.value === activeCheckpoint.category)
+                      const pLabel = p ? (locale === "km" ? p.km : p.label) : formatEnumLabel(activeCheckpoint.province)
+                      const cLabel = c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(activeCheckpoint.category)
+                      return `${pLabel} · ${cLabel}`
+                    })()}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -834,7 +976,7 @@ export function ExplorerPage() {
                     variant="ghost"
                     className="rounded-full"
                     onClick={() => setSelectedCheckpoint(null)}
-                    title="Close details"
+                    title={t(locale, "closeDetails")}
                   >
                     <X className="size-4" />
                   </Button>
@@ -896,9 +1038,9 @@ export function ExplorerPage() {
                           }
                           const updated = await confirmCheckpoint.mutateAsync(activeCheckpoint.id)
                           setSelectedCheckpoint(updated)
-                          setConfirmFeedback("Thanks! Your confirmation was counted.")
+                          setConfirmFeedback(t(locale, "confirmThanks"))
                         } catch (err) {
-                          setConfirmFeedback(err instanceof Error ? err.message : "Could not confirm")
+                          setConfirmFeedback(err instanceof Error ? err.message : t(locale, "confirmFailed"))
                         }
                       }}
                     >
@@ -943,7 +1085,7 @@ export function ExplorerPage() {
                         {hasLinks && (
                           <div>
                             <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                              Social &amp; Video Links
+                              {t(locale, "socialVideoLinks")}
                             </h3>
                             <div className="flex flex-wrap gap-2">
                               {links.facebook && (
@@ -1042,44 +1184,144 @@ export function ExplorerPage() {
                   <div className="flex items-center justify-between">
                     <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                       <MessageSquare className="size-3.5" />
-                      Feedback &amp; Comments ({checkpointComments.length})
+                      {t(locale, "feedbackComments")} ({checkpointComments.length})
                     </h3>
                   </div>
 
                   {me ? (
                     <form
-                      className="flex gap-2"
+                      className="space-y-2"
                       onSubmit={async (e) => {
                         e.preventDefault()
                         const trimmed = commentText.trim()
-                        if (!trimmed) return
+                        const link = normalizeExternalUrl(commentLinkUrl)
+                        if (!trimmed && !link && commentMediaUrls.length === 0) return
                         setCommentError(null)
                         try {
                           await createCheckpointComment.mutateAsync({
                             checkpointId: activeCheckpoint.id,
                             content: trimmed,
+                            linkUrl: link || undefined,
+                            mediaUrls: commentMediaUrls.length > 0 ? commentMediaUrls : undefined,
                           })
                           setCommentText("")
+                          setCommentLinkUrl("")
+                          setCommentLinkOpen(false)
+                          setCommentMediaUrls([])
                         } catch (err) {
                           setCommentError(err instanceof Error ? err.message : "Failed to post comment")
                         }
                       }}
                     >
-                      <Input
-                        value={commentText}
-                        onChange={(e) => setCommentText(e.target.value)}
-                        placeholder="Share road condition, tips, or updates..."
-                        maxLength={500}
-                        className="h-9 rounded-full text-xs"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        className="h-9 rounded-full px-3.5"
-                        disabled={createCheckpointComment.isPending || !commentText.trim()}
-                      >
-                        <Send className="size-3.5" />
-                      </Button>
+                      <div className="flex gap-2">
+                        <Input
+                          value={commentText}
+                          onChange={(e) => setCommentText(e.target.value)}
+                          placeholder={t(locale, "feedbackPlaceholder")}
+                          maxLength={500}
+                          className="h-9 rounded-full text-xs"
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          className="h-9 rounded-full px-3.5"
+                          disabled={
+                            createCheckpointComment.isPending ||
+                            commentUploading ||
+                            (!commentText.trim() && !commentLinkUrl.trim() && commentMediaUrls.length === 0)
+                          }
+                        >
+                          <Send className="size-3.5" />
+                        </Button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          ref={commentFileInputRef}
+                          type="file"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const files = Array.from(e.target.files ?? []).slice(
+                              0,
+                              4 - commentMediaUrls.length
+                            )
+                            if (files.length === 0) return
+                            setCommentError(null)
+                            setCommentUploading(true)
+                            try {
+                              const uploaded: string[] = []
+                              for (const file of files) {
+                                const res = await api.uploadPublicMedia(file)
+                                uploaded.push(res.url)
+                              }
+                              setCommentMediaUrls((prev) => [...prev, ...uploaded])
+                            } catch (err) {
+                              setCommentError(err instanceof Error ? err.message : "Media upload failed")
+                            } finally {
+                              setCommentUploading(false)
+                              e.target.value = ""
+                            }
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 rounded-full px-2.5 text-[11px]"
+                          disabled={commentUploading || commentMediaUrls.length >= 4}
+                          onClick={() => commentFileInputRef.current?.click()}
+                        >
+                          <ImagePlus className="mr-1 size-3" />
+                          {commentUploading ? t(locale, "uploading") : `${t(locale, "photoVideo")} (${commentMediaUrls.length}/4)`}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant={commentLinkOpen ? "secondary" : "outline"}
+                          size="sm"
+                          className="h-7 rounded-full px-2.5 text-[11px]"
+                          onClick={() => setCommentLinkOpen((o) => !o)}
+                        >
+                          <Link2 className="mr-1 size-3" />
+                          {t(locale, "linkLabel")}
+                        </Button>
+                      </div>
+
+                      {commentLinkOpen && (
+                        <Input
+                          value={commentLinkUrl}
+                          onChange={(e) => setCommentLinkUrl(e.target.value)}
+                          placeholder="https://youtube.com/... or facebook.com/... or tiktok.com/..."
+                          className="h-8 rounded-full text-xs"
+                        />
+                      )}
+
+                      {commentMediaUrls.length > 0 && (
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {commentMediaUrls.map((rawUrl, idx) => {
+                            const src = rawUrl.startsWith("http") ? rawUrl : `${API_BASE}${rawUrl}`
+                            return (
+                              <div key={idx} className="relative overflow-hidden rounded-xl border bg-muted">
+                                {isVideoUrl(rawUrl) ? (
+                                  <video src={src} className="h-14 w-full object-cover" muted />
+                                ) : (
+                                  <img src={src} alt="" className="h-14 w-full object-cover" />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCommentMediaUrls((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="absolute top-0.5 right-0.5 rounded-full bg-black/70 p-0.5 text-white"
+                                >
+                                  <X className="size-3" />
+                                </button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
                     </form>
                   ) : (
                     <Button
@@ -1088,13 +1330,13 @@ export function ExplorerPage() {
                       size="sm"
                       className="w-full rounded-full text-xs"
                       onClick={() => {
-                        setAuthError("Please sign in or create an account to leave feedback.")
+                        setAuthError(t(locale, "authRequiredFeedback"))
                         setAuthMode("register")
                         setAuthDialogOpen(true)
                       }}
                     >
                       <MessageSquare className="mr-1.5 size-3.5" />
-                      Sign in to leave feedback
+                      {t(locale, "signInToFeedback")}
                     </Button>
                   )}
 
@@ -1104,7 +1346,7 @@ export function ExplorerPage() {
 
                   {checkpointComments.length === 0 ? (
                     <p className="text-xs text-muted-foreground">
-                      No feedback yet. Be the first to share an update!
+                      {t(locale, "noFeedbackYet")}
                     </p>
                   ) : (
                     <div className="space-y-2.5">
@@ -1135,18 +1377,79 @@ export function ExplorerPage() {
                                     <span className="truncate text-xs font-semibold">{c.user_name}</span>
                                     <span className="shrink-0 text-[10px] text-muted-foreground">
                                       {new Date(c.created_at).toLocaleDateString()}
+                                      {c.updated_at ? ` ${t(locale, "edited")}` : ""}
                                     </span>
                                   </div>
-                                  <p className="mt-0.5 text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap">
-                                    {c.content}
-                                  </p>
-                                  <div className="mt-1.5 flex items-center gap-3">
+                                  {editingCommentId === c.id ? (
+                                    <form
+                                      className="mt-1.5 space-y-1.5"
+                                      onSubmit={async (e) => {
+                                        e.preventDefault()
+                                        setCommentError(null)
+                                        try {
+                                          await updateCheckpointComment.mutateAsync({
+                                            checkpointId: activeCheckpoint.id,
+                                            commentId: c.id,
+                                            content: editingCommentText.trim(),
+                                            linkUrl: normalizeExternalUrl(editingCommentLink),
+                                          })
+                                          setEditingCommentId(null)
+                                        } catch (err) {
+                                          setCommentError(err instanceof Error ? err.message : "Failed to update feedback")
+                                        }
+                                      }}
+                                    >
+                                      <Input
+                                        value={editingCommentText}
+                                        onChange={(e) => setEditingCommentText(e.target.value)}
+                                        placeholder={t(locale, "editCommentPlaceholder")}
+                                        maxLength={500}
+                                        className="h-8 rounded-xl text-xs"
+                                        autoFocus
+                                      />
+                                      <Input
+                                        value={editingCommentLink}
+                                        onChange={(e) => setEditingCommentLink(e.target.value)}
+                                        placeholder={t(locale, "linkOptionalPlaceholder")}
+                                        className="h-8 rounded-xl text-xs"
+                                      />
+                                      <div className="flex gap-1.5">
+                                        <Button
+                                          type="submit"
+                                          size="sm"
+                                          className="h-7 rounded-full px-3 text-[11px]"
+                                          disabled={updateCheckpointComment.isPending}
+                                        >
+                                          {t(locale, "save")}
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="ghost"
+                                          className="h-7 rounded-full px-2.5 text-[11px]"
+                                          onClick={() => setEditingCommentId(null)}
+                                        >
+                                          {t(locale, "cancel")}
+                                        </Button>
+                                      </div>
+                                    </form>
+                                  ) : (
+                                    <>
+                                      {c.content && (
+                                        <p className="mt-0.5 text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap">
+                                          {renderTextWithLinks(c.content)}
+                                        </p>
+                                      )}
+                                      {renderCommentAttachments(c)}
+                                    </>
+                                  )}
+                                  <div className="mt-1.5 flex flex-wrap items-center gap-3">
                                     <button
                                       type="button"
                                       className="cursor-pointer text-[11px] font-medium text-primary hover:underline"
                                       onClick={() => {
                                         if (!me) {
-                                          setAuthError("Please sign in or create an account to reply.")
+                                          setAuthError(t(locale, "authRequiredReply"))
                                           setAuthMode("register")
                                           setAuthDialogOpen(true)
                                           return
@@ -1155,11 +1458,41 @@ export function ExplorerPage() {
                                         setReplyText("")
                                       }}
                                     >
-                                      Reply
+                                      {t(locale, "reply")}
                                     </button>
+                                    {me && (me.id === c.user_id || me.role === "USER_ROLE_ADMIN") && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                                          onClick={() => {
+                                            setEditingCommentId(c.id)
+                                            setEditingCommentText(c.content)
+                                            setEditingCommentLink(c.link_url ?? "")
+                                          }}
+                                        >
+                                          <Pencil className="size-3" />
+                                          {t(locale, "edit")}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-destructive"
+                                          disabled={deleteCheckpointComment.isPending}
+                                          onClick={() => {
+                                            void deleteCheckpointComment.mutateAsync({
+                                              checkpointId: activeCheckpoint.id,
+                                              commentId: c.id,
+                                            })
+                                          }}
+                                        >
+                                          <Trash2 className="size-3" />
+                                          {t(locale, "delete")}
+                                        </button>
+                                      </>
+                                    )}
                                     {replies.length > 0 && (
                                       <span className="text-[11px] text-muted-foreground">
-                                        {replies.length} {replies.length === 1 ? "reply" : "replies"}
+                                        {replies.length} {replies.length === 1 ? t(locale, "replyCount") : t(locale, "repliesCount")}
                                       </span>
                                     )}
                                   </div>
@@ -1187,11 +1520,95 @@ export function ExplorerPage() {
                                           <span className="truncate text-[11px] font-semibold">{r.user_name}</span>
                                           <span className="shrink-0 text-[10px] text-muted-foreground">
                                             {new Date(r.created_at).toLocaleDateString()}
+                                            {r.updated_at ? ` ${t(locale, "edited")}` : ""}
                                           </span>
                                         </div>
-                                        <p className="mt-0.5 text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap">
-                                          {r.content}
-                                        </p>
+                                        {editingCommentId === r.id ? (
+                                          <form
+                                            className="mt-1 space-y-1.5"
+                                            onSubmit={async (e) => {
+                                              e.preventDefault()
+                                              setCommentError(null)
+                                              try {
+                                                await updateCheckpointComment.mutateAsync({
+                                                  checkpointId: activeCheckpoint.id,
+                                                  commentId: r.id,
+                                                  content: editingCommentText.trim(),
+                                                  linkUrl: normalizeExternalUrl(editingCommentLink),
+                                                })
+                                                setEditingCommentId(null)
+                                              } catch (err) {
+                                                setCommentError(err instanceof Error ? err.message : "Failed to update reply")
+                                              }
+                                            }}
+                                          >
+                                            <Input
+                                              value={editingCommentText}
+                                              onChange={(e) => setEditingCommentText(e.target.value)}
+                                              maxLength={500}
+                                              className="h-7 rounded-xl text-xs"
+                                              autoFocus
+                                            />
+                                            <div className="flex gap-1.5">
+                                              <Button
+                                                type="submit"
+                                                size="sm"
+                                                className="h-6 rounded-full px-2.5 text-[10px]"
+                                                disabled={updateCheckpointComment.isPending}
+                                              >
+                                                {t(locale, "save")}
+                                              </Button>
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="ghost"
+                                                className="h-6 rounded-full px-2 text-[10px]"
+                                                onClick={() => setEditingCommentId(null)}
+                                              >
+                                                {t(locale, "cancel")}
+                                              </Button>
+                                            </div>
+                                          </form>
+                                        ) : (
+                                          <>
+                                            {r.content && (
+                                              <p className="mt-0.5 text-xs leading-relaxed text-foreground/90 whitespace-pre-wrap">
+                                                {renderTextWithLinks(r.content)}
+                                              </p>
+                                            )}
+                                            {renderCommentAttachments(r)}
+                                            {me && (me.id === r.user_id || me.role === "USER_ROLE_ADMIN") && (
+                                              <div className="mt-1 flex items-center gap-2.5">
+                                                <button
+                                                  type="button"
+                                                  className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
+                                                  onClick={() => {
+                                                    setEditingCommentId(r.id)
+                                                    setEditingCommentText(r.content)
+                                                    setEditingCommentLink(r.link_url ?? "")
+                                                  }}
+                                                >
+                                                  <Pencil className="size-2.5" />
+                                                  {t(locale, "edit")}
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  className="inline-flex cursor-pointer items-center gap-1 text-[10px] text-muted-foreground hover:text-destructive"
+                                                  disabled={deleteCheckpointComment.isPending}
+                                                  onClick={() => {
+                                                    void deleteCheckpointComment.mutateAsync({
+                                                      checkpointId: activeCheckpoint.id,
+                                                      commentId: r.id,
+                                                    })
+                                                  }}
+                                                >
+                                                  <Trash2 className="size-2.5" />
+                                                  {t(locale, "delete")}
+                                                </button>
+                                              </div>
+                                            )}
+                                          </>
+                                        )}
                                       </div>
                                     </div>
                                   ))}
@@ -1222,7 +1639,7 @@ export function ExplorerPage() {
                                   <Input
                                     value={replyText}
                                     onChange={(e) => setReplyText(e.target.value)}
-                                    placeholder={`Reply to ${c.user_name}...`}
+                                    placeholder={`${t(locale, "replyToPlaceholder")} ${c.user_name}...`}
                                     maxLength={500}
                                     className="h-8 rounded-full text-xs"
                                     autoFocus
@@ -1309,9 +1726,9 @@ export function ExplorerPage() {
       <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>Suggest a Checkpoint or Safety Update</DialogTitle>
+            <DialogTitle>{t(locale, "suggestTitle")}</DialogTitle>
             <DialogDescription>
-              Click or drag the blue pin on the map (or click Expand for full screen). All requests go to our Approval Queue before publishing.
+              {t(locale, "suggestDesc")}
             </DialogDescription>
           </DialogHeader>
 
@@ -1320,30 +1737,39 @@ export function ExplorerPage() {
             <div className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Request Type</Label>
+                  <Label>{t(locale, "requestType")}</Label>
                   <Select value={subType} onValueChange={(v) => v && setSubType(v as SubmissionType)}>
                     <SelectTrigger className="w-full">
-                      <SelectValue>{formatEnumLabel(subType)}</SelectValue>
+                      <SelectValue>
+                        {subType === "SUBMISSION_TYPE_NEW_CHECKPOINT"
+                          ? t(locale, "newCheckpoint")
+                          : subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT"
+                            ? t(locale, "updateCheckpointSafety")
+                            : t(locale, "newSafetyZone")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">New Checkpoint</SelectItem>
-                      <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">Update Checkpoint Safety</SelectItem>
-                      <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">New Hazard / Safety Zone</SelectItem>
+                      <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">{t(locale, "newCheckpoint")}</SelectItem>
+                      <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">{t(locale, "updateCheckpointSafety")}</SelectItem>
+                      <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">{t(locale, "newSafetyZone")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Province</Label>
+                  <Label>{t(locale, "province")}</Label>
                   <Select value={subProvince} onValueChange={(v) => v && setSubProvince(v as Province)}>
                     <SelectTrigger className="w-full">
                       <SelectValue>
-                        {PROVINCES.find((p) => p.value === subProvince)?.label ?? formatEnumLabel(subProvince)}
+                        {(() => {
+                          const p = PROVINCES.find((x) => x.value === subProvince)
+                          return p ? (locale === "km" ? p.km : p.label) : formatEnumLabel(subProvince)
+                        })()}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {PROVINCES.map((p) => (
                         <SelectItem key={p.value} value={p.value}>
-                          {p.label}
+                          {locale === "km" ? p.km : p.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1353,32 +1779,38 @@ export function ExplorerPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Place / Zone Name (EN) *</Label>
-                  <Input value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder="e.g. Secret Lake" />
+                  <Label>{t(locale, "placeNameEn")}</Label>
+                  <Input value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder={t(locale, "placeNameEnPlaceholder")} />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Name (Khmer — optional)</Label>
-                  <Input value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder="ឧ. ទំនប់ប្រឡាយទឹកឈូ" />
+                  <Label>{t(locale, "placeNameKm")}</Label>
+                  <Input value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder={t(locale, "placeNameKmPlaceholder")} />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Safety Level</Label>
+                  <Label>{t(locale, "safetyLevel")}</Label>
                   <Select value={subSafety} onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}>
                     <SelectTrigger className="w-full">
-                      <SelectValue>{formatEnumLabel(subSafety)}</SelectValue>
+                      <SelectValue>
+                        {subSafety === "SAFETY_LEVEL_SAFE"
+                          ? t(locale, "safe")
+                          : subSafety === "SAFETY_LEVEL_CAUTION"
+                            ? t(locale, "caution")
+                            : t(locale, "restrictedDanger")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
-                      <SelectItem value="SAFETY_LEVEL_CAUTION">Caution</SelectItem>
-                      <SelectItem value="SAFETY_LEVEL_RESTRICTED">Restricted / Danger</SelectItem>
+                      <SelectItem value="SAFETY_LEVEL_SAFE">{t(locale, "safe")}</SelectItem>
+                      <SelectItem value="SAFETY_LEVEL_CAUTION">{t(locale, "caution")}</SelectItem>
+                      <SelectItem value="SAFETY_LEVEL_RESTRICTED">{t(locale, "restrictedDanger")}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
                 {subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? (
                   <div className="space-y-1.5">
-                    <Label>Zone Radius (meters)</Label>
+                    <Label>{t(locale, "zoneRadiusMeters")}</Label>
                     <Input
                       type="number"
                       min={10}
@@ -1389,17 +1821,20 @@ export function ExplorerPage() {
                   </div>
                 ) : (
                   <div className="space-y-1.5">
-                    <Label>Category</Label>
+                    <Label>{t(locale, "category")}</Label>
                     <Select value={subCategory} onValueChange={(v) => v && setSubCategory(v as CheckpointCategory)}>
                       <SelectTrigger className="w-full">
                         <SelectValue>
-                          {CATEGORIES.find((c) => c.value === subCategory)?.label ?? formatEnumLabel(subCategory)}
+                          {(() => {
+                            const c = CATEGORIES.find((x) => x.value === subCategory)
+                            return c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(subCategory)
+                          })()}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {CATEGORIES.map((c) => (
                           <SelectItem key={c.value} value={c.value}>
-                            {c.label}
+                            {locale === "km" ? c.km : c.label}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1409,11 +1844,11 @@ export function ExplorerPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>Safety Summary / Ground Condition *</Label>
+                <Label>{t(locale, "safetySummaryLabel")}</Label>
                 <Textarea
                   value={subSummary}
                   onChange={(e) => setSubSummary(e.target.value)}
-                  placeholder="e.g. Muddy road after rain, 4x4 recommended, strong current..."
+                  placeholder={t(locale, "safetySummaryPlaceholder")}
                   rows={2}
                 />
               </div>
@@ -1424,8 +1859,8 @@ export function ExplorerPage() {
                     <Upload className="size-4 text-muted-foreground" />
                     <span>
                       {subUploading
-                        ? "Uploading photos..."
-                        : `Attach photo evidence (${subPhotos.length}/4, max 5MB each)`}
+                        ? t(locale, "uploadingPhotos")
+                        : `${t(locale, "attachPhotoEvidence")} (${subPhotos.length}/4, ${t(locale, "max5MbEach")})`}
                     </span>
                   </div>
                   <Input
@@ -1477,24 +1912,24 @@ export function ExplorerPage() {
               </div>
 
               <div className="space-y-2 rounded-2xl border bg-muted/30 p-3">
-                <Label className="text-xs font-medium">Social &amp; Video Links (optional)</Label>
+                <Label className="text-xs font-medium">{t(locale, "socialLinksOptional")}</Label>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <Input
                     value={subFacebookUrl}
                     onChange={(e) => setSubFacebookUrl(e.target.value)}
-                    placeholder="Facebook link..."
+                    placeholder={t(locale, "facebookLinkPlaceholder")}
                     className="h-8 text-xs"
                   />
                   <Input
                     value={subYoutubeUrl}
                     onChange={(e) => setSubYoutubeUrl(e.target.value)}
-                    placeholder="YouTube link..."
+                    placeholder={t(locale, "youtubeLinkPlaceholder")}
                     className="h-8 text-xs"
                   />
                   <Input
                     value={subTiktokUrl}
                     onChange={(e) => setSubTiktokUrl(e.target.value)}
-                    placeholder="TikTok link..."
+                    placeholder={t(locale, "tiktokLinkPlaceholder")}
                     className="h-8 text-xs"
                   />
                 </div>
@@ -1502,11 +1937,11 @@ export function ExplorerPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>Your Name (optional)</Label>
+                  <Label>{t(locale, "yourNameOptional")}</Label>
                   <Input value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Phone / Email (optional)</Label>
+                  <Label>{t(locale, "phoneEmailOptional")}</Label>
                   <Input value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="+855-..." />
                 </div>
               </div>
@@ -1515,7 +1950,7 @@ export function ExplorerPage() {
             {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng */}
             <div className="flex flex-col space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <Label>Pick Exact Location (click or drag pin)</Label>
+                <Label>{t(locale, "pickExactLocation")}</Label>
                 <Button
                   type="button"
                   size="sm"
@@ -1535,7 +1970,7 @@ export function ExplorerPage() {
                       () => {
                         navigator.geolocation.getCurrentPosition(
                           applyPos,
-                          () => setSubFeedback("Could not determine location. Please click the map to pick a spot."),
+                          () => setSubFeedback(t(locale, "gpsError")),
                           { enableHighAccuracy: false, timeout: 8000, maximumAge: 600_000 }
                         )
                       },
@@ -1544,14 +1979,21 @@ export function ExplorerPage() {
                   }}
                 >
                   <Crosshair className="mr-1.5 size-3.5" />
-                  Use My GPS
+                  {t(locale, "useMyGps")}
                 </Button>
               </div>
 
               <div className="h-[360px] flex-1 overflow-hidden rounded-2xl border lg:min-h-[420px]">
                 <CambodiaMap
                   defaultStyle={mainMapStyle}
+                  locale={locale}
                   selectedPoint={subPoint}
+                  selectedCategory={
+                    subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+                      ? "CHECKPOINT_CATEGORY_HAZARD"
+                      : subCategory
+                  }
+                  selectedSafetyLevel={subSafety}
                   focusTarget={subMapFocus}
                   previewRadiusM={subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? Number(subRadius) : undefined}
                   onPickLocation={handleSubMapPick}
@@ -1560,7 +2002,7 @@ export function ExplorerPage() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Latitude</Label>
+                  <Label className="text-xs text-muted-foreground">{t(locale, "latitude")}</Label>
                   <Input
                     type="number"
                     step="0.0001"
@@ -1576,7 +2018,7 @@ export function ExplorerPage() {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs text-muted-foreground">Longitude</Label>
+                  <Label className="text-xs text-muted-foreground">{t(locale, "longitude")}</Label>
                   <Input
                     type="number"
                     step="0.0001"
@@ -1611,7 +2053,7 @@ export function ExplorerPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setSuggestOpen(false)}>
-              Cancel
+              {t(locale, "cancel")}
             </Button>
             {isPrivilegedUser && subType === "SUBMISSION_TYPE_NEW_CHECKPOINT" && (
               <Button
@@ -1619,14 +2061,14 @@ export function ExplorerPage() {
                 disabled={directPublishBusy || !subNameEn.trim() || !isPointInCambodia(subPoint.lng, subPoint.lat)}
                 onClick={handleDirectPublish}
               >
-                {directPublishBusy ? "Publishing..." : "Publish Immediately"}
+                {directPublishBusy ? t(locale, "publishing") : t(locale, "publishImmediately")}
               </Button>
             )}
             <Button
               disabled={createSubmission.isPending || !subNameEn.trim() || !isPointInCambodia(subPoint.lng, subPoint.lat)}
               onClick={handleSubmitRequest}
             >
-              {createSubmission.isPending ? "Submitting..." : "Submit for Verification"}
+              {createSubmission.isPending ? t(locale, "submitting") : t(locale, "submitForVerification")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1637,10 +2079,10 @@ export function ExplorerPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {authMode === "register" ? "Create Account" : "Sign In"}
+              {authMode === "register" ? t(locale, "createAccount") : t(locale, "signIn")}
             </DialogTitle>
             <DialogDescription>
-              Create a free account in seconds or continue as a Guest to edit pins, save bookmarks, and confirm safety spots.
+              {t(locale, "authDialogDesc")}
             </DialogDescription>
           </DialogHeader>
 
@@ -1652,8 +2094,8 @@ export function ExplorerPage() {
             }}
           >
             <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="register">Create Account</TabsTrigger>
-              <TabsTrigger value="login">Sign In</TabsTrigger>
+              <TabsTrigger value="register">{t(locale, "createAccount")}</TabsTrigger>
+              <TabsTrigger value="login">{t(locale, "signIn")}</TabsTrigger>
             </TabsList>
 
             <form onSubmit={handleDirectAuthSubmit} className="mt-4 space-y-3">
@@ -1664,7 +2106,7 @@ export function ExplorerPage() {
               )}
               {authMode === "register" && (
                 <div className="space-y-1.5">
-                  <Label htmlFor="auth-name">Your Name</Label>
+                  <Label htmlFor="auth-name">{t(locale, "yourName")}</Label>
                   <Input
                     id="auth-name"
                     placeholder="e.g. Sokha"
@@ -1674,7 +2116,7 @@ export function ExplorerPage() {
                 </div>
               )}
               <div className="space-y-1.5">
-                <Label htmlFor="auth-email">Email</Label>
+                <Label htmlFor="auth-email">{t(locale, "email")}</Label>
                 <Input
                   id="auth-email"
                   type="email"
@@ -1685,13 +2127,13 @@ export function ExplorerPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="auth-password">Password</Label>
+                <Label htmlFor="auth-password">{t(locale, "password")}</Label>
                 <Input
                   id="auth-password"
                   type="password"
                   required
                   minLength={6}
-                  placeholder="At least 6 characters"
+                  placeholder={t(locale, "passwordPlaceholder")}
                   value={authPassword}
                   onChange={(e) => setAuthPassword(e.target.value)}
                 />
@@ -1699,10 +2141,10 @@ export function ExplorerPage() {
               <Button type="submit" className="w-full" disabled={authBusy}>
                 <LogIn className="mr-1.5 size-4" />
                 {authBusy
-                  ? "Please wait..."
+                  ? t(locale, "pleaseWait")
                   : authMode === "register"
-                    ? "Create Account & Continue"
-                    : "Sign In"}
+                    ? t(locale, "createAccountContinue")
+                    : t(locale, "signIn")}
               </Button>
             </form>
           </Tabs>
@@ -1710,7 +2152,7 @@ export function ExplorerPage() {
           <div className="space-y-2 pt-1">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Separator className="flex-1" />
-              <span>or</span>
+              <span>{t(locale, "or")}</span>
               <Separator className="flex-1" />
             </div>
             <Button
@@ -1721,7 +2163,7 @@ export function ExplorerPage() {
               onClick={handleGuestSignIn}
             >
               <Users className="mr-1.5 size-4" />
-              Continue as Guest (Instant)
+              {t(locale, "continueAsGuest")}
             </Button>
             <div className="grid grid-cols-2 gap-2">
               <Button
@@ -1745,7 +2187,7 @@ export function ExplorerPage() {
             </div>
             {!isFirebaseConfigured && (
               <p className="text-center text-[11px] text-muted-foreground">
-                Add Firebase Web config in <code>web-admin/.env.local</code> to enable Google / Facebook sign-in.
+                {t(locale, "firebaseNote")}
               </p>
             )}
           </div>
@@ -1756,9 +2198,9 @@ export function ExplorerPage() {
       <Dialog open={profileDialogOpen} onOpenChange={setProfileDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Your Account</DialogTitle>
+            <DialogTitle>{t(locale, "yourAccount")}</DialogTitle>
             <DialogDescription>
-              Link your Google or Facebook account to sync your profile photo, name, and keep your saved spots across devices.
+              {t(locale, "profileDialogDesc")}
             </DialogDescription>
           </DialogHeader>
 
@@ -1781,7 +2223,7 @@ export function ExplorerPage() {
                   <div className="flex items-center gap-2">
                     <p className="truncate font-semibold">{me.display_name}</p>
                     <Badge variant="secondary" className="text-[10px]">
-                      {me.email.endsWith("@guest.dengler.local") ? "Guest" : formatEnumLabel(me.role)}
+                      {me.email.endsWith("@guest.dengler.local") ? t(locale, "guest") : formatEnumLabel(me.role)}
                     </Badge>
                   </div>
                   <p className="truncate text-xs text-muted-foreground">{me.email}</p>
@@ -1796,7 +2238,7 @@ export function ExplorerPage() {
 
               <div className="space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">
-                  Connect &amp; Sync Social Profile
+                  {t(locale, "connectSocialProfile")}
                 </p>
                 <div className="grid grid-cols-2 gap-2">
                   <Button
@@ -1805,7 +2247,7 @@ export function ExplorerPage() {
                     disabled={authBusy || !isFirebaseConfigured}
                     onClick={() => handleSocialSignIn("google")}
                   >
-                    Link Google
+                    {t(locale, "linkGoogle")}
                   </Button>
                   <Button
                     type="button"
@@ -1813,12 +2255,12 @@ export function ExplorerPage() {
                     disabled={authBusy || !isFirebaseConfigured}
                     onClick={() => handleSocialSignIn("facebook")}
                   >
-                    Link Facebook
+                    {t(locale, "linkFacebook")}
                   </Button>
                 </div>
                 {!isFirebaseConfigured && (
                   <p className="text-[11px] text-muted-foreground">
-                    Add Firebase Web config in <code>web-admin/.env.local</code> to enable Google / Facebook linking.
+                    {t(locale, "firebaseLinkNote")}
                   </p>
                 )}
               </div>
@@ -1835,7 +2277,7 @@ export function ExplorerPage() {
                   }}
                 >
                   <UserPlus className="mr-1.5 size-4" />
-                  Create Full Account (Email &amp; Password)
+                  {t(locale, "createFullAccount")}
                 </Button>
               )}
 
@@ -1851,7 +2293,7 @@ export function ExplorerPage() {
                   }}
                 >
                   <LogOut className="mr-1.5 size-4" />
-                  Sign Out
+                  {t(locale, "signOut")}
                 </Button>
               </DialogFooter>
             </div>

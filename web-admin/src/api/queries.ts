@@ -167,11 +167,48 @@ export function useCreateCheckpointComment() {
       checkpointId,
       content,
       parentId,
+      linkUrl,
+      mediaUrls,
     }: {
       checkpointId: string
       content: string
       parentId?: string
-    }) => api.createCheckpointComment(checkpointId, content, parentId),
+      linkUrl?: string
+      mediaUrls?: string[]
+    }) => api.createCheckpointComment(checkpointId, content, parentId, linkUrl, mediaUrls),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.comments(vars.checkpointId) })
+    },
+  })
+}
+
+export function useUpdateCheckpointComment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      checkpointId,
+      commentId,
+      content,
+      linkUrl,
+      mediaUrls,
+    }: {
+      checkpointId: string
+      commentId: string
+      content: string
+      linkUrl?: string
+      mediaUrls?: string[]
+    }) => api.updateCheckpointComment(checkpointId, commentId, { content, linkUrl, mediaUrls }),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: queryKeys.comments(vars.checkpointId) })
+    },
+  })
+}
+
+export function useDeleteCheckpointComment() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ checkpointId, commentId }: { checkpointId: string; commentId: string }) =>
+      api.deleteCheckpointComment(checkpointId, commentId),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({ queryKey: queryKeys.comments(vars.checkpointId) })
     },
