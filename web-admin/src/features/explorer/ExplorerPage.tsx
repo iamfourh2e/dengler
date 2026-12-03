@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   ArrowUp,
   Bike,
@@ -333,6 +333,54 @@ function extractYouTubeEmbedUrl(raw: string): string | null {
   return null
 }
 
+function extractTikTokEmbedUrl(raw: string): { embedUrl: string | null; originalUrl: string } | null {
+  const normalized = normalizeExternalUrl(raw)
+  if (!normalized) return null
+  try {
+    const u = new URL(normalized)
+    const host = u.hostname.replace(/^www\./, "")
+    if (host === "tiktok.com" || host === "m.tiktok.com") {
+      const m = u.pathname.match(/\/video\/(\d+)/)
+      if (m?.[1]) {
+        return { embedUrl: `https://www.tiktok.com/embed/v2/${m[1]}`, originalUrl: normalized }
+      }
+      return { embedUrl: null, originalUrl: normalized }
+    }
+    if (host === "vt.tiktok.com" || host === "vm.tiktok.com") {
+      return { embedUrl: null, originalUrl: normalized }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function extractFacebookPreview(raw: string): { embedUrl: string | null; originalUrl: string } | null {
+  const normalized = normalizeExternalUrl(raw)
+  if (!normalized) return null
+  try {
+    const u = new URL(normalized)
+    const host = u.hostname.replace(/^(www\.|web\.|m\.)/, "")
+    if (host === "facebook.com" || host === "fb.watch") {
+      const isDirectVideo =
+        host === "fb.watch" ||
+        /\/(videos|reel|watch)\b/i.test(u.pathname) ||
+        u.searchParams.has("v")
+      if (isDirectVideo) {
+        const canonical = normalized.replace(/^https?:\/\/(web|m)\.facebook\.com/i, "https://www.facebook.com")
+        return {
+          embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonical)}&show_text=false&width=360`,
+          originalUrl: normalized,
+        }
+      }
+      return { embedUrl: null, originalUrl: normalized }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
 function renderTextWithLinks(text: string) {
   if (!text) return null
   const parts = text.split(URL_TOKEN_RE)
@@ -357,15 +405,171 @@ function renderTextWithLinks(text: string) {
   })
 }
 
+function SocialVideoPreview({
+  platform,
+  initialEmbedUrl,
+  originalUrl,
+}: {
+  platform: "tiktok" | "facebook"
+  initialEmbedUrl: string | null
+  originalUrl: string
+}) {
+  const { data: resolved } = useQuery({
+    queryKey: ["social-resolve", originalUrl],
+    queryFn: () => api.resolveSocialUrl(originalUrl),
+    enabled: !initialEmbedUrl,
+    staleTime: 30 * 60_000,
+    retry: false,
+  })
+
+  const embedUrl = initialEmbedUrl || resolved?.embed_url || null
+  const externalUrl = resolved?.resolved_url || originalUrl
+
+  if (resolved?.video_url) {
+    return (
+      <div className="space-y-1.5">
+        <video
+          src={resolved.video_url}
+          poster={resolved.thumbnail_url}
+          controls
+          playsInline
+          preload="metadata"
+          className="max-h-[420px] w-full rounded-xl border bg-black object-contain"
+        />
+        <a
+          href={externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
+            platform === "facebook" ? "text-blue-500" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ExternalLink className="size-3" />
+          {platform === "facebook" ? "Open in Facebook" : "Open in TikTok"}
+        </a>
+      </div>
+    )
+  }
+
+  if (embedUrl) {
+    return (
+      <div className="space-y-1.5">
+        {platform === "tiktok" ? (
+          <div className="mx-auto max-w-[280px] overflow-hidden rounded-xl border bg-black">
+            <iframe
+              src={embedUrl}
+              title="TikTok video"
+              className="h-[420px] w-full"
+              allow="encrypted-media;"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border bg-black">
+            <iframe
+              src={embedUrl}
+              title="Facebook video"
+              className="aspect-video w-full"
+              allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          </div>
+        )}
+        <a
+          href={externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
+            platform === "facebook" ? "text-blue-500" : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ExternalLink className="size-3" />
+          {platform === "facebook" ? "Open in Facebook" : "Open in TikTok"}
+        </a>
+      </div>
+    )
+  }
+
+  if (platform === "tiktok") {
+    return (
+      <a
+        href={externalUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-gradient-to-r from-zinc-950 via-zinc-900 to-rose-950/60 p-3 text-white transition hover:opacity-95"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sm font-bold">
+            ♪
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold">TikTok Video</p>
+            <p className="truncate text-[11px] text-white/70">
+              {externalUrl.replace(/^https?:\/\//i, "")}
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
+          <Play className="size-3 fill-current" />
+          Watch
+        </span>
+      </a>
+    )
+  }
+
+  return (
+    <a
+      href={externalUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block overflow-hidden rounded-xl border border-blue-500/30 bg-gradient-to-r from-blue-950/90 via-blue-900/70 to-indigo-950/90 text-white transition hover:opacity-95"
+    >
+      {resolved?.thumbnail_url && (
+        <div className="relative h-40 w-full overflow-hidden bg-black">
+          <img
+            src={resolved.thumbnail_url}
+            alt={resolved.title || "Facebook Video"}
+            className="h-full w-full object-cover opacity-85"
+          />
+          <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+            <span className="flex size-12 items-center justify-center rounded-full bg-blue-600/95 text-white shadow-lg">
+              <Play className="size-5 fill-current" />
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 p-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white">
+            f
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold">
+              {resolved?.title || "Facebook Video / Reel"}
+            </p>
+            <p className="truncate text-[11px] text-white/75">
+              {externalUrl.replace(/^https?:\/\//i, "")}
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white">
+          <Play className="size-3 fill-current" />
+          Watch
+        </span>
+      </div>
+    </a>
+  )
+}
+
 function renderCommentAttachments(c: CheckpointComment) {
-  const ytFromLink = c.link_url ? extractYouTubeEmbedUrl(c.link_url) : null
-  const textMatch = c.content.match(URL_TOKEN_RE)
-  const ytFromText = !ytFromLink && textMatch ? extractYouTubeEmbedUrl(textMatch[0]) : null
-  const ytEmbed = ytFromLink ?? ytFromText
+  const candidateUrl = c.link_url || c.content.match(URL_TOKEN_RE)?.[0] || ""
+  const ytEmbed = candidateUrl ? extractYouTubeEmbedUrl(candidateUrl) : null
+  const ttPreview = !ytEmbed && candidateUrl ? extractTikTokEmbedUrl(candidateUrl) : null
+  const fbPreview = !ytEmbed && !ttPreview && candidateUrl ? extractFacebookPreview(candidateUrl) : null
   const normalizedLink = c.link_url ? normalizeExternalUrl(c.link_url) : ""
   const mediaList = c.media_urls ?? []
 
-  if (!normalizedLink && !ytEmbed && mediaList.length === 0) return null
+  if (!normalizedLink && !ytEmbed && !ttPreview && !fbPreview && mediaList.length === 0) return null
 
   return (
     <div className="mt-2 space-y-2">
@@ -390,6 +594,20 @@ function renderCommentAttachments(c: CheckpointComment) {
             allowFullScreen
           />
         </div>
+      )}
+      {ttPreview && (
+        <SocialVideoPreview
+          platform="tiktok"
+          initialEmbedUrl={ttPreview.embedUrl}
+          originalUrl={ttPreview.originalUrl}
+        />
+      )}
+      {fbPreview && (
+        <SocialVideoPreview
+          platform="facebook"
+          initialEmbedUrl={fbPreview.embedUrl}
+          originalUrl={fbPreview.originalUrl}
+        />
       )}
       {mediaList.length > 0 && (
         <div className="grid grid-cols-2 gap-1.5">

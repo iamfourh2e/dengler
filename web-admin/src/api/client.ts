@@ -469,4 +469,14 @@ export const api = {
       body: JSON.stringify({ auto_approve: autoApprove }),
     })
   },
+
+  async resolveSocialUrl(url: string): Promise<{
+    resolved_url: string
+    embed_url: string
+    video_url?: string
+    thumbnail_url?: string
+    title?: string
+  }> {
+    return request(`/v1/social/resolve?url=${encodeURIComponent(url)}`)
+  },
 }

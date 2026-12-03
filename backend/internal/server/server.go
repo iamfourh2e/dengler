@@ -203,6 +203,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	}
 	rootMux.HandleFunc("/v1/popular-feed", handlePopularFeedHTTP(deps.CheckpointSvc, popRepo, deps.AuthSvc))
 	rootMux.HandleFunc("/v1/popular-feed/", handlePopularFeedHTTP(deps.CheckpointSvc, popRepo, deps.AuthSvc))
+	rootMux.HandleFunc("/v1/social/resolve", handleSocialResolveHTTP())
 	rootMux.HandleFunc("/v1/admin/auto-approve", handleAutoApproveSettingHTTP(deps.SubmissionSvc, deps.AuthSvc))
 	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
 	rootMux.Handle("/", etagMiddleware(gwMux))
