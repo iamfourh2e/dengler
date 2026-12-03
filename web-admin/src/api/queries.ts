@@ -1,6 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "./client"
+import { DEMO_MAP_BUNDLE } from "./demo-data"
 import type {
+  PopularFeedResponse,
+  PopularFeedTab,
   Province,
   SafetyLevel,
   SubmissionPayload,
@@ -19,6 +22,8 @@ export const queryKeys = {
   checkpoints: (search?: string) => ["checkpoints", search ?? ""] as const,
   safetyZones: ["safety-zones"] as const,
   submissions: (status?: SubmissionStatus) => ["submissions", status ?? "ALL"] as const,
+  popularFeed: (tab: PopularFeedTab, province?: string) =>
+    ["popular-feed", tab, province ?? "ALL"] as const,
 }
 
 export function useMe() {
@@ -245,6 +250,66 @@ export function useRejectSubmission() {
       api.rejectSubmission(id, reviewNote),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["submissions"] })
+    },
+  })
+}
+
+export function usePopularFeed(params: {
+  tab: PopularFeedTab
+  province?: string
+  lat?: number
+  lng?: number
+  limit?: number
+  enabled?: boolean
+}) {
+  return useInfiniteQuery<PopularFeedResponse>({
+    queryKey: queryKeys.popularFeed(params.tab, params.province),
+    initialPageParam: "",
+    queryFn: async ({ pageParam }) => {
+      try {
+        return await api.getPopularFeed({
+          tab: params.tab,
+          province: params.province,
+          lat: params.lat,
+          lng: params.lng,
+          cursor: typeof pageParam === "string" && pageParam ? pageParam : undefined,
+          limit: params.limit ?? 10,
+        })
+      } catch {
+        const filtered = DEMO_MAP_BUNDLE.checkpoints.filter(
+          (cp) => !params.province || params.province === "ALL" || cp.province === params.province
+        )
+        const items = filtered.map((cp) => ({
+          checkpoint: cp,
+          stats: {
+            view_count: 120 + (cp.safety.confirm_count ?? 0) * 14,
+            like_count: 24 + (cp.safety.confirm_count ?? 0) * 5,
+            nav_start_count: 8 + (cp.safety.confirm_count ?? 0) * 2,
+            confirm_count: cp.safety.confirm_count ?? 0,
+            is_liked: false,
+            popularity_score: 50 + (cp.safety.confirm_count ?? 0) * 4 + (cp.photos?.length ?? 0) * 3,
+          },
+        }))
+        return {
+          items,
+          next_cursor: "",
+          has_more: false,
+          total: items.length,
+        }
+      }
+    },
+    getNextPageParam: (lastPage) => (lastPage.has_more && lastPage.next_cursor ? lastPage.next_cursor : undefined),
+    enabled: params.enabled ?? true,
+    staleTime: 30_000,
+  })
+}
+
+export function useTogglePopularLike() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (checkpointId: string) => api.togglePopularLike(checkpointId),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["popular-feed"] })
     },
   })
 }

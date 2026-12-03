@@ -159,24 +159,25 @@ export type NavVehicleType = "car" | "moto" | "walk" | "arrow"
 
 export function buildVehicleSvgElement(vehicle: NavVehicleType = "car"): HTMLDivElement {
   const el = document.createElement("div")
-  el.style.width = "64px"
-  el.style.height = "64px"
+  el.style.width = "72px"
+  el.style.height = "72px"
   el.style.display = "flex"
   el.style.alignItems = "center"
   el.style.justifyContent = "center"
   el.style.pointerEvents = "none"
 
   if (vehicle === "car") {
-    // Premium 3D Top-Down Sports SUV (metallic pearl-white, headlight beams, panoramic glass & LED tail bar)
-    el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+    // High-contrast 3D Pearl-White Sports SUV with blue GPS road ring & headlight beams
+    el.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 64 64">
       <defs>
         <radialGradient id="proCarGlow" cx="50%" cy="54%" r="50%">
-          <stop offset="35%" stop-color="#2563eb" stop-opacity="0.26"/>
+          <stop offset="40%" stop-color="#2563eb" stop-opacity="0.34"/>
+          <stop offset="85%" stop-color="#2563eb" stop-opacity="0.08"/>
           <stop offset="100%" stop-color="#2563eb" stop-opacity="0"/>
         </radialGradient>
         <linearGradient id="proBeam" x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0%" stop-color="#fef9c3" stop-opacity="0.65"/>
-          <stop offset="100%" stop-color="#fef9c3" stop-opacity="0"/>
+          <stop offset="0%" stop-color="#fef08a" stop-opacity="0.72"/>
+          <stop offset="100%" stop-color="#fef08a" stop-opacity="0"/>
         </linearGradient>
         <linearGradient id="proBody" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stop-color="#ffffff"/>
@@ -195,14 +196,14 @@ export function buildVehicleSvgElement(vehicle: NavVehicleType = "car"): HTMLDiv
           <stop offset="100%" stop-color="#1e293b"/>
         </linearGradient>
         <filter id="proShadow" x="-30%" y="-30%" width="160%" height="160%">
-          <feDropShadow dx="0" dy="3.5" stdDeviation="2.6" flood-color="#000000" flood-opacity="0.52"/>
+          <feDropShadow dx="0" dy="3.5" stdDeviation="2.8" flood-color="#000000" flood-opacity="0.58"/>
         </filter>
       </defs>
-      <!-- Ambient GPS road halo -->
-      <circle cx="32" cy="34" r="27" fill="url(#proCarGlow)"/>
+      <!-- Ambient GPS road halo + crisp ring -->
+      <circle cx="32" cy="34" r="27" fill="url(#proCarGlow)" stroke="rgba(255,255,255,0.55)" stroke-width="1"/>
       <!-- Headlight beams projecting forward -->
-      <polygon points="22,12 15,0 27,0 26,12" fill="url(#proBeam)"/>
-      <polygon points="38,12 37,0 49,0 42,12" fill="url(#proBeam)"/>
+      <polygon points="22,12 14,0 27,0 26,12" fill="url(#proBeam)"/>
+      <polygon points="38,12 37,0 50,0 42,12" fill="url(#proBeam)"/>
       <g filter="url(#proShadow)">
         <!-- 4 Recessed dark rubber tires -->
         <rect x="16.5" y="16" width="4.2" height="9" rx="2" fill="#090d16"/>

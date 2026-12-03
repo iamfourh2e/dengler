@@ -376,4 +376,45 @@ export const api = {
       body: form,
     })
   },
+
+  // Popular Places Vertical Feed
+  async getPopularFeed(params?: {
+    tab?: "trending" | "nearby" | "province"
+    province?: string
+    category?: string
+    lat?: number
+    lng?: number
+    cursor?: string
+    limit?: number
+  }): Promise<import("./types").PopularFeedResponse> {
+    const qs = new URLSearchParams()
+    if (params?.tab) qs.set("tab", params.tab)
+    if (params?.province && params.province !== "ALL") qs.set("province", params.province)
+    if (params?.category && params.category !== "ALL") qs.set("category", params.category)
+    if (params?.lat !== undefined && params?.lng !== undefined) {
+      qs.set("lat", String(params.lat))
+      qs.set("lng", String(params.lng))
+    }
+    if (params?.cursor) qs.set("cursor", params.cursor)
+    qs.set("limit", String(params?.limit ?? 10))
+    return request(`/v1/popular-feed?${qs.toString()}`)
+  },
+
+  async recordPopularView(checkpointId: string): Promise<{ view_count: number; like_count: number; nav_start_count: number }> {
+    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/view`, {
+      method: "POST",
+    })
+  },
+
+  async recordPopularNavStart(checkpointId: string): Promise<{ view_count: number; like_count: number; nav_start_count: number }> {
+    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/nav-start`, {
+      method: "POST",
+    })
+  },
+
+  async togglePopularLike(checkpointId: string): Promise<{ liked: boolean; like_count: number }> {
+    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/like`, {
+      method: "POST",
+    })
+  },
 }

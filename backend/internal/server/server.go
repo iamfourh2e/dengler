@@ -20,6 +20,7 @@ import (
 	"github.com/dengler/backend/internal/interceptor"
 	"github.com/dengler/backend/internal/mapbundle"
 	"github.com/dengler/backend/internal/media"
+	"github.com/dengler/backend/internal/popularity"
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/submission"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
@@ -37,9 +38,10 @@ type Dependencies struct {
 	CheckpointSvc *checkpoint.Service
 	SafetyZoneSvc *safetyzone.Service
 	SubmissionSvc *submission.Service
-	BookmarkRepo  bookmark.Repository
-	CommentRepo   comment.Repository
-	MediaStorage  media.MediaStorage
+	BookmarkRepo   bookmark.Repository
+	CommentRepo    comment.Repository
+	PopularityRepo popularity.Repository
+	MediaStorage   media.MediaStorage
 	MediaHandler http.Handler
 	ReadyCheck   func(ctx context.Context) error
 }
@@ -194,6 +196,12 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 		commentRepo = comment.NewMemoryRepository()
 	}
 	rootMux.HandleFunc("/v1/checkpoint-comments/", handleCheckpointCommentsHTTP(commentRepo, deps.AuthSvc))
+	popRepo := deps.PopularityRepo
+	if popRepo == nil {
+		popRepo = popularity.NewMemoryRepository()
+	}
+	rootMux.HandleFunc("/v1/popular-feed", handlePopularFeedHTTP(deps.CheckpointSvc, popRepo, deps.AuthSvc))
+	rootMux.HandleFunc("/v1/popular-feed/", handlePopularFeedHTTP(deps.CheckpointSvc, popRepo, deps.AuthSvc))
 	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
 	rootMux.Handle("/", etagMiddleware(gwMux))
 

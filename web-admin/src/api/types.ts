@@ -338,3 +338,27 @@ export function formatEnumLabel(raw: string | undefined): string {
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase())
 }
+
+export type PopularFeedTab = "trending" | "nearby" | "province"
+
+export interface PopularFeedStats {
+  view_count: number
+  like_count: number
+  nav_start_count: number
+  confirm_count: number
+  is_liked: boolean
+  popularity_score: number
+  distance_m?: number
+}
+
+export interface PopularFeedItem {
+  checkpoint: Checkpoint
+  stats: PopularFeedStats
+}
+
+export interface PopularFeedResponse {
+  items: PopularFeedItem[]
+  next_cursor: string
+  has_more: boolean
+  total: number
+}

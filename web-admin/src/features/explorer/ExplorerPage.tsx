@@ -12,6 +12,7 @@ import {
   Crosshair,
   ExternalLink,
   Flag,
+  Flame,
   Footprints,
   Globe,
   ImagePlus,
@@ -49,8 +50,10 @@ import {
   useDeleteCheckpointComment,
   useMapBundle,
   useMe,
+  usePopularFeed,
   useUpdateCheckpointComment,
 } from "@/api/queries"
+import { PopularReelsFeed } from "./PopularReelsFeed"
 import {
   isFirebaseConfigured,
   signInWithFacebookPopup,
@@ -224,15 +227,30 @@ function findLookaheadPoint(
   origin: GeoPoint,
   path: [number, number][],
   fallback: GeoPoint,
-  minMeters = 35
-): GeoPoint {
-  for (let i = 1; i < path.length; i++) {
+  minMeters = 18
+): { base: GeoPoint; target: GeoPoint } {
+  if (path.length === 0) return { base: origin, target: fallback }
+  let closestIdx = 0
+  let bestDist = Infinity
+  for (let i = 0; i < path.length; i++) {
     const pt = { lng: path[i][0], lat: path[i][1] }
-    if (haversineKm(origin, pt) * 1000 >= minMeters) {
-      return pt
+    const d = haversineKm(origin, pt)
+    if (d < bestDist) {
+      bestDist = d
+      closestIdx = i
     }
   }
-  return fallback
+  const base = { lng: path[closestIdx][0], lat: path[closestIdx][1] }
+  for (let i = closestIdx + 1; i < path.length; i++) {
+    const pt = { lng: path[i][0], lat: path[i][1] }
+    if (haversineKm(base, pt) * 1000 >= minMeters) {
+      return { base, target: pt }
+    }
+  }
+  return {
+    base,
+    target: path.length > closestIdx + 1 ? { lng: path[path.length - 1][0], lat: path[path.length - 1][1] } : fallback,
+  }
 }
 
 type TravelMode = "driving" | "cycling" | "foot"
@@ -450,6 +468,10 @@ export function ExplorerPage() {
   } | null>(null)
   const watchIdRef = useRef<number | null>(null)
   const lastSpokenStepRef = useRef<number>(-1)
+  const activeRouteRef = useRef<ActiveRouteInfo | null>(null)
+  useEffect(() => {
+    activeRouteRef.current = activeRoute
+  }, [activeRoute])
   const [savedOnly, setSavedOnly] = useState(false)
   const [bookmarks, setBookmarks] = useState<string[]>(() => loadBookmarks())
   const [authBusy, setAuthBusy] = useState(false)
@@ -605,6 +627,47 @@ export function ExplorerPage() {
   const [inMapViewOnly, setInMapViewOnly] = useState(true)
   const [directPublishBusy, setDirectPublishBusy] = useState(false)
   const subLookupAbortRef = useRef<AbortController | null>(null)
+  const [reelsOpen, setReelsOpen] = useState(false)
+  const [reelsInitialId, setReelsInitialId] = useState<string | null>(null)
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
+    prompt: () => Promise<void>
+    userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
+  } | null>(null)
+
+  const isStandalone =
+    typeof window !== "undefined" &&
+    (window.matchMedia("(display-mode: standalone)").matches ||
+      ("standalone" in window.navigator &&
+        (window.navigator as Navigator & { standalone?: boolean }).standalone === true))
+  const isIosSafari =
+    typeof navigator !== "undefined" &&
+    /iphone|ipad|ipod/i.test(navigator.userAgent) &&
+    !/crios|fxios|edgios/i.test(navigator.userAgent) &&
+    !isStandalone
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault()
+      setDeferredInstallPrompt(
+        e as unknown as {
+          prompt: () => Promise<void>
+          userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
+        }
+      )
+    }
+    window.addEventListener("beforeinstallprompt", onBeforeInstall)
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall)
+  }, [])
+
+  const { data: trendingShelfData } = usePopularFeed({
+    tab: "trending",
+    limit: 8,
+    enabled: !reelsOpen,
+  })
+  const trendingShelfItems = useMemo(
+    () => trendingShelfData?.pages[0]?.items ?? [],
+    [trendingShelfData?.pages]
+  )
 
   // Public suggest / report dialog state
   const [suggestOpen, setSuggestOpen] = useState(false)
@@ -841,8 +904,13 @@ export function ExplorerPage() {
       activeRoute.path.length >= 1
         ? { lng: activeRoute.path[0][0], lat: activeRoute.path[0][1] }
         : activeRoute.origin
-    const firstTarget = findLookaheadPoint(routeStart, activeRoute.path, activeRoute.destination, 18)
-    const initialBearing = computeBearing(routeStart, firstTarget)
+    const { base: startBase, target: firstTarget } = findLookaheadPoint(
+      routeStart,
+      activeRoute.path,
+      activeRoute.destination,
+      18
+    )
+    const initialBearing = computeBearing(startBase, firstTarget)
     setNavBearing(initialBearing)
     setNavigationCamera({
       lng: routeStart.lng,
@@ -873,14 +941,17 @@ export function ExplorerPage() {
             ? pos.coords.speed * 3.6
             : fallbackSpeed
 
-        let computedBearing = gpsHeading
+        const routeSnap = activeRouteRef.current
+        const { base: roadBase, target: roadAhead } = routeSnap
+          ? findLookaheadPoint(userPt, routeSnap.path, routeSnap.destination, 18)
+          : { base: userPt, target: activeRoute.destination }
+        const finalBearing = gpsHeading ?? computeBearing(roadBase, roadAhead)
 
         setActiveRoute((prev) => {
           if (!prev) return prev
           const remKm = haversineKm(userPt, prev.destination)
           const remMin = Math.max(1, Math.round((remKm / speedKmh) * 60))
 
-          let targetForBearing = prev.destination
           if (remKm * 1000 <= 35) {
             setNavArrived(true)
           } else {
@@ -891,7 +962,6 @@ export function ExplorerPage() {
                 bestIdx = Math.min(i + 1, prev.steps.length - 1)
               }
             }
-            targetForBearing = prev.steps[bestIdx]?.location ?? prev.destination
             setCurrentStepIdx((curr) => {
               const nextIdx = Math.max(curr, bestIdx)
               if (nextIdx !== lastSpokenStepRef.current && prev.steps[nextIdx]) {
@@ -904,11 +974,6 @@ export function ExplorerPage() {
             })
           }
 
-          if (computedBearing === undefined) {
-            const lookahead = findLookaheadPoint(userPt, prev.path, targetForBearing, 35)
-            computedBearing = computeBearing(userPt, lookahead)
-          }
-
           return {
             ...prev,
             origin: userPt,
@@ -917,15 +982,14 @@ export function ExplorerPage() {
           }
         })
 
-        const finalBearing = computedBearing ?? computeBearing(userPt, activeRoute.destination)
         setNavBearing(finalBearing)
         setNavFollow((following) => {
           if (following) {
             setNavigationCamera({
               lng: userPt.lng,
               lat: userPt.lat,
-              zoom: navMode === "foot" ? 18 : 17.5,
-              pitch: 55,
+              zoom: navMode === "foot" ? 18.2 : 17.8,
+              pitch: 60,
               bearing: finalBearing,
             })
           }
@@ -1147,6 +1211,19 @@ export function ExplorerPage() {
           <Button variant="ghost" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3" onClick={toggleLocale}>
             <Globe className="size-3.5 sm:mr-1.5" />
             <span className="ml-1 sm:ml-0">{locale === "en" ? "ខ្មែរ" : "EN"}</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-8 rounded-full bg-gradient-to-r from-orange-500/15 to-rose-500/15 px-2.5 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 dark:text-orange-400 sm:h-9 sm:px-3.5"
+            onClick={() => {
+              setReelsInitialId(null)
+              setReelsOpen(true)
+            }}
+            title={t(locale, "popularReels")}
+          >
+            <Flame className="size-3.5 text-orange-500 sm:mr-1.5" />
+            <span className="ml-1 sm:ml-0">{t(locale, "popularReels")}</span>
           </Button>
           <Button
             size="sm"
@@ -1390,6 +1467,69 @@ export function ExplorerPage() {
             </div>
 
             <TabsContent value="checkpoints" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
+              {trendingShelfItems.length > 0 && (
+                <div className="mb-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                      <Flame className="size-3.5 text-orange-500" />
+                      {t(locale, "trendingNow")}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReelsInitialId(null)
+                        setReelsOpen(true)
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      {t(locale, "popularReels")} →
+                    </button>
+                  </div>
+                  <div className="flex gap-2.5 overflow-x-auto pb-1">
+                    {trendingShelfItems.map(({ checkpoint: itemCp, stats }) => {
+                      const rawUrl = itemCp.photos?.[0]?.url
+                      const thumbUrl = rawUrl
+                        ? rawUrl.startsWith("http") || rawUrl.startsWith("data:")
+                          ? rawUrl
+                          : `${API_BASE}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`
+                        : null
+                      return (
+                        <button
+                          key={itemCp.id}
+                          type="button"
+                          onClick={() => {
+                            setReelsInitialId(itemCp.id)
+                            setReelsOpen(true)
+                          }}
+                          className="group relative h-36 w-24 shrink-0 overflow-hidden rounded-xl border border-border/60 bg-zinc-900 text-left shadow-sm transition hover:scale-[1.02]"
+                        >
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={localize(itemCp.name, locale)}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-blue-600/80 to-indigo-800/90">
+                              <Compass className="size-6 text-white/80" />
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+                          <div className="absolute inset-x-2 bottom-2 space-y-0.5">
+                            <p className="line-clamp-2 text-[11px] font-semibold leading-tight text-white">
+                              {localize(itemCp.name, locale)}
+                            </p>
+                            <p className="text-[10px] text-white/75">
+                              {stats.view_count} {t(locale, "views")}
+                            </p>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
               {visibleCheckpoints.map((cp) => (
                 <CheckpointCard
                   key={cp.id}
@@ -1669,13 +1809,13 @@ export function ExplorerPage() {
                       title={t(locale, "navRecenter")}
                       onClick={() => {
                         setNavFollow(true)
-                        const ahead = findLookaheadPoint(
+                        const { base, target } = findLookaheadPoint(
                           activeRoute.origin,
                           activeRoute.path,
                           activeRoute.destination,
                           18
                         )
-                        const nextBearing = computeBearing(activeRoute.origin, ahead)
+                        const nextBearing = computeBearing(base, target)
                         setNavBearing(nextBearing)
                         setNavigationCamera({
                           lng: activeRoute.origin.lng,
@@ -3205,6 +3345,40 @@ export function ExplorerPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <PopularReelsFeed
+        open={reelsOpen}
+        initialCheckpointId={reelsInitialId}
+        locale={locale}
+        userCoords={activeRoute?.origin ?? null}
+        bookmarkedIds={new Set(bookmarks)}
+        isSignedIn={Boolean(me)}
+        canInstallPwa={Boolean(deferredInstallPrompt) && !isStandalone}
+        isIosSafari={isIosSafari}
+        onInstallPwa={() => {
+          if (!deferredInstallPrompt) return
+          void deferredInstallPrompt.prompt().then(() => {
+            setDeferredInstallPrompt(null)
+          })
+        }}
+        onClose={() => setReelsOpen(false)}
+        onSelectOnMap={(cp) => {
+          setSelectedCheckpoint(cp)
+          setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+          setMobileView("map")
+        }}
+        onNavigateToPlace={(cp) => {
+          setSelectedCheckpoint(cp)
+          setMobileView("map")
+          void runDirections("web", cp)
+        }}
+        onToggleBookmark={toggleBookmark}
+        onRequireAuth={() => {
+          setAuthError(null)
+          setAuthMode("login")
+          setAuthDialogOpen(true)
+        }}
+      />
     </div>
   )
 }

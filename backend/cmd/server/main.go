@@ -15,6 +15,7 @@ import (
 	"github.com/dengler/backend/internal/config"
 	"github.com/dengler/backend/internal/db"
 	"github.com/dengler/backend/internal/media"
+	"github.com/dengler/backend/internal/popularity"
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/server"
 	"github.com/dengler/backend/internal/submission"
@@ -57,16 +58,18 @@ func main() {
 	subSvc := submission.NewService(submission.NewMongoRepository(database), cpSvc, szSvc)
 	bmRepo := bookmark.NewMongoRepository(database)
 	cmRepo := comment.NewMongoRepository(database)
+	popRepo := popularity.NewMongoRepository(database)
 
 	app, err := server.NewApp(ctx, server.Dependencies{
-		Config:        cfg,
-		Logger:        logger,
-		AuthSvc:       authSvc,
-		CheckpointSvc: cpSvc,
-		SafetyZoneSvc: szSvc,
-		SubmissionSvc: subSvc,
-		BookmarkRepo:  bmRepo,
-		CommentRepo:   cmRepo,
+		Config:         cfg,
+		Logger:         logger,
+		AuthSvc:        authSvc,
+		CheckpointSvc:  cpSvc,
+		SafetyZoneSvc:  szSvc,
+		SubmissionSvc:  subSvc,
+		BookmarkRepo:   bmRepo,
+		CommentRepo:    cmRepo,
+		PopularityRepo: popRepo,
 		MediaStorage:  localMedia,
 		MediaHandler:  localMedia.FileServer(),
 		ReadyCheck: func(c context.Context) error {

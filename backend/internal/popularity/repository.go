@@ -1,0 +1,204 @@
+package popularity
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+// Engagement tracks popularity counters and per-user likes for a checkpoint.
+type Engagement struct {
+	CheckpointID  string    `bson:"_id" json:"checkpoint_id"`
+	ViewCount     int64     `bson:"view_count" json:"view_count"`
+	LikeCount     int64     `bson:"like_count" json:"like_count"`
+	NavStartCount int64     `bson:"nav_start_count" json:"nav_start_count"`
+	LikedUserIDs  []string  `bson:"liked_user_ids,omitempty" json:"-"`
+	UpdatedAt     time.Time `bson:"updated_at" json:"updated_at"`
+}
+
+// Repository stores and updates checkpoint popularity engagement.
+type Repository interface {
+	GetMap(ctx context.Context, checkpointIDs []string) (map[string]*Engagement, error)
+	IncrementView(ctx context.Context, checkpointID string) (*Engagement, error)
+	IncrementNavStart(ctx context.Context, checkpointID string) (*Engagement, error)
+	ToggleLike(ctx context.Context, checkpointID, userID string) (bool, *Engagement, error)
+}
+
+// MongoRepository persists checkpoint engagement in MongoDB.
+type MongoRepository struct {
+	col *mongo.Collection
+}
+
+// NewMongoRepository creates a MongoDB-backed popularity repository.
+func NewMongoRepository(db *mongo.Database) *MongoRepository {
+	return &MongoRepository{col: db.Collection("checkpoint_engagement")}
+}
+
+func (r *MongoRepository) GetMap(ctx context.Context, checkpointIDs []string) (map[string]*Engagement, error) {
+	out := make(map[string]*Engagement)
+	if len(checkpointIDs) == 0 {
+		return out, nil
+	}
+	cur, err := r.col.Find(ctx, bson.M{"_id": bson.M{"$in": checkpointIDs}})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cur.Close(ctx) }()
+
+	for cur.Next(ctx) {
+		var eng Engagement
+		if err := cur.Decode(&eng); err != nil {
+			return nil, err
+		}
+		out[eng.CheckpointID] = &eng
+	}
+	return out, cur.Err()
+}
+
+func (r *MongoRepository) IncrementView(ctx context.Context, checkpointID string) (*Engagement, error) {
+	return r.incrementField(ctx, checkpointID, "view_count")
+}
+
+func (r *MongoRepository) IncrementNavStart(ctx context.Context, checkpointID string) (*Engagement, error) {
+	return r.incrementField(ctx, checkpointID, "nav_start_count")
+}
+
+func (r *MongoRepository) incrementField(ctx context.Context, checkpointID, field string) (*Engagement, error) {
+	now := time.Now().UTC()
+	opts := options.FindOneAndUpdate().
+		SetUpsert(true).
+		SetReturnDocument(options.After)
+	update := bson.M{
+		"$inc":         bson.M{field: 1},
+		"$set":         bson.M{"updated_at": now},
+		"$setOnInsert": bson.M{"_id": checkpointID},
+	}
+	var eng Engagement
+	if err := r.col.FindOneAndUpdate(ctx, bson.M{"_id": checkpointID}, update, opts).Decode(&eng); err != nil {
+		return nil, err
+	}
+	return &eng, nil
+}
+
+func (r *MongoRepository) ToggleLike(ctx context.Context, checkpointID, userID string) (bool, *Engagement, error) {
+	now := time.Now().UTC()
+	var existing Engagement
+	err := r.col.FindOne(ctx, bson.M{"_id": checkpointID}).Decode(&existing)
+	if err != nil && err != mongo.ErrNoDocuments {
+		return false, nil, err
+	}
+
+	alreadyLiked := err == nil && slices.Contains(existing.LikedUserIDs, userID)
+	opts := options.FindOneAndUpdate().
+		SetUpsert(true).
+		SetReturnDocument(options.After)
+
+	var update bson.M
+	if alreadyLiked {
+		update = bson.M{
+			"$pull": bson.M{"liked_user_ids": userID},
+			"$inc":  bson.M{"like_count": -1},
+			"$set":  bson.M{"updated_at": now},
+		}
+	} else {
+		update = bson.M{
+			"$addToSet":    bson.M{"liked_user_ids": userID},
+			"$inc":         bson.M{"like_count": 1},
+			"$set":         bson.M{"updated_at": now},
+			"$setOnInsert": bson.M{"_id": checkpointID},
+		}
+	}
+
+	var updated Engagement
+	if err := r.col.FindOneAndUpdate(ctx, bson.M{"_id": checkpointID}, update, opts).Decode(&updated); err != nil {
+		return false, nil, err
+	}
+	if updated.LikeCount < 0 {
+		updated.LikeCount = 0
+	}
+	return !alreadyLiked, &updated, nil
+}
+
+// MemoryRepository stores checkpoint engagement in memory for tests/fallback.
+type MemoryRepository struct {
+	mu    sync.RWMutex
+	items map[string]*Engagement
+}
+
+// NewMemoryRepository creates an in-memory popularity repository.
+func NewMemoryRepository() *MemoryRepository {
+	return &MemoryRepository{items: make(map[string]*Engagement)}
+}
+
+func (r *MemoryRepository) GetMap(_ context.Context, checkpointIDs []string) (map[string]*Engagement, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make(map[string]*Engagement, len(checkpointIDs))
+	for _, id := range checkpointIDs {
+		if eng, ok := r.items[id]; ok {
+			cp := *eng
+			cp.LikedUserIDs = append([]string(nil), eng.LikedUserIDs...)
+			out[id] = &cp
+		}
+	}
+	return out, nil
+}
+
+func (r *MemoryRepository) IncrementView(_ context.Context, checkpointID string) (*Engagement, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	eng := r.getOrCreateLocked(checkpointID)
+	eng.ViewCount++
+	eng.UpdatedAt = time.Now().UTC()
+	cp := *eng
+	return &cp, nil
+}
+
+func (r *MemoryRepository) IncrementNavStart(_ context.Context, checkpointID string) (*Engagement, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	eng := r.getOrCreateLocked(checkpointID)
+	eng.NavStartCount++
+	eng.UpdatedAt = time.Now().UTC()
+	cp := *eng
+	return &cp, nil
+}
+
+func (r *MemoryRepository) ToggleLike(_ context.Context, checkpointID, userID string) (bool, *Engagement, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	eng := r.getOrCreateLocked(checkpointID)
+	idx := slices.Index(eng.LikedUserIDs, userID)
+	liked := false
+	if idx >= 0 {
+		eng.LikedUserIDs = append(eng.LikedUserIDs[:idx], eng.LikedUserIDs[idx+1:]...)
+		if eng.LikeCount > 0 {
+			eng.LikeCount--
+		}
+	} else {
+		eng.LikedUserIDs = append(eng.LikedUserIDs, userID)
+		eng.LikeCount++
+		liked = true
+	}
+	eng.UpdatedAt = time.Now().UTC()
+	cp := *eng
+	cp.LikedUserIDs = append([]string(nil), eng.LikedUserIDs...)
+	return liked, &cp, nil
+}
+
+func (r *MemoryRepository) getOrCreateLocked(checkpointID string) *Engagement {
+	if eng, ok := r.items[checkpointID]; ok {
+		return eng
+	}
+	eng := &Engagement{
+		CheckpointID: checkpointID,
+		UpdatedAt:    time.Now().UTC(),
+	}
+	r.items[checkpointID] = eng
+	return eng
+}
