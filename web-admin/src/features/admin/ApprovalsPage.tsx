@@ -1,6 +1,7 @@
 import { useState } from "react"
-import { CheckCircle2, Eye, ShieldCheck, Users, XCircle } from "lucide-react"
-import { API_BASE } from "@/api/client"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { CheckCircle2, Eye, ShieldCheck, Sparkles, Users, XCircle } from "lucide-react"
+import { API_BASE, api } from "@/api/client"
 import { useApproveSubmission, useRejectSubmission, useSubmissions } from "@/api/queries"
 import {
   CATEGORIES,
@@ -82,8 +83,21 @@ const SAFETY_LABELS: Record<SafetyLevel, string> = {
 }
 
 export function ApprovalsPage() {
-  const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "ALL">("SUBMISSION_STATUS_PENDING")
+  const qc = useQueryClient()
+  const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "ALL">("ALL")
   const { data, isLoading } = useSubmissions(statusFilter === "ALL" ? undefined : statusFilter)
+  const { data: autoApproveData } = useQuery({
+    queryKey: ["admin", "auto-approve"],
+    queryFn: () => api.getAutoApproveSetting(),
+    retry: false,
+  })
+  const toggleAutoApprove = useMutation({
+    mutationFn: (enabled: boolean) => api.setAutoApproveSetting(enabled),
+    onSuccess: (res) => {
+      qc.setQueryData(["admin", "auto-approve"], res)
+    },
+  })
+  const autoApproveEnabled = autoApproveData?.auto_approve ?? true
   const approveMut = useApproveSubmission()
   const rejectMut = useRejectSubmission()
 
@@ -163,26 +177,41 @@ export function ApprovalsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Approval Queue</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Approval Queue &amp; Community Feed</h1>
           <p className="text-sm text-muted-foreground">
-            Review and refine incoming tourist & local guide requests before publishing to the live map.
+            {autoApproveEnabled
+              ? "Auto-Approve is ON — new community submissions publish immediately so Admin can review and refine them anytime."
+              : "Review and refine incoming tourist & local guide requests before publishing to the live map."}
           </p>
         </div>
 
-        <Select
-          value={statusFilter}
-          onValueChange={(v) => setStatusFilter((v ?? "SUBMISSION_STATUS_PENDING") as SubmissionStatus | "ALL")}
-        >
-          <SelectTrigger className="w-48">
-            <SelectValue>{STATUS_LABELS[statusFilter]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="SUBMISSION_STATUS_PENDING">Pending Review</SelectItem>
-            <SelectItem value="SUBMISSION_STATUS_APPROVED">Approved</SelectItem>
-            <SelectItem value="SUBMISSION_STATUS_REJECTED">Rejected</SelectItem>
-            <SelectItem value="ALL">All Requests</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={autoApproveEnabled ? "default" : "outline"}
+            disabled={toggleAutoApprove.isPending}
+            onClick={() => toggleAutoApprove.mutate(!autoApproveEnabled)}
+            className="gap-1.5"
+          >
+            <Sparkles className="size-3.5" />
+            Auto-Approve: {autoApproveEnabled ? "ON" : "OFF"}
+          </Button>
+          <Select
+            value={statusFilter}
+            onValueChange={(v) => setStatusFilter((v ?? "ALL") as SubmissionStatus | "ALL")}
+          >
+            <SelectTrigger className="w-48">
+              <SelectValue>{STATUS_LABELS[statusFilter]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All Requests</SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_PENDING">Pending Review</SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_APPROVED">Approved</SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_REJECTED">Rejected</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <Card>

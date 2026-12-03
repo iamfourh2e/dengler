@@ -25,6 +25,13 @@ var allowedMIMEs = map[string]string{
 	"video/mp4":       ".mp4",
 	"video/webm":      ".webm",
 	"video/quicktime": ".mov",
+	"audio/mpeg":      ".mp3",
+	"audio/mp4":       ".m4a",
+	"audio/x-m4a":     ".m4a",
+	"audio/wav":       ".wav",
+	"audio/wave":      ".wav",
+	"audio/ogg":       ".ogg",
+	"application/ogg": ".ogg",
 }
 
 func detectAllowedMedia(data []byte, headerType string) (string, string, bool) {

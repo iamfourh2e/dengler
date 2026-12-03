@@ -56,6 +56,7 @@ func main() {
 	cpSvc := checkpoint.NewService(checkpoint.NewMongoRepository(database))
 	szSvc := safetyzone.NewService(safetyzone.NewMongoRepository(database))
 	subSvc := submission.NewService(submission.NewMongoRepository(database), cpSvc, szSvc)
+	subSvc.SetAutoApprove(true)
 	bmRepo := bookmark.NewMongoRepository(database)
 	cmRepo := comment.NewMongoRepository(database)
 	popRepo := popularity.NewMongoRepository(database)

@@ -52,6 +52,28 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
+function getOrCreateDeviceIdentity(): { deviceId: string; deviceLabel: string } {
+  const key = "dengler_device_id"
+  let deviceId = ""
+  if (typeof window !== "undefined") {
+    deviceId = window.localStorage.getItem(key) ?? ""
+    if (!deviceId) {
+      deviceId =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      window.localStorage.setItem(key, deviceId)
+    }
+  }
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
+  let deviceLabel = "Guest (PC)"
+  if (/iphone|ipad|ipod/i.test(ua)) deviceLabel = "Guest (iPhone)"
+  else if (/android/i.test(ua)) deviceLabel = "Guest (Android)"
+  else if (/macintosh|mac os x/i.test(ua)) deviceLabel = "Guest (Mac)"
+  else if (/windows/i.test(ua)) deviceLabel = "Guest (Windows)"
+  return { deviceId, deviceLabel }
+}
+
 export const api = {
   // Public map bundle (falls back to DEMO_MAP_BUNDLE if backend is unreachable)
   async getMapBundle(province?: Province): Promise<MapBundle> {
@@ -88,9 +110,28 @@ export const api = {
   },
 
   async guestSignIn(displayName?: string): Promise<{ user: UserProfile }> {
+    const { deviceId, deviceLabel } = getOrCreateDeviceIdentity()
     return request<{ user: UserProfile }>("/v1/auth/guest", {
       method: "POST",
-      body: JSON.stringify({ display_name: displayName ?? "" }),
+      body: JSON.stringify({
+        display_name: displayName?.trim() || deviceLabel,
+        device_id: deviceId,
+      }),
+    })
+  },
+
+  async comboRealAccount(payload: {
+    email?: string
+    password?: string
+    idToken?: string
+  }): Promise<{ user: UserProfile }> {
+    return request<{ user: UserProfile }>("/v1/auth/combo", {
+      method: "POST",
+      body: JSON.stringify({
+        email: payload.email ?? "",
+        password: payload.password ?? "",
+        id_token: payload.idToken ?? "",
+      }),
     })
   },
 
@@ -415,6 +456,17 @@ export const api = {
   async togglePopularLike(checkpointId: string): Promise<{ liked: boolean; like_count: number }> {
     return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/like`, {
       method: "POST",
+    })
+  },
+
+  async getAutoApproveSetting(): Promise<{ auto_approve: boolean }> {
+    return request("/v1/admin/auto-approve")
+  },
+
+  async setAutoApproveSetting(autoApprove: boolean): Promise<{ auto_approve: boolean }> {
+    return request("/v1/admin/auto-approve", {
+      method: "POST",
+      body: JSON.stringify({ auto_approve: autoApprove }),
     })
   },
 }

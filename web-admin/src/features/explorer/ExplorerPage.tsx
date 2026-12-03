@@ -23,6 +23,7 @@ import {
   Map as MapIcon,
   MapPinPlus,
   MessageSquare,
+  Music2,
   Navigation,
   Pencil,
   Play,
@@ -68,6 +69,11 @@ import {
   isPointInCambodia,
   lookupNearbyPlace,
 } from "@/lib/osm-lookup"
+import {
+  TRAILER_SONG_PRESETS,
+  appendTrailerSongToNotes,
+  extractTrailerSongFromNotes,
+} from "@/lib/reels-audio"
 import {
   CATEGORIES,
   PROVINCES,
@@ -586,11 +592,17 @@ export function ExplorerPage() {
     setAuthError(null)
     setAuthBusy(true)
     try {
+      const isGuestSession = Boolean(me?.email.endsWith("@guest.dengler.local"))
       const res =
         authMode === "register"
           ? await api.register(authEmail, authPassword, authName)
-          : await api.login(authEmail, authPassword)
+          : isGuestSession
+            ? await api.comboRealAccount({ email: authEmail, password: authPassword })
+            : await api.login(authEmail, authPassword)
       qc.setQueryData(queryKeys.me, res.user)
+      if (isGuestSession) {
+        void qc.invalidateQueries({ queryKey: ["bookmarks"] })
+      }
       setAuthDialogOpen(false)
       setAuthPassword("")
     } catch (err) {
@@ -687,6 +699,7 @@ export function ExplorerPage() {
   const [subFacebookUrl, setSubFacebookUrl] = useState("")
   const [subYoutubeUrl, setSubYoutubeUrl] = useState("")
   const [subTiktokUrl, setSubTiktokUrl] = useState("")
+  const [subTrailerSong, setSubTrailerSong] = useState("")
   const [subPhotos, setSubPhotos] = useState<string[]>([])
   const [subUploading, setSubUploading] = useState(false)
   const [subFeedback, setSubFeedback] = useState<string | null>(null)
@@ -1101,7 +1114,9 @@ export function ExplorerPage() {
       const { lng, lat, zoom } = mainMapViewRef.current
       setSubPoint({ lng, lat })
       setSubProvince(inferProvinceFromCoords(lng, lat))
-      setSubMapFocus({ lng, lat, zoom })
+      setSubMapFocus({ lng, lat, zoom: Math.max(zoom, 17) })
+    } else {
+      setSubMapFocus({ ...subPoint, zoom: 17 })
     }
     setSuggestOpen(true)
   }
@@ -1114,7 +1129,10 @@ export function ExplorerPage() {
     setSubFeedback(null)
     setDirectPublishBusy(true)
     try {
-      const mergedNotes = appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl)
+      const mergedNotes = appendTrailerSongToNotes(
+        appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl),
+        subTrailerSong
+      )
       await api.createCheckpoint({
         name: { en: subNameEn.trim(), km: subNameKm.trim() },
         notes: { en: mergedNotes },
@@ -1135,6 +1153,7 @@ export function ExplorerPage() {
       setSubFacebookUrl("")
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
+      setSubTrailerSong("")
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(err instanceof Error ? err.message : "Failed to publish checkpoint")
@@ -1147,7 +1166,10 @@ export function ExplorerPage() {
     if (!requireAccountForAction() || !subNameEn.trim()) return
     setSubFeedback(null)
     try {
-      const mergedNotes = appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl)
+      const mergedNotes = appendTrailerSongToNotes(
+        appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl),
+        subTrailerSong
+      )
       const created = await createSubmission.mutateAsync({
         type: subType,
         target_id: subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT" ? selectedCheckpoint?.id : undefined,
@@ -1170,6 +1192,8 @@ export function ExplorerPage() {
       })
       if (created.status === "SUBMISSION_STATUS_APPROVED") {
         await qc.refetchQueries({ queryKey: ["map-bundle"] })
+        void qc.invalidateQueries({ queryKey: ["popular-feed"] })
+        void qc.invalidateQueries({ queryKey: ["checkpoints"] })
         setSubFeedback(t(locale, "publishedVerifiedSuccess"))
         setSuggestOpen(false)
       } else {
@@ -1182,6 +1206,7 @@ export function ExplorerPage() {
       setSubFacebookUrl("")
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
+      setSubTrailerSong("")
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(err instanceof Error ? err.message : "Failed to submit request")
@@ -1191,13 +1216,13 @@ export function ExplorerPage() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       {/* Top Bar */}
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-2 border-b border-border/70 bg-background/95 px-3 py-1.5 backdrop-blur-md sm:gap-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+      <header className="flex min-h-14 shrink-0 items-center justify-between gap-1.5 border-b border-border/70 bg-background/95 px-2.5 py-1.5 backdrop-blur-md sm:gap-3 sm:px-4">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
           <div className="flex size-8 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm sm:size-9">
             <Compass className="size-4 sm:size-5" />
           </div>
-          <div className="flex min-w-0 items-center gap-2">
-            <h1 className="truncate text-sm font-bold tracking-tight sm:text-base">Dengler</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">Dengler</h1>
             <Badge variant="secondary" className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex">
               {t(locale, "badgeRegion")}
             </Badge>
@@ -1208,22 +1233,22 @@ export function ExplorerPage() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <Button variant="ghost" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3" onClick={toggleLocale}>
+          <Button variant="ghost" size="sm" className="h-8 rounded-full px-2 text-xs sm:h-9 sm:px-3" onClick={toggleLocale}>
             <Globe className="size-3.5 sm:mr-1.5" />
             <span className="ml-1 sm:ml-0">{locale === "en" ? "ខ្មែរ" : "EN"}</span>
           </Button>
           <Button
             size="sm"
             variant="secondary"
-            className="h-8 rounded-full bg-gradient-to-r from-orange-500/15 to-rose-500/15 px-2.5 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 dark:text-orange-400 sm:h-9 sm:px-3.5"
+            className="hidden h-9 rounded-full bg-gradient-to-r from-orange-500/15 to-rose-500/15 px-3.5 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 dark:text-orange-400 sm:inline-flex"
             onClick={() => {
               setReelsInitialId(null)
               setReelsOpen(true)
             }}
             title={t(locale, "popularReels")}
           >
-            <Flame className="size-3.5 text-orange-500 sm:mr-1.5" />
-            <span className="ml-1 sm:ml-0">{t(locale, "popularReels")}</span>
+            <Flame className="mr-1.5 size-3.5 text-orange-500" />
+            <span>{t(locale, "popularReels")}</span>
           </Button>
           <Button
             size="sm"
@@ -1845,15 +1870,18 @@ export function ExplorerPage() {
 
           {/* Map Legend */}
           {!navActive && (
-            <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-2 rounded-full border border-border/60 bg-background/90 px-2.5 py-1 text-[11px] shadow-lg backdrop-blur-md sm:bottom-4 sm:left-4 sm:gap-2.5 sm:px-3.5 sm:py-1.5 sm:text-xs">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-emerald-500" /> {t(locale, "safe")}
+            <div className="pointer-events-auto absolute bottom-3 left-3 flex max-w-[calc(100vw-162px)] items-center gap-2 overflow-x-auto whitespace-nowrap rounded-full border border-border/50 bg-background/85 px-2.5 py-1.5 text-[10.5px] font-medium shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10 sm:pointer-events-none sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-2.5 sm:px-3.5 sm:text-xs">
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <span className="size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.7)]" /> {t(locale, "safe")}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-amber-500" /> {t(locale, "caution")}
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <span className="size-2 rounded-full bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.7)]" /> {t(locale, "caution")}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-full bg-red-500" /> {t(locale, "restrictedExpired")}
+              <span className="inline-flex shrink-0 items-center gap-1 sm:hidden">
+                <span className="size-2 rounded-full bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.7)]" /> {t(locale, "restricted")}
+              </span>
+              <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
+                <span className="size-2 rounded-full bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.7)]" /> {t(locale, "restrictedExpired")}
               </span>
             </div>
           )}
@@ -2622,9 +2650,10 @@ export function ExplorerPage() {
                     className="rounded-full"
                     onClick={() => {
                       if (!requireAccountForAction()) return
-                      const { cleanNotes, links } = parseNotesAndSocialLinks(
+                      const { song, notesWithoutSong } = extractTrailerSongFromNotes(
                         activeCheckpoint.notes?.en
                       )
+                      const { cleanNotes, links } = parseNotesAndSocialLinks(notesWithoutSong)
                       setSubType("SUBMISSION_TYPE_UPDATE_CHECKPOINT")
                       setSubProvince(activeCheckpoint.province)
                       setSubCategory(activeCheckpoint.category)
@@ -2636,12 +2665,13 @@ export function ExplorerPage() {
                       setSubFacebookUrl(links.facebook ?? "")
                       setSubYoutubeUrl(links.youtube ?? "")
                       setSubTiktokUrl(links.tiktok ?? "")
+                      setSubTrailerSong(song)
                       setSubPhotos((activeCheckpoint.photos ?? []).map((p) => p.url))
                       setSubPoint(activeCheckpoint.location)
                       setSubMapFocus({
                         lng: activeCheckpoint.location.lng,
                         lat: activeCheckpoint.location.lat,
-                        zoom: 15,
+                        zoom: 17,
                       })
                       setSubFeedback(null)
                       setSuggestOpen(true)
@@ -2655,23 +2685,39 @@ export function ExplorerPage() {
           )}
         </main>
 
-        {/* Mobile Portrait / Landscape View Switcher (Map <-> List) */}
+        {/* Mobile Portrait / Landscape Unified Bottom-Right Action Capsule (Reels + Map <-> List) */}
         {!navActive && !(mobileView === "map" && activeCheckpoint) && (
-          <div className="fixed right-3 bottom-3 z-30 md:hidden">
+          <div className="fixed right-3 bottom-3 z-30 flex items-center gap-1 rounded-full border border-border/50 bg-background/85 p-1 shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10 md:hidden">
+            {mobileView === "map" && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                title={t(locale, "popularReels")}
+                aria-label={t(locale, "popularReels")}
+                className="size-8 rounded-full bg-gradient-to-tr from-orange-500/15 to-rose-500/15 text-orange-500 hover:from-orange-500/25 hover:to-rose-500/25 hover:text-orange-600"
+                onClick={() => {
+                  setReelsInitialId(null)
+                  setReelsOpen(true)
+                }}
+              >
+                <Flame className="size-4 fill-orange-500/20" />
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
-              className="h-9 rounded-full px-4 shadow-xl ring-1 ring-black/10"
+              className="h-8 rounded-full px-3 text-xs font-semibold shadow-sm"
               onClick={() => setMobileView((v) => (v === "map" ? "list" : "map"))}
             >
               {mobileView === "map" ? (
                 <>
-                  <List className="mr-1.5 size-4" />
+                  <List className="mr-1.5 size-3.5" />
                   {t(locale, "listView")} ({visibleCheckpoints.length})
                 </>
               ) : (
                 <>
-                  <MapIcon className="mr-1.5 size-4" />
+                  <MapIcon className="mr-1.5 size-3.5" />
                   {t(locale, "mapView")}
                 </>
               )}
@@ -2682,22 +2728,23 @@ export function ExplorerPage() {
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
       <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
-        <DialogContent className="max-h-[92dvh] w-[calc(100%-1rem)] overflow-y-auto p-4 sm:max-w-4xl sm:p-6">
-          <DialogHeader>
-            <DialogTitle>{t(locale, "suggestTitle")}</DialogTitle>
-            <DialogDescription>
+        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-0.75rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+          <DialogHeader className="shrink-0 border-b border-border/70 bg-background/95 px-4 py-3 pr-12 backdrop-blur-md sm:px-6">
+            <DialogTitle className="text-[15px] leading-snug sm:text-lg">{t(locale, "suggestTitle")}</DialogTitle>
+            <DialogDescription className="text-[11.5px] leading-relaxed sm:text-xs">
               {t(locale, "suggestDesc")}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
             {/* Left Column: Details Form */}
             <div className="space-y-3">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "requestType")}</Label>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "requestType")}</Label>
                   <Select value={subType} onValueChange={(v) => v && setSubType(v as SubmissionType)}>
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger className="w-full text-xs sm:text-sm">
                       <SelectValue>
                         {subType === "SUBMISSION_TYPE_NEW_CHECKPOINT"
                           ? t(locale, "newCheckpoint")
@@ -2713,10 +2760,10 @@ export function ExplorerPage() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "province")}</Label>
+                <div className="min-w-0 space-y-1">
+                  <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "province")}</Label>
                   <Select value={subProvince} onValueChange={(v) => v && setSubProvince(v as Province)}>
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger className="w-full text-xs sm:text-sm">
                       <SelectValue>
                         {(() => {
                           const p = PROVINCES.find((x) => x.value === subProvince)
@@ -2735,22 +2782,22 @@ export function ExplorerPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "placeNameEn")}</Label>
-                  <Input value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder={t(locale, "placeNameEnPlaceholder")} />
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "placeNameEn")}</Label>
+                  <Input className="text-xs sm:text-sm" value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder={t(locale, "placeNameEnPlaceholder")} />
                 </div>
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "placeNameKm")}</Label>
-                  <Input value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder={t(locale, "placeNameKmPlaceholder")} />
+                <div className="min-w-0 space-y-1">
+                  <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "placeNameKm")}</Label>
+                  <Input className="text-xs sm:text-sm" value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder={t(locale, "placeNameKmPlaceholder")} />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "safetyLevel")}</Label>
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "safetyLevel")}</Label>
                   <Select value={subSafety} onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}>
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger className="w-full text-xs sm:text-sm">
                       <SelectValue>
                         {subSafety === "SAFETY_LEVEL_SAFE"
                           ? t(locale, "safe")
@@ -2778,10 +2825,10 @@ export function ExplorerPage() {
                     />
                   </div>
                 ) : (
-                  <div className="space-y-1.5">
-                    <Label>{t(locale, "category")}</Label>
+                  <div className="min-w-0 space-y-1">
+                    <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "category")}</Label>
                     <Select value={subCategory} onValueChange={(v) => v && setSubCategory(v as CheckpointCategory)}>
-                      <SelectTrigger className="w-full">
+                      <SelectTrigger className="w-full text-xs sm:text-sm">
                         <SelectValue>
                           {(() => {
                             const c = CATEGORIES.find((x) => x.value === subCategory)
@@ -2813,39 +2860,47 @@ export function ExplorerPage() {
 
               <div className="space-y-2 rounded-2xl border p-3">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs">
-                    <Upload className="size-4 text-muted-foreground" />
-                    <span>
+                  <div className="flex min-w-0 items-center gap-2 text-xs leading-relaxed">
+                    <Upload className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
                       {subUploading
                         ? t(locale, "uploadingPhotos")
                         : `${t(locale, "attachPhotoEvidence")} (${subPhotos.length}/4, ${t(locale, "max5MbEach")})`}
                     </span>
                   </div>
-                  <Input
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={subUploading || subPhotos.length >= 4}
-                    className="w-40 text-xs"
-                    onChange={async (e) => {
-                      const files = Array.from(e.target.files ?? []).slice(0, 4 - subPhotos.length)
-                      if (files.length === 0) return
-                      setSubUploading(true)
-                      try {
-                        const uploaded: string[] = []
-                        for (const file of files) {
-                          const res = await api.uploadPublicMedia(file)
-                          uploaded.push(res.url)
+                  <label
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
+                      subUploading || subPhotos.length >= 4 ? "pointer-events-none opacity-50" : ""
+                    }`}
+                  >
+                    <ImagePlus className="size-3.5" />
+                    <span>{locale === "km" ? "ជ្រើសរូប" : "Choose"}</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={subUploading || subPhotos.length >= 4}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = Array.from(e.target.files ?? []).slice(0, 4 - subPhotos.length)
+                        if (files.length === 0) return
+                        setSubUploading(true)
+                        try {
+                          const uploaded: string[] = []
+                          for (const file of files) {
+                            const res = await api.uploadPublicMedia(file)
+                            uploaded.push(res.url)
+                          }
+                          setSubPhotos((prev) => [...prev, ...uploaded])
+                        } catch (err) {
+                          setSubFeedback(err instanceof Error ? err.message : "Photo upload failed")
+                        } finally {
+                          setSubUploading(false)
+                          e.target.value = ""
                         }
-                        setSubPhotos((prev) => [...prev, ...uploaded])
-                      } catch (err) {
-                        setSubFeedback(err instanceof Error ? err.message : "Photo upload failed")
-                      } finally {
-                        setSubUploading(false)
-                        e.target.value = ""
-                      }
-                    }}
-                  />
+                      }}
+                    />
+                  </label>
                 </div>
                 {subPhotos.length > 0 && (
                   <div className="grid grid-cols-4 gap-2 pt-1">
@@ -2891,24 +2946,119 @@ export function ExplorerPage() {
                     className="h-8 text-xs"
                   />
                 </div>
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                      <Music2 className="size-3.5 text-blue-500" />
+                      {locale === "km" ? "ភ្លេងខ្មែរ Reels:" : "Khmer Trailer Song:"}
+                    </span>
+                    <Select
+                      value={
+                        !subTrailerSong
+                          ? "auto"
+                          : TRAILER_SONG_PRESETS.some((p) => p.id === subTrailerSong)
+                            ? subTrailerSong
+                            : "custom"
+                      }
+                      onValueChange={(v) => {
+                        if (!v || v === "auto") {
+                          setSubTrailerSong("")
+                        } else if (v === "custom") {
+                          if (!subTrailerSong || TRAILER_SONG_PRESETS.some((p) => p.id === subTrailerSong)) {
+                            setSubTrailerSong("https://")
+                          }
+                        } else {
+                          setSubTrailerSong(v)
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="h-8 flex-1 text-xs">
+                        <SelectValue>
+                          {(() => {
+                            if (!subTrailerSong) {
+                              return locale === "km"
+                                ? "ស្វ័យប្រវត្តិ (រនាតឯកខ្មែរ)"
+                                : "Auto (Khmer Roneat)"
+                            }
+                            const found = TRAILER_SONG_PRESETS.find((p) => p.id === subTrailerSong)
+                            if (found) return locale === "km" ? found.labelKm : found.labelEn
+                            return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
+                          })()}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="auto">
+                          {locale === "km" ? "ស្វ័យប្រវត្តិ (រនាតឯកខ្មែរ)" : "Auto (Khmer Roneat)"}
+                        </SelectItem>
+                        {TRAILER_SONG_PRESETS.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {locale === "km" ? p.labelKm : p.labelEn}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="custom">
+                          {locale === "km" ? "ជ្រើសបទផ្ទាល់ខ្លួន (Upload MP3 / URL)" : "Custom Song (Upload MP3 / URL)"}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {(subTrailerSong.startsWith("http") || subTrailerSong.startsWith("/media/")) && (
+                    <div className="flex items-center gap-2">
+                      <Input
+                        value={subTrailerSong === "https://" ? "" : subTrailerSong}
+                        onChange={(e) => setSubTrailerSong(e.target.value)}
+                        placeholder={locale === "km" ? "ដាក់តំណ MP3 ឬ Upload ខាងស្តាំ..." : "Paste MP3 URL or upload..."}
+                        className="h-8 flex-1 text-xs"
+                      />
+                      <label
+                        className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-muted ${
+                          subUploading ? "pointer-events-none opacity-50" : ""
+                        }`}
+                      >
+                        <Upload className="size-3" />
+                        <span>{locale === "km" ? "Upload MP3" : "Upload"}</span>
+                        <input
+                          type="file"
+                          accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg,.mp3,.m4a,.wav,.ogg"
+                          disabled={subUploading}
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0]
+                            if (!file) return
+                            setSubUploading(true)
+                            try {
+                              const res = await api.uploadPublicMedia(file)
+                              setSubTrailerSong(res.url)
+                            } catch (err) {
+                              setSubFeedback(err instanceof Error ? err.message : "Audio upload failed")
+                            } finally {
+                              setSubUploading(false)
+                              e.target.value = ""
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "yourNameOptional")}</Label>
-                  <Input value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs font-medium leading-normal">{t(locale, "yourNameOptional")}</Label>
+                  <Input className="text-xs sm:text-sm" value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
                 </div>
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "phoneEmailOptional")}</Label>
-                  <Input value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="+855-..." />
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs font-medium leading-normal">{t(locale, "phoneEmailOptional")}</Label>
+                  <Input className="text-xs sm:text-sm" value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="+855-..." />
                 </div>
               </div>
             </div>
 
-            {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng */}
-            <div className="flex flex-col space-y-2.5">
+            {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng (shown first on mobile) */}
+            <div className="order-first flex flex-col space-y-2 lg:order-last lg:space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <Label>{t(locale, "pickExactLocation")}</Label>
+                <Label className="text-xs font-semibold sm:text-sm">{t(locale, "pickExactLocation")}</Label>
                 <Button
                   type="button"
                   size="sm"
@@ -2921,7 +3071,7 @@ export function ExplorerPage() {
                         lng: Number(pos.coords.longitude.toFixed(6)),
                       }
                       handleSubMapPick(pt)
-                      setSubMapFocus({ ...pt, zoom: 15 })
+                      setSubMapFocus({ ...pt, zoom: 17 })
                     }
                     navigator.geolocation.getCurrentPosition(
                       applyPos,
@@ -2941,7 +3091,7 @@ export function ExplorerPage() {
                 </Button>
               </div>
 
-              <div className="h-[240px] flex-1 overflow-hidden rounded-2xl border sm:h-[340px] lg:min-h-[420px]">
+              <div className="h-[210px] shrink-0 overflow-hidden rounded-2xl border sm:h-[320px] lg:min-h-[420px] lg:flex-1">
                 <CambodiaMap
                   defaultStyle={mainMapStyle}
                   locale={locale}
@@ -2996,7 +3146,7 @@ export function ExplorerPage() {
           </div>
 
           {!isPointInCambodia(subPoint.lng, subPoint.lat) && (
-            <Alert variant="destructive" className="rounded-2xl">
+            <Alert variant="destructive" className="mt-3 rounded-2xl">
               <AlertDescription className="text-xs">
                 Selected coordinates ({subPoint.lat.toFixed(5)}, {subPoint.lng.toFixed(5)}) are outside Cambodia. Please pick a location inside Cambodia.
               </AlertDescription>
@@ -3004,18 +3154,26 @@ export function ExplorerPage() {
           )}
 
           {subFeedback && (
-            <Alert className="rounded-2xl">
+            <Alert className="mt-3 rounded-2xl">
               <AlertDescription className="text-xs">{subFeedback}</AlertDescription>
             </Alert>
           )}
+          </div>
 
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSuggestOpen(false)}>
+          <DialogFooter className="shrink-0 flex-row items-center gap-2 border-t border-border/70 bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:justify-end sm:px-6">
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1 rounded-full sm:flex-none"
+              onClick={() => setSuggestOpen(false)}
+            >
               {t(locale, "cancel")}
             </Button>
             {isPrivilegedUser && subType === "SUBMISSION_TYPE_NEW_CHECKPOINT" && (
               <Button
+                type="button"
                 variant="secondary"
+                className="rounded-full"
                 disabled={directPublishBusy || !subNameEn.trim() || !isPointInCambodia(subPoint.lng, subPoint.lat)}
                 onClick={handleDirectPublish}
               >
@@ -3023,6 +3181,8 @@ export function ExplorerPage() {
               </Button>
             )}
             <Button
+              type="button"
+              className="flex-[2] rounded-full sm:flex-none"
               disabled={createSubmission.isPending || !subNameEn.trim() || !isPointInCambodia(subPoint.lng, subPoint.lat)}
               onClick={handleSubmitRequest}
             >
@@ -3224,19 +3384,37 @@ export function ExplorerPage() {
               </div>
 
               {me.email.endsWith("@guest.dengler.local") && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="w-full"
-                  onClick={() => {
-                    setProfileDialogOpen(false)
-                    setAuthMode("register")
-                    setAuthDialogOpen(true)
-                  }}
-                >
-                  <UserPlus className="mr-1.5 size-4" />
-                  {t(locale, "createFullAccount")}
-                </Button>
+                <div className="space-y-2 rounded-xl border bg-muted/30 p-3">
+                  <p className="text-[11px] text-muted-foreground">
+                    {t(locale, "guestDeviceSaved")}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="w-full"
+                    onClick={() => {
+                      setProfileDialogOpen(false)
+                      setAuthMode("register")
+                      setAuthDialogOpen(true)
+                    }}
+                  >
+                    <UserPlus className="mr-1.5 size-4" />
+                    {t(locale, "createFullAccount")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      setProfileDialogOpen(false)
+                      setAuthMode("login")
+                      setAuthDialogOpen(true)
+                    }}
+                  >
+                    <LogIn className="mr-1.5 size-4" />
+                    {t(locale, "comboExistingAccount")}
+                  </Button>
+                </div>
               )}
 
               <DialogFooter>

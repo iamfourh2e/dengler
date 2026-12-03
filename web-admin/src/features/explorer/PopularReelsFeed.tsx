@@ -5,15 +5,19 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  CornerDownRight,
   Download,
   Eye,
   Flame,
   Heart,
   MapPin,
   MessageCircle,
+  Music2,
   Navigation,
   Send,
   Share2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react"
 import { API_BASE, api } from "@/api/client"
@@ -38,6 +42,11 @@ import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { Button } from "@/components/ui/button"
 import { CATEGORY_COLORS } from "@/lib/category-icons"
 import { t } from "@/lib/i18n"
+import {
+  TrailerAudioPlayer,
+  extractTrailerSongFromNotes,
+  getTrailerSongLabel,
+} from "@/lib/reels-audio"
 
 interface PopularReelsFeedProps {
   open: boolean
@@ -70,18 +79,52 @@ function formatCompactCount(n: number): string {
   return String(n)
 }
 
+function formatRelativeTime(isoDate: string): string {
+  const ts = new Date(isoDate).getTime()
+  if (!Number.isFinite(ts)) return ""
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
+  if (diffSec < 60) return "now"
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`
+  if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d`
+  return new Date(ts).toLocaleDateString()
+}
+
 function formatDistanceLabel(meters?: number): string | null {
   if (meters === undefined || !Number.isFinite(meters)) return null
   if (meters < 1000) return `${Math.round(meters)} m`
   return `${(meters / 1000).toFixed(1)} km`
 }
 
+function parseNotesAndSocialLinks(raw: string): {
+  cleanText: string
+  links: Array<{ label: string; url: string }>
+  trailerSong: string
+} {
+  if (!raw) return { cleanText: "", links: [], trailerSong: "" }
+  const { song: trailerSong, notesWithoutSong } = extractTrailerSongFromNotes(raw)
+  const links: Array<{ label: string; url: string }> = []
+  const keptLines: string[] = []
+  for (const line of notesWithoutSong.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    const match = trimmed.match(/^(Facebook|YouTube|TikTok)\s*:\s*(https?:\/\/\S+)/i)
+    if (match) {
+      links.push({ label: match[1], url: match[2] })
+    } else if (trimmed) {
+      keptLines.push(trimmed)
+    }
+  }
+  return { cleanText: keptLines.join(" "), links, trailerSong }
+}
+
 interface ReelSlideProps {
   item: PopularFeedItem
   isActive: boolean
+  muted: boolean
   locale: Locale
   isBookmarked: boolean
   likedOverride?: { liked: boolean; likeCount: number }
+  onToggleMute: () => void
   onToggleLike: (cp: Checkpoint, currentlyLiked: boolean, currentCount: number) => void
   onOpenComments: (cp: Checkpoint) => void
   onToggleBookmark: (checkpointId: string) => void
@@ -93,9 +136,11 @@ interface ReelSlideProps {
 function ReelSlide({
   item,
   isActive,
+  muted,
   locale,
   isBookmarked,
   likedOverride,
+  onToggleMute,
   onToggleLike,
   onOpenComments,
   onToggleBookmark,
@@ -137,7 +182,12 @@ function ReelSlide({
 
   const accentColor = CATEGORY_COLORS[cp.category] ?? "#2563eb"
   const distLabel = formatDistanceLabel(stats.distance_m)
-  const summaryText = localize(cp.notes, locale) || localize(cp.safety.summary, locale)
+  const rawSummary = localize(cp.notes, locale) || localize(cp.safety.summary, locale)
+  const { cleanText: summaryText, links: socialLinks, trailerSong } = useMemo(
+    () => parseNotesAndSocialLinks(rawSummary),
+    [rawSummary]
+  )
+  const songLabel = getTrailerSongLabel(trailerSong, locale)
 
   return (
     <section
@@ -211,15 +261,16 @@ function ReelSlide({
           </div>
         )}
 
-        {/* Top & bottom readability gradients */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-32 bg-gradient-to-b from-black/75 via-black/35 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-72 bg-gradient-to-t from-black/90 via-black/50 to-transparent" />
+        {/* Top, right-rail & bottom readability scrims (keeps UI crisp even over bright photos) */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-36 bg-gradient-to-b from-black/85 via-black/45 to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-black/55 via-black/20 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
 
-        {/* Multi-photo Stories progress bars */}
+        {/* Multi-photo Stories progress bars at very top edge (above top tabs) */}
         {photos.length > 1 && (
-          <div className="pointer-events-none absolute inset-x-3 top-14 z-20 flex gap-1.5 sm:top-16">
+          <div className="pointer-events-none absolute inset-x-3 top-[max(0.45rem,env(safe-area-inset-top))] z-30 flex gap-1.5">
             {photos.map((url, idx) => (
-              <div key={`${cp.id}-bar-${url}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/30">
+              <div key={`${cp.id}-bar-${url}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/35 shadow-xs">
                 <div
                   className={`h-full rounded-full bg-white transition-all ${
                     idx < activePhotoIdx
@@ -346,12 +397,29 @@ function ReelSlide({
           </div>
 
           {summaryText && (
-            <p className="line-clamp-2 text-xs leading-relaxed text-white/85 drop-shadow">
+            <p className="line-clamp-2 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
               {summaryText}
             </p>
           )}
 
-          <div className="flex items-center gap-2 pt-0.5">
+          {socialLinks.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {socialLinks.map((lnk) => (
+                <a
+                  key={`${cp.id}-${lnk.label}-${lnk.url}`}
+                  href={lnk.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md hover:bg-black/80"
+                >
+                  {lnk.label} ↗
+                </a>
+              ))}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Button
               type="button"
               size="sm"
@@ -365,6 +433,17 @@ function ReelSlide({
               <MapPin className="mr-1.5 size-3.5 text-blue-600" />
               {t(locale, "viewOnMap")}
             </Button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleMute()
+              }}
+              className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
+            >
+              <Music2 className={`size-3.5 shrink-0 text-sky-400 ${isActive && !muted ? "animate-spin" : ""}`} />
+              <span className="truncate">{songLabel}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -395,9 +474,12 @@ export function PopularReelsFeed({
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [commentTarget, setCommentTarget] = useState<Checkpoint | null>(null)
   const [commentDraft, setCommentDraft] = useState("")
+  const [replyTarget, setReplyTarget] = useState<{ id: string; userName: string } | null>(null)
+  const [muted, setMuted] = useState(true)
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const viewedIdsRef = useRef<Set<string>>(new Set())
+  const audioPlayerRef = useRef<TrailerAudioPlayer | null>(null)
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = usePopularFeed({
     tab,
@@ -439,6 +521,29 @@ export function PopularReelsFeed({
       }
     }
   }, [activeIndex, items, open])
+
+  // Play / sync trailer song for active slide
+  useEffect(() => {
+    if (!audioPlayerRef.current) {
+      audioPlayerRef.current = new TrailerAudioPlayer()
+    }
+    const player = audioPlayerRef.current
+    if (!open || muted || items.length === 0) {
+      player.stop()
+      return
+    }
+    const activeCp = items[activeIndex]?.checkpoint
+    const rawNotes = localize(activeCp?.notes, locale) || activeCp?.notes?.en || ""
+    const { song } = extractTrailerSongFromNotes(rawNotes)
+    player.play(song, muted)
+  }, [activeIndex, items, locale, muted, open])
+
+  useEffect(() => {
+    return () => {
+      audioPlayerRef.current?.dispose()
+      audioPlayerRef.current = null
+    }
+  }, [])
 
   // Track active slide via IntersectionObserver + record view + paginate
   useEffect(() => {
@@ -506,22 +611,22 @@ export function PopularReelsFeed({
 
   return (
     <div className="fixed inset-0 z-50 bg-black text-white">
-      {/* Top Floating Bar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      {/* Top Floating Bar (positioned cleanly below the Stories progress bar) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 px-3 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))]">
         <div className="flex items-center justify-between gap-2">
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
             onClick={onClose}
-            className="pointer-events-auto size-9 rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/75 hover:text-white"
+            className="pointer-events-auto size-9 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white"
             aria-label="Back to map"
           >
             <ArrowLeft className="size-4" />
           </Button>
 
           {/* Feed Tabs: Trending | Nearby | Province */}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-black/50 p-1 backdrop-blur-md">
+          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-black/60 p-1 backdrop-blur-md">
             {(
               [
                 { id: "trending", label: t(locale, "trendingNow"), icon: Flame },
@@ -547,26 +652,36 @@ export function PopularReelsFeed({
             ))}
           </div>
 
-          {/* PWA Add-to-Home-Screen Pill */}
-          {(canInstallPwa || isIosSafari) ? (
+          {/* Sound Toggle + PWA Add-to-Home-Screen Pill */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
             <Button
               type="button"
-              size="sm"
-              onClick={() => {
-                if (canInstallPwa) {
-                  onInstallPwa()
-                } else {
-                  showToast(t(locale, "installAppIosHint"))
-                }
-              }}
-              className="pointer-events-auto h-8 rounded-full bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-500"
+              size="icon-sm"
+              variant="ghost"
+              onClick={() => setMuted((m) => !m)}
+              className="size-9 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white"
+              aria-label={muted ? "Unmute trailer song" : "Mute trailer song"}
             >
-              <Download className="mr-1 size-3" />
-              <span className="hidden sm:inline">{t(locale, "installApp")}</span>
+              {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4 text-sky-400" />}
             </Button>
-          ) : (
-            <div className="w-9" />
-          )}
+            {(canInstallPwa || isIosSafari) && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (canInstallPwa) {
+                    onInstallPwa()
+                  } else {
+                    showToast(t(locale, "installAppIosHint"))
+                  }
+                }}
+                className="h-8 rounded-full bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-500"
+              >
+                <Download className="mr-1 size-3" />
+                <span className="hidden sm:inline">{t(locale, "installApp")}</span>
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* Province filter pills when Province tab is active */}
@@ -643,9 +758,11 @@ export function PopularReelsFeed({
               key={item.checkpoint.id}
               item={item}
               isActive={idx === activeIndex}
+              muted={muted}
               locale={locale}
               isBookmarked={bookmarkedIds.has(item.checkpoint.id)}
               likedOverride={likeOverrides[item.checkpoint.id]}
+              onToggleMute={() => setMuted((m) => !m)}
               onToggleLike={(cp, currentlyLiked, currentCount) => {
                 if (!isSignedIn) {
                   showToast(t(locale, "signInToLike"))
@@ -703,51 +820,155 @@ export function PopularReelsFeed({
         )}
       </div>
 
-      {/* Inline Slide-Up Comments Sheet */}
+      {/* Inline Slide-Up Comments Sheet (TikTok / Reels style) */}
       {commentTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-xs"
-          onClick={() => setCommentTarget(null)}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs"
+          onClick={() => {
+            setCommentTarget(null)
+            setReplyTarget(null)
+          }}
         >
           <div
-            className="flex max-h-[72dvh] w-full flex-col rounded-t-2xl bg-background text-foreground shadow-2xl md:max-w-[460px]"
+            className="flex max-h-[78dvh] w-full flex-col rounded-t-3xl bg-background text-foreground shadow-2xl md:max-w-[460px]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b px-4 py-3">
-              <div>
-                <p className="text-sm font-semibold">{t(locale, "commentsTitle")}</p>
-                <p className="text-xs text-muted-foreground">{localize(commentTarget.name, locale)}</p>
+            {/* Drag Handle */}
+            <div className="flex justify-center pt-2.5 pb-1">
+              <div className="h-1 w-10 rounded-full bg-muted-foreground/25" />
+            </div>
+
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-border/60 px-4 py-2.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-bold tracking-tight">{t(locale, "commentsTitle")}</p>
+                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                    {comments.length}
+                  </span>
+                </div>
+                <p className="truncate text-xs text-muted-foreground">{localize(commentTarget.name, locale)}</p>
               </div>
               <Button
                 type="button"
                 size="icon-sm"
                 variant="ghost"
-                onClick={() => setCommentTarget(null)}
+                className="size-8 rounded-full bg-muted/60 hover:bg-muted"
+                onClick={() => {
+                  setCommentTarget(null)
+                  setReplyTarget(null)
+                }}
               >
                 <X className="size-4" />
               </Button>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+            {/* Comments List */}
+            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
               {comments.length === 0 ? (
-                <p className="py-6 text-center text-xs text-muted-foreground">{t(locale, "noCommentsYet")}</p>
-              ) : (
-                comments.map((c) => (
-                  <div key={c.id} className="rounded-xl border bg-muted/30 p-3">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold">{c.user_name}</span>
-                      <span className="text-[11px] text-muted-foreground">
-                        {new Date(c.created_at).toLocaleDateString()}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs leading-relaxed">{c.content}</p>
+                <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+                  <div className="flex size-11 items-center justify-center rounded-full bg-muted">
+                    <MessageCircle className="size-5 text-muted-foreground" />
                   </div>
-                ))
+                  <p className="max-w-[240px] text-xs text-muted-foreground">{t(locale, "noCommentsYet")}</p>
+                </div>
+              ) : (
+                comments
+                  .filter((c) => !c.parent_id)
+                  .map((c) => {
+                    const replies = comments.filter((r) => r.parent_id === c.id)
+                    return (
+                      <div key={c.id} className="space-y-2.5">
+                        <div className="flex items-start gap-2.5">
+                          {c.user_avatar ? (
+                            <img
+                              src={c.user_avatar}
+                              alt={c.user_name}
+                              className="mt-0.5 size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/20 to-indigo-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-400">
+                              {(c.user_name || "U").slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span className="truncate text-xs font-semibold text-foreground">
+                                {c.user_name}
+                              </span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {formatRelativeTime(c.created_at)}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[13px] leading-relaxed text-foreground/90">
+                              {c.content}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setReplyTarget({ id: c.id, userName: c.user_name })}
+                              className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground"
+                            >
+                              <CornerDownRight className="size-3" />
+                              {t(locale, "reply")}
+                            </button>
+                          </div>
+                        </div>
+
+                        {replies.length > 0 && (
+                          <div className="ml-4 space-y-2.5 border-l-2 border-border/60 pl-3.5">
+                            {replies.map((r) => (
+                              <div key={r.id} className="flex items-start gap-2">
+                                {r.user_avatar ? (
+                                  <img
+                                    src={r.user_avatar}
+                                    alt={r.user_name}
+                                    className="mt-0.5 size-6 shrink-0 rounded-full object-cover ring-1 ring-border"
+                                    referrerPolicy="no-referrer"
+                                  />
+                                ) : (
+                                  <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold text-muted-foreground">
+                                    {(r.user_name || "U").slice(0, 1).toUpperCase()}
+                                  </span>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="truncate text-[11px] font-semibold">{r.user_name}</span>
+                                    <span className="text-[10px] text-muted-foreground">
+                                      {formatRelativeTime(r.created_at)}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-xs leading-relaxed text-foreground/90">{r.content}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })
               )}
             </div>
 
+            {/* Reply target banner */}
+            {replyTarget && (
+              <div className="flex items-center justify-between border-t border-border/50 bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
+                <span>
+                  {t(locale, "reply")}: <strong className="text-foreground">@{replyTarget.userName}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setReplyTarget(null)}
+                  className="rounded-full p-0.5 hover:bg-muted"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Composer */}
             <form
-              className="flex items-center gap-2 border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+              className="flex items-center gap-2 border-t border-border/60 bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
               onSubmit={(e) => {
                 e.preventDefault()
                 const trimmed = commentDraft.trim()
@@ -757,8 +978,17 @@ export function PopularReelsFeed({
                   return
                 }
                 createComment.mutate(
-                  { checkpointId: commentTarget.id, content: trimmed },
-                  { onSuccess: () => setCommentDraft("") }
+                  {
+                    checkpointId: commentTarget.id,
+                    content: trimmed,
+                    parentId: replyTarget?.id,
+                  },
+                  {
+                    onSuccess: () => {
+                      setCommentDraft("")
+                      setReplyTarget(null)
+                    },
+                  }
                 )
               }}
             >
@@ -766,16 +996,20 @@ export function PopularReelsFeed({
                 type="text"
                 value={commentDraft}
                 onChange={(e) => setCommentDraft(e.target.value)}
-                placeholder={t(locale, "commentPlaceholder")}
-                className="h-9 flex-1 rounded-full border bg-muted/40 px-3.5 text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder={
+                  replyTarget
+                    ? `${t(locale, "reply")} @${replyTarget.userName}...`
+                    : t(locale, "commentPlaceholder")
+                }
+                className="h-10 flex-1 rounded-full border border-border/70 bg-muted/50 px-4 text-xs outline-none transition focus:border-blue-500 focus:bg-background focus:ring-2 focus:ring-blue-500/20"
               />
               <Button
                 type="submit"
                 size="icon-sm"
                 disabled={!commentDraft.trim() || createComment.isPending}
-                className="size-9 rounded-full"
+                className="size-10 shrink-0 rounded-full bg-blue-600 text-white shadow-sm hover:bg-blue-500 disabled:opacity-40"
               >
-                <Send className="size-3.5" />
+                <Send className="size-4" />
               </Button>
             </form>
           </div>

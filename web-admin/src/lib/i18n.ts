@@ -219,6 +219,8 @@ const dict = {
     commentsTitle: "Comments",
     noCommentsYet: "No comments yet. Be the first to share a tip!",
     commentPlaceholder: "Add a tip or comment...",
+    comboExistingAccount: "Combo with Existing Real Account (Sign In)",
+    guestDeviceSaved: "Saved to this device — upgrade or combo anytime",
   },
   km: {
     appSubtitle: "ចំណុចទេសចរណ៍ តំបន់សុវត្ថិភាព និងលេខសង្គ្រោះបន្ទាន់នៅកម្ពុជា",
@@ -419,6 +421,8 @@ const dict = {
     commentsTitle: "មតិយោបល់",
     noCommentsYet: "មិនទាន់មានមតិយោបល់ទេ។ ចែករំលែកបទពិសោធន៍របស់អ្នកមុនគេ!",
     commentPlaceholder: "សរសេរមតិយោបល់ ឬដំបូន្មាន...",
+    comboExistingAccount: "ផ្គួបជាមួយគណនីពិតដែលមានស្រាប់ (ចូលគណនី)",
+    guestDeviceSaved: "បានរក្សាទុកលើឧបករណ៍នេះ — អាចដំឡើង ឬផ្គួបជាមួយគណនីពិតគ្រប់ពេល",
   },
 } as const
 

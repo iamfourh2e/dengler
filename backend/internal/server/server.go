@@ -188,6 +188,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 		rootMux.HandleFunc("/v1/auth/register", handleRegisterHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/guest", handleGuestSignInHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/link", handleLinkSocialHTTP(deps.AuthSvc, deps.Config))
+		rootMux.HandleFunc("/v1/auth/combo", handleComboRealAccountHTTP(deps.AuthSvc, deps.BookmarkRepo, deps.Config))
 		rootMux.HandleFunc("/v1/users", handleListUsersHTTP(deps.AuthSvc))
 		rootMux.HandleFunc("/v1/users/", handleUpdateUserHTTP(deps.AuthSvc))
 	}
@@ -202,6 +203,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	}
 	rootMux.HandleFunc("/v1/popular-feed", handlePopularFeedHTTP(deps.CheckpointSvc, popRepo, deps.AuthSvc))
 	rootMux.HandleFunc("/v1/popular-feed/", handlePopularFeedHTTP(deps.CheckpointSvc, popRepo, deps.AuthSvc))
+	rootMux.HandleFunc("/v1/admin/auto-approve", handleAutoApproveSettingHTTP(deps.SubmissionSvc, deps.AuthSvc))
 	// Wrap gRPC-Gateway with ETag 304 support on GET /v1/map-bundle.
 	rootMux.Handle("/", etagMiddleware(gwMux))
 
@@ -389,7 +391,13 @@ func handleRegisterHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {
 			writeJSONError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		res, err := svc.Register(r.Context(), body.Email, body.Password, body.DisplayName, clientHost(r))
+		var res *auth.AuthResult
+		var err error
+		if p, status, _ := requireAuthHTTP(r, svc); status == http.StatusOK && p != nil && strings.HasSuffix(p.Email, "@guest.dengler.local") {
+			res, err = svc.UpgradeGuest(r.Context(), p.UserID, body.Email, body.Password, body.DisplayName)
+		} else {
+			res, err = svc.Register(r.Context(), body.Email, body.Password, body.DisplayName, clientHost(r))
+		}
 		if err != nil {
 			switch {
 			case errors.Is(err, auth.ErrRateLimited):
@@ -415,9 +423,10 @@ func handleGuestSignInHTTP(svc *auth.Service, cfg config.Config) http.HandlerFun
 		}
 		var body struct {
 			DisplayName string `json:"display_name"`
+			DeviceID    string `json:"device_id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		res, err := svc.GuestSignIn(r.Context(), body.DisplayName, clientHost(r))
+		res, err := svc.GuestSignIn(r.Context(), body.DisplayName, body.DeviceID, clientHost(r))
 		if err != nil {
 			if errors.Is(err, auth.ErrRateLimited) {
 				writeJSONError(w, http.StatusTooManyRequests, err.Error())
@@ -486,6 +495,85 @@ func handleLinkSocialHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc
 			return
 		}
 		writeAuthHTTP(w, cfg, res)
+	}
+}
+
+func handleComboRealAccountHTTP(svc *auth.Service, bmRepo bookmark.Repository, cfg config.Config) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var body struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+			IDToken  string `json:"id_token"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSONError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+
+		guestUserID := ""
+		if p, status, _ := requireAuthHTTP(r, svc); status == http.StatusOK && p != nil && strings.HasSuffix(p.Email, "@guest.dengler.local") {
+			guestUserID = p.UserID
+		}
+
+		var res *auth.AuthResult
+		var err error
+		if strings.TrimSpace(body.IDToken) != "" {
+			res, err = svc.GoogleSignIn(r.Context(), body.IDToken)
+		} else {
+			res, err = svc.Login(r.Context(), body.Email, body.Password, clientHost(r))
+		}
+		if err != nil {
+			switch {
+			case errors.Is(err, auth.ErrRateLimited):
+				writeJSONError(w, http.StatusTooManyRequests, err.Error())
+			default:
+				writeJSONError(w, http.StatusUnauthorized, "invalid email or password")
+			}
+			return
+		}
+
+		if guestUserID != "" && guestUserID != res.User.ID && bmRepo != nil {
+			if guestBookmarks, bmErr := bmRepo.ListByUser(r.Context(), guestUserID); bmErr == nil && len(guestBookmarks) > 0 {
+				_, _ = bmRepo.AddMany(r.Context(), res.User.ID, guestBookmarks)
+			}
+		}
+
+		writeAuthHTTP(w, cfg, res)
+	}
+}
+
+func handleAutoApproveSettingHTTP(subSvc *submission.Service, authSvc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if subSvc == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "submission service unavailable")
+			return
+		}
+		if _, status, msg := requireAdminHTTP(r, authSvc); status != http.StatusOK {
+			writeJSONError(w, status, msg)
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"auto_approve": subSvc.IsAutoApprove()})
+		case http.MethodPost:
+			var body struct {
+				AutoApprove bool `json:"auto_approve"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid request body")
+				return
+			}
+			subSvc.SetAutoApprove(body.AutoApprove)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]bool{"auto_approve": subSvc.IsAutoApprove()})
+		default:
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
 	}
 }
 

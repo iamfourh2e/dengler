@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -152,8 +154,8 @@ func (s *Service) Register(ctx context.Context, email, password, displayName, ra
 	return s.issueSession(ctx, user)
 }
 
-// GuestSignIn creates a temporary USER session with no password or external OAuth required.
-func (s *Service) GuestSignIn(ctx context.Context, displayName, rateLimitKey string) (*AuthResult, error) {
+// GuestSignIn creates or reuses a device-bound USER session with no password or external OAuth required.
+func (s *Service) GuestSignIn(ctx context.Context, displayName, deviceID, rateLimitKey string) (*AuthResult, error) {
 	if !s.loginLimiter.Allow("guest:" + rateLimitKey) {
 		return nil, ErrRateLimited
 	}
@@ -162,9 +164,37 @@ func (s *Service) GuestSignIn(ctx context.Context, displayName, rateLimitKey str
 	if name == "" {
 		name = "Guest Traveler"
 	}
-	guestID := uuid.NewString()[:8]
+
+	cleanDeviceID := strings.TrimSpace(deviceID)
+	var guestEmail string
+	if cleanDeviceID != "" {
+		sum := sha256.Sum256([]byte(cleanDeviceID))
+		guestEmail = fmt.Sprintf("guest-%s@guest.dengler.local", hex.EncodeToString(sum[:6]))
+		if existing, err := s.repo.GetUserByEmail(ctx, guestEmail); err == nil && existing != nil && existing.IsActive {
+			changed := false
+			if existing.DeviceID == "" {
+				existing.DeviceID = cleanDeviceID
+				changed = true
+			}
+			if displayName != "" && (existing.DisplayName == "" || existing.DisplayName == "Guest Traveler") {
+				existing.DisplayName = name
+				changed = true
+			}
+			if changed {
+				if updated, upErr := s.repo.UpsertUser(ctx, existing); upErr == nil {
+					existing = updated
+				}
+			}
+			return s.issueSession(ctx, existing)
+		}
+	} else {
+		guestID := uuid.NewString()[:8]
+		guestEmail = fmt.Sprintf("guest-%s@guest.dengler.local", guestID)
+	}
+
 	user, err := s.repo.UpsertUser(ctx, &User{
-		Email:       fmt.Sprintf("guest-%s@guest.dengler.local", guestID),
+		Email:       guestEmail,
+		DeviceID:    cleanDeviceID,
 		DisplayName: name,
 		Role:        RoleUser,
 		IsActive:    true,
@@ -173,6 +203,49 @@ func (s *Service) GuestSignIn(ctx context.Context, displayName, rateLimitKey str
 		return nil, err
 	}
 	return s.issueSession(ctx, user)
+}
+
+// UpgradeGuest converts an active Guest account in-place into a permanent email/password account,
+// preserving the user's ID, bookmarks, likes, comments, and submissions.
+func (s *Service) UpgradeGuest(ctx context.Context, currentUserID, email, password, displayName string) (*AuthResult, error) {
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if !strings.Contains(normEmail, "@") || len(password) < 6 {
+		return nil, fmt.Errorf("%w: valid email and password (min 6 chars) required", ErrInvalidInput)
+	}
+
+	if existing, err := s.repo.GetUserByEmail(ctx, normEmail); err == nil && existing != nil && existing.ID != currentUserID {
+		return nil, ErrEmailExists
+	} else if err != nil && !errors.Is(err, ErrUserNotFound) {
+		return nil, err
+	}
+
+	currentUser, err := s.repo.GetUserByID(ctx, currentUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	hash, err := HashPassword(password)
+	if err != nil {
+		return nil, fmt.Errorf("hash password: %w", err)
+	}
+
+	name := strings.TrimSpace(displayName)
+	if name == "" {
+		if currentUser.DisplayName != "" && currentUser.DisplayName != "Guest Traveler" {
+			name = currentUser.DisplayName
+		} else {
+			name = strings.Split(normEmail, "@")[0]
+		}
+	}
+
+	currentUser.Email = normEmail
+	currentUser.PasswordHash = hash
+	currentUser.DisplayName = name
+	updated, err := s.repo.UpsertUser(ctx, currentUser)
+	if err != nil {
+		return nil, err
+	}
+	return s.issueSession(ctx, updated)
 }
 
 func (s *Service) GoogleSignIn(ctx context.Context, rawIDToken string) (*AuthResult, error) {

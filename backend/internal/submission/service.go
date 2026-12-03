@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dengler/backend/internal/auth"
@@ -15,11 +16,12 @@ import (
 )
 
 type Service struct {
-	repo       Repository
-	cpSvc      *checkpoint.Service
-	szSvc      *safetyzone.Service
-	rateLimit  *auth.SlidingWindowLimiter
-	now        func() time.Time
+	repo        Repository
+	cpSvc       *checkpoint.Service
+	szSvc       *safetyzone.Service
+	rateLimit   *auth.SlidingWindowLimiter
+	autoApprove atomic.Bool
+	now         func() time.Time
 }
 
 func NewService(repo Repository, cpSvc *checkpoint.Service, szSvc *safetyzone.Service) *Service {
@@ -30,6 +32,14 @@ func NewService(repo Repository, cpSvc *checkpoint.Service, szSvc *safetyzone.Se
 		rateLimit: auth.NewSlidingWindowLimiter(60, time.Hour),
 		now:       func() time.Time { return time.Now().UTC() },
 	}
+}
+
+func (s *Service) SetAutoApprove(enabled bool) {
+	s.autoApprove.Store(enabled)
+}
+
+func (s *Service) IsAutoApprove() bool {
+	return s.autoApprove.Load()
 }
 
 type CreateInput struct {
@@ -99,6 +109,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Submission, erro
 	}
 	if err := s.repo.Create(ctx, sub); err != nil {
 		return nil, err
+	}
+	if s.IsAutoApprove() {
+		if approved, appErr := s.Approve(ctx, sub.ID, "system:auto-approve", nil, "Auto-approved on submission", "COMMUNITY_REPORTED"); appErr == nil && approved != nil {
+			return approved, nil
+		}
 	}
 	return sub, nil
 }

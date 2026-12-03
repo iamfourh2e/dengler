@@ -45,6 +45,7 @@ type User struct {
 	ID           string    `bson:"_id" json:"id"`
 	Email        string    `bson:"email" json:"email"`
 	GoogleSub    string    `bson:"google_sub,omitempty" json:"google_sub,omitempty"`
+	DeviceID     string    `bson:"device_id,omitempty" json:"device_id,omitempty"`
 	PasswordHash string    `bson:"password_hash,omitempty" json:"-"`
 	DisplayName  string    `bson:"display_name" json:"display_name"`
 	AvatarURL    string    `bson:"avatar_url,omitempty" json:"avatar_url,omitempty"`
