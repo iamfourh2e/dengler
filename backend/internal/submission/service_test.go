@@ -132,3 +132,52 @@ func TestUpdateCheckpointSubmissionPersistsSignalAccessAndFacilities(t *testing.
 		t.Fatalf("expected existing SignalCoverage preserved when nil, got %+v", got3.SignalCoverage)
 	}
 }
+
+func TestSubmissionKeysetCursorPagination(t *testing.T) {
+	ctx := context.Background()
+	cpSvc := checkpoint.NewService(checkpoint.NewMemoryRepository())
+	szSvc := safetyzone.NewService(safetyzone.NewMemoryRepository())
+	subSvc := NewService(NewMemoryRepository(), cpSvc, szSvc)
+
+	for i := 0; i < 5; i++ {
+		if _, err := subSvc.Create(ctx, CreateInput{
+			Type:     TypeNewCheckpoint,
+			Province: "KAMPOT",
+			Payload: Payload{
+				Name:     domain.LocalizedText{EN: "Spot"},
+				Location: &domain.GeoJSONPoint{Type: "Point", Coordinates: [2]float64{104.18, 10.61}},
+			},
+			ClientKey: "cursor-test",
+		}); err != nil {
+			t.Fatalf("create submission %d: %v", i, err)
+		}
+	}
+
+	seen := map[string]bool{}
+	token := ""
+	pages := 0
+	for {
+		items, nextToken, _, err := subSvc.List(ctx, ListFilter{PageSize: 2}, token)
+		if err != nil {
+			t.Fatalf("list page %d: %v", pages, err)
+		}
+		pages++
+		for _, it := range items {
+			if seen[it.ID] {
+				t.Fatalf("duplicate submission id %s across cursor pages", it.ID)
+			}
+			seen[it.ID] = true
+		}
+		if nextToken == "" {
+			break
+		}
+		token = nextToken
+	}
+
+	if len(seen) != 5 {
+		t.Fatalf("expected 5 unique submissions across pages, got %d", len(seen))
+	}
+	if pages != 3 {
+		t.Fatalf("expected 3 pages of size 2 for 5 items, got %d", pages)
+	}
+}

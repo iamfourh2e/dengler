@@ -83,15 +83,24 @@ func (r *MongoRepository) List(ctx context.Context, filter ListFilter) ([]*Check
 		return nil, 0, err
 	}
 
-	findOpts := options.Find().SetSort(bson.D{{Key: "updated_at", Value: -1}})
+	findQuery := q
+	if filter.CursorUpdatedAt != nil && filter.CursorID != "" {
+		cursorCond := bson.M{"$or": bson.A{
+			bson.M{"updated_at": bson.M{"$lt": *filter.CursorUpdatedAt}},
+			bson.M{"updated_at": *filter.CursorUpdatedAt, "_id": bson.M{"$lt": filter.CursorID}},
+		}}
+		findQuery = bson.M{"$and": bson.A{q, cursorCond}}
+	}
+
+	findOpts := options.Find().SetSort(bson.D{{Key: "updated_at", Value: -1}, {Key: "_id", Value: -1}})
 	if filter.PageSize > 0 {
 		findOpts.SetLimit(int64(filter.PageSize))
 	}
-	if filter.Offset > 0 {
+	if filter.CursorUpdatedAt == nil && filter.Offset > 0 {
 		findOpts.SetSkip(int64(filter.Offset))
 	}
 
-	cur, err := r.col.Find(ctx, q, findOpts)
+	cur, err := r.col.Find(ctx, findQuery, findOpts)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -208,14 +217,28 @@ func (r *MemoryRepository) List(_ context.Context, filter ListFilter) ([]*Checkp
 	}
 
 	sort.Slice(matched, func(i, j int) bool {
+		if matched[i].UpdatedAt.Equal(matched[j].UpdatedAt) {
+			return matched[i].ID > matched[j].ID
+		}
 		return matched[i].UpdatedAt.After(matched[j].UpdatedAt)
 	})
 
 	total := int64(len(matched))
-	if filter.Offset >= len(matched) {
-		return []*Checkpoint{}, total, nil
+	if filter.CursorUpdatedAt != nil && filter.CursorID != "" {
+		filtered := matched[:0]
+		for _, item := range matched {
+			if item.UpdatedAt.Before(*filter.CursorUpdatedAt) ||
+				(item.UpdatedAt.Equal(*filter.CursorUpdatedAt) && item.ID < filter.CursorID) {
+				filtered = append(filtered, item)
+			}
+		}
+		matched = filtered
+	} else if filter.Offset > 0 {
+		if filter.Offset >= len(matched) {
+			return []*Checkpoint{}, total, nil
+		}
+		matched = matched[filter.Offset:]
 	}
-	matched = matched[filter.Offset:]
 	if filter.PageSize > 0 && len(matched) > filter.PageSize {
 		matched = matched[:filter.PageSize]
 	}

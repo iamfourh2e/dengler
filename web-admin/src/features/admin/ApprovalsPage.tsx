@@ -1,25 +1,29 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CheckCircle2, Eye, ShieldCheck, Sparkles, Users, XCircle } from "lucide-react"
+import { CheckCircle2, ChevronLeft, ChevronRight, Eye, ShieldCheck, Sparkles, Users, XCircle } from "lucide-react"
 import { API_BASE, api } from "@/api/client"
 import { useApproveSubmission, useRejectSubmission, useSubmissions } from "@/api/queries"
 import {
   CATEGORIES,
+  PROVINCES,
   formatEnumLabel,
   type AccessType,
   type CheckpointCategory,
   type Facility,
   type GeoPoint,
+  type Province,
   type SafetyLevel,
   type SignalCoverage,
   type Submission,
   type SubmissionStatus,
+  type SubmissionType,
   type TrustLevel,
 } from "@/api/types"
 import { CambodiaMap } from "@/components/CambodiaMap"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { useLocale } from "@/lib/i18n"
 import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -89,8 +93,24 @@ const SAFETY_LABELS: Record<SafetyLevel, string> = {
 
 export function ApprovalsPage() {
   const qc = useQueryClient()
+  const { locale } = useLocale()
+  const isKm = locale === "km"
   const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "ALL">("ALL")
-  const { data, isLoading } = useSubmissions(statusFilter === "ALL" ? undefined : statusFilter)
+  const [typeFilter, setTypeFilter] = useState<SubmissionType | "ALL">("ALL")
+  const [provinceFilter, setProvinceFilter] = useState<Province | "ALL">("ALL")
+  const [pageSize, setPageSize] = useState<number>(25)
+  const [tokenStack, setTokenStack] = useState<string[]>([""])
+  const currentPageToken = tokenStack[tokenStack.length - 1] ?? ""
+
+  const resetPagination = () => setTokenStack([""])
+
+  const { data, isLoading, isFetching } = useSubmissions({
+    status: statusFilter === "ALL" ? undefined : statusFilter,
+    type: typeFilter === "ALL" ? undefined : typeFilter,
+    province: provinceFilter === "ALL" ? undefined : provinceFilter,
+    pageSize,
+    pageToken: currentPageToken || undefined,
+  })
   const { data: autoApproveData } = useQuery({
     queryKey: ["admin", "auto-approve"],
     queryFn: () => api.getAutoApproveSetting(),
@@ -133,6 +153,8 @@ export function ApprovalsPage() {
   const [savingLive, setSavingLive] = useState(false)
 
   const submissions = data?.submissions ?? []
+  const nextPageToken = data?.next_page_token ?? ""
+  const pageNumber = tokenStack.length
 
   const openReview = (sub: Submission) => {
     const parsedMeta = parseNotesMetadata(sub.payload?.notes?.en)
@@ -272,11 +294,17 @@ export function ApprovalsPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Approval Queue &amp; Community Feed</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {isKm ? "ជួរត្រួតពិនិត្យ និងសំណើសហគមន៍" : "Approval Queue & Community Feed"}
+          </h1>
           <p className="text-sm text-muted-foreground">
             {autoApproveEnabled
-              ? "Auto-Approve is ON — new community submissions publish immediately so Admin can review and refine them anytime."
-              : "Review and refine incoming tourist & local guide requests before publishing to the live map."}
+              ? isKm
+                ? "អនុម័តស្វ័យប្រវត្តិកំពុងបើក — សំណើថ្មីនឹងផ្សព្វផ្សាយភ្លាមៗ ហើយ Admin អាចកែសម្រួលបានគ្រប់ពេល។"
+                : "Auto-Approve is ON — new community submissions publish immediately so Admin can review and refine them anytime."
+              : isKm
+                ? "ត្រួតពិនិត្យ និងកែសម្រួលសំណើពីអ្នកទេសចរ និងមគ្គុទ្ទេសក៍ មុនពេលផ្សព្វផ្សាយលើផែនទី។"
+                : "Review and refine incoming tourist & local guide requests before publishing to the live map."}
           </p>
         </div>
 
@@ -290,94 +318,222 @@ export function ApprovalsPage() {
             className="gap-1.5"
           >
             <Sparkles className="size-3.5" />
-            Auto-Approve: {autoApproveEnabled ? "ON" : "OFF"}
+            {isKm ? "អនុម័តស្វ័យប្រវត្តិ" : "Auto-Approve"}: {autoApproveEnabled ? "ON" : "OFF"}
           </Button>
           <Select
             value={statusFilter}
-            onValueChange={(v) => setStatusFilter((v ?? "ALL") as SubmissionStatus | "ALL")}
+            onValueChange={(v) => {
+              setStatusFilter((v ?? "ALL") as SubmissionStatus | "ALL")
+              resetPagination()
+            }}
           >
-            <SelectTrigger className="w-48">
+            <SelectTrigger className="w-40">
               <SelectValue>{STATUS_LABELS[statusFilter]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All Requests</SelectItem>
-              <SelectItem value="SUBMISSION_STATUS_PENDING">Pending Review</SelectItem>
-              <SelectItem value="SUBMISSION_STATUS_APPROVED">Approved</SelectItem>
-              <SelectItem value="SUBMISSION_STATUS_REJECTED">Rejected</SelectItem>
+              <SelectItem value="ALL">{isKm ? "សំណើទាំងអស់" : "All Requests"}</SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_PENDING">{isKm ? "រង់ចាំត្រួតពិនិត្យ" : "Pending Review"}</SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_APPROVED">{isKm ? "បានអនុម័ត" : "Approved"}</SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_REJECTED">{isKm ? "បានបដិសេធ" : "Rejected"}</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={typeFilter}
+            onValueChange={(v) => {
+              setTypeFilter((v ?? "ALL") as SubmissionType | "ALL")
+              resetPagination()
+            }}
+          >
+            <SelectTrigger className="w-44">
+              <SelectValue>
+                {typeFilter === "ALL"
+                  ? isKm
+                    ? "គ្រប់ប្រភេទសំណើ"
+                    : "All Types"
+                  : formatEnumLabel(typeFilter)}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{isKm ? "គ្រប់ប្រភេទសំណើ" : "All Types"}</SelectItem>
+              <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">{isKm ? "ទីតាំងថ្មី" : "New Checkpoint"}</SelectItem>
+              <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">{isKm ? "កែប្រែទីតាំង" : "Update Checkpoint"}</SelectItem>
+              <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">{isKm ? "តំបន់សុវត្ថិភាពថ្មី" : "New Safety Zone"}</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={provinceFilter}
+            onValueChange={(v) => {
+              setProvinceFilter((v ?? "ALL") as Province | "ALL")
+              resetPagination()
+            }}
+          >
+            <SelectTrigger className="w-40">
+              <SelectValue>
+                {provinceFilter === "ALL"
+                  ? isKm
+                    ? "គ្រប់ខេត្ត/រាជធានី"
+                    : "All Provinces"
+                  : (() => {
+                      const p = PROVINCES.find((x) => x.value === provinceFilter)
+                      return p ? (isKm ? p.km : p.label) : formatEnumLabel(provinceFilter)
+                    })()}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">{isKm ? "គ្រប់ខេត្ត/រាជធានី" : "All Provinces"}</SelectItem>
+              {PROVINCES.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {isKm ? p.km : p.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
       </div>
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Incoming Submissions ({submissions.length})</CardTitle>
-          <CardDescription>
-            Pending items are isolated from <code>GET /v1/map-bundle</code> until explicitly approved.
-          </CardDescription>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle className="text-base">
+              {isKm ? "សំណើដែលទទួលបាន" : "Incoming Submissions"} ({submissions.length}
+              {nextPageToken ? "+" : ""})
+            </CardTitle>
+            <CardDescription>
+              {isKm
+                ? "ទំព័រទី " + pageNumber + " · ប្រើ Cursor Pagination ដើម្បីគ្រប់គ្រងទិន្នន័យរាប់លានបានលឿន។"
+                : `Page ${pageNumber} · Keyset cursor pagination keeps queries fast even at 1,000,000+ records.`}
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span>{isKm ? "បង្ហាញក្នុងមួយទំព័រ:" : "Rows:"}</span>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(v) => {
+                const n = Number(v)
+                if (n > 0) {
+                  setPageSize(n)
+                  resetPagination()
+                }
+              }}
+            >
+              <SelectTrigger className="h-8 w-20 text-xs">
+                <SelectValue>{pageSize}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {[25, 50, 100, 200].map((n) => (
+                  <SelectItem key={n} value={String(n)}>
+                    {n}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Type</TableHead>
-                <TableHead>Proposed Name / Area</TableHead>
-                <TableHead>Province</TableHead>
-                <TableHead>Safety</TableHead>
-                <TableHead>Submitter</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="text-right">Action</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {submissions.map((sub) => (
-                <TableRow key={sub.id}>
-                  <TableCell>
-                    <Badge variant="outline">{formatEnumLabel(sub.type)}</Badge>
-                  </TableCell>
-                  <TableCell className="font-medium">{sub.payload?.name?.en || "(Safety Update)"}</TableCell>
-                  <TableCell>{formatEnumLabel(sub.province)}</TableCell>
-                  <TableCell>
-                    {sub.payload?.safety_level ? (
-                      <SafetyBadge level={sub.payload.safety_level} />
-                    ) : (
-                      "—"
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {sub.submitter?.name || "Anonymous"}
-                    {sub.submitter?.contact ? ` · ${sub.submitter.contact}` : ""}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      variant={
-                        sub.status === "SUBMISSION_STATUS_APPROVED"
-                          ? "default"
-                          : sub.status === "SUBMISSION_STATUS_REJECTED"
-                            ? "destructive"
-                            : "secondary"
-                      }
-                    >
-                      {formatEnumLabel(sub.status)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button size="sm" variant="outline" onClick={() => openReview(sub)}>
-                      <Eye className="mr-1.5 size-3.5" />
-                      Review
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!isLoading && submissions.length === 0 && (
+        <CardContent className="space-y-4">
+          <div className="w-full overflow-x-auto">
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                    No submissions in this queue.
-                  </TableCell>
+                  <TableHead>{isKm ? "ប្រភេទ" : "Type"}</TableHead>
+                  <TableHead>{isKm ? "ឈ្មោះទីតាំង / តំបន់" : "Proposed Name / Area"}</TableHead>
+                  <TableHead>{isKm ? "ខេត្ត/រាជធានី" : "Province"}</TableHead>
+                  <TableHead>{isKm ? "សុវត្ថិភាព" : "Safety"}</TableHead>
+                  <TableHead>{isKm ? "អ្នកស្នើ" : "Submitter"}</TableHead>
+                  <TableHead>{isKm ? "ស្ថានភាព" : "Status"}</TableHead>
+                  <TableHead className="text-right">{isKm ? "សកម្មភាព" : "Action"}</TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {submissions.map((sub) => (
+                  <TableRow key={sub.id}>
+                    <TableCell className="whitespace-nowrap">
+                      <Badge variant="outline">{formatEnumLabel(sub.type)}</Badge>
+                    </TableCell>
+                    <TableCell className="max-w-[200px] truncate font-medium">
+                      {sub.payload?.name?.en || "(Safety Update)"}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {(() => {
+                        const p = PROVINCES.find((x) => x.value === sub.province)
+                        return p ? (isKm ? p.km : p.label) : formatEnumLabel(sub.province)
+                      })()}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {sub.payload?.safety_level ? (
+                        <SafetyBadge level={sub.payload.safety_level} locale={locale} />
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="max-w-[180px] truncate text-xs text-muted-foreground">
+                      {sub.submitter?.name || "Anonymous"}
+                      {sub.submitter?.contact ? ` · ${sub.submitter.contact}` : ""}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      <Badge
+                        variant={
+                          sub.status === "SUBMISSION_STATUS_APPROVED"
+                            ? "default"
+                            : sub.status === "SUBMISSION_STATUS_REJECTED"
+                              ? "destructive"
+                              : "secondary"
+                        }
+                      >
+                        {formatEnumLabel(sub.status)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <Button size="sm" variant="outline" onClick={() => openReview(sub)}>
+                        <Eye className="mr-1.5 size-3.5" />
+                        {isKm ? "ពិនិត្យ" : "Review"}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!isLoading && submissions.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
+                      {isKm ? "មិនមានសំណើនៅក្នុងជួរនេះទេ។" : "No submissions in this queue."}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
+            <span>
+              {isKm
+                ? `ទំព័រទី ${pageNumber} · បង្ហាញ ${submissions.length} ធាតុ`
+                : `Page ${pageNumber} · Showing ${submissions.length} items`}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pageNumber <= 1 || isFetching}
+                onClick={() => setTokenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))}
+              >
+                <ChevronLeft className="mr-1 size-3.5" />
+                {isKm ? "មុន" : "Previous"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!nextPageToken || isFetching}
+                onClick={() => {
+                  if (nextPageToken) setTokenStack((prev) => [...prev, nextPageToken])
+                }}
+              >
+                {isKm ? "បន្ទាប់" : "Next"}
+                <ChevronRight className="ml-1 size-3.5" />
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
 
@@ -538,7 +694,7 @@ export function ApprovalsPage() {
                     <KhmerSongPicker
                       value={editSong}
                       onChange={setEditSong}
-                      locale="km"
+                      locale={locale}
                       disabled={!canEdit}
                       onError={(msg) => setReviewError(msg)}
                     />
@@ -588,7 +744,7 @@ export function ApprovalsPage() {
                   <SignalCoveragePicker
                     value={editSignal}
                     onChange={setEditSignal}
-                    locale="km"
+                    locale={locale}
                     disabled={!canEdit}
                   />
                 )}

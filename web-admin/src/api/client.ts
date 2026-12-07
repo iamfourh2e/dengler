@@ -184,19 +184,31 @@ export const api = {
   },
 
   // Checkpoints
-  async listCheckpoints(params?: { includeUnpublished?: boolean; search?: string }): Promise<{
+  async listCheckpoints(params?: {
+    includeUnpublished?: boolean
+    search?: string
+    province?: Province
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{
     checkpoints: Checkpoint[]
+    next_page_token: string
     total_count: number
   }> {
     const qs = new URLSearchParams()
     if (params?.includeUnpublished) qs.set("include_unpublished", "true")
     if (params?.search) qs.set("search", params.search)
-    qs.set("page_size", "200")
-    const data = await request<{ checkpoints?: Checkpoint[]; total_count?: string | number }>(
-      `/v1/checkpoints?${qs.toString()}`
-    )
+    if (params?.province) qs.set("province", params.province)
+    qs.set("page_size", String(params?.pageSize ?? 50))
+    if (params?.pageToken) qs.set("page_token", params.pageToken)
+    const data = await request<{
+      checkpoints?: Checkpoint[]
+      next_page_token?: string
+      total_count?: string | number
+    }>(`/v1/checkpoints?${qs.toString()}`)
     return {
       checkpoints: data.checkpoints ?? [],
+      next_page_token: data.next_page_token ?? "",
       total_count: Number(data.total_count ?? 0),
     }
   },
@@ -341,17 +353,30 @@ export const api = {
     return data.submission
   },
 
-  async listSubmissions(status?: SubmissionStatus): Promise<{
+  async listSubmissions(params?: {
+    status?: SubmissionStatus
+    type?: SubmissionType
+    province?: Province
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{
     submissions: Submission[]
+    next_page_token: string
     pending_count: number
   }> {
-    const qs = new URLSearchParams({ page_size: "100" })
-    if (status) qs.set("status", status)
-    const data = await request<{ submissions?: Submission[]; pending_count?: string | number }>(
-      `/v1/submissions?${qs.toString()}`
-    )
+    const qs = new URLSearchParams({ page_size: String(params?.pageSize ?? 50) })
+    if (params?.status) qs.set("status", params.status)
+    if (params?.type) qs.set("type", params.type)
+    if (params?.province) qs.set("province", params.province)
+    if (params?.pageToken) qs.set("page_token", params.pageToken)
+    const data = await request<{
+      submissions?: Submission[]
+      next_page_token?: string
+      pending_count?: string | number
+    }>(`/v1/submissions?${qs.toString()}`)
     return {
       submissions: data.submissions ?? [],
+      next_page_token: data.next_page_token ?? "",
       pending_count: Number(data.pending_count ?? 0),
     }
   },

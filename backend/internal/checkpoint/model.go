@@ -105,4 +105,6 @@ type ListFilter struct {
 	Search             string
 	PageSize           int
 	Offset             int
+	CursorUpdatedAt    *time.Time
+	CursorID           string
 }

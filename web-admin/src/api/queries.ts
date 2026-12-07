@@ -19,9 +19,30 @@ export const queryKeys = {
   users: ["admin", "users"] as const,
   comments: (checkpointId: string) => ["checkpoint-comments", checkpointId] as const,
   mapBundle: (province?: Province) => ["map-bundle", province ?? "ALL"] as const,
-  checkpoints: (search?: string) => ["checkpoints", search ?? ""] as const,
+  checkpoints: (params?: { search?: string; province?: Province; pageSize?: number; pageToken?: string }) =>
+    [
+      "checkpoints",
+      params?.search ?? "",
+      params?.province ?? "ALL",
+      params?.pageSize ?? 50,
+      params?.pageToken ?? "",
+    ] as const,
   safetyZones: ["safety-zones"] as const,
-  submissions: (status?: SubmissionStatus) => ["submissions", status ?? "ALL"] as const,
+  submissions: (params?: {
+    status?: SubmissionStatus
+    type?: SubmissionType
+    province?: Province
+    pageSize?: number
+    pageToken?: string
+  }) =>
+    [
+      "submissions",
+      params?.status ?? "ALL",
+      params?.type ?? "ALL",
+      params?.province ?? "ALL",
+      params?.pageSize ?? 50,
+      params?.pageToken ?? "",
+    ] as const,
   popularFeed: (tab: PopularFeedTab, province?: string) =>
     ["popular-feed", tab, province ?? "ALL"] as const,
 }
@@ -43,10 +64,23 @@ export function useMapBundle(province?: Province) {
   })
 }
 
-export function useAdminCheckpoints(search?: string) {
+export function useAdminCheckpoints(params?: {
+  search?: string
+  province?: Province
+  pageSize?: number
+  pageToken?: string
+}) {
   return useQuery({
-    queryKey: queryKeys.checkpoints(search),
-    queryFn: () => api.listCheckpoints({ includeUnpublished: true, search }),
+    queryKey: queryKeys.checkpoints(params),
+    queryFn: () =>
+      api.listCheckpoints({
+        includeUnpublished: true,
+        search: params?.search,
+        province: params?.province,
+        pageSize: params?.pageSize ?? 50,
+        pageToken: params?.pageToken,
+      }),
+    placeholderData: (prev) => prev,
   })
 }
 
@@ -57,10 +91,20 @@ export function useAdminSafetyZones() {
   })
 }
 
-export function useSubmissions(status?: SubmissionStatus, enabled = true) {
+export function useSubmissions(
+  params?: {
+    status?: SubmissionStatus
+    type?: SubmissionType
+    province?: Province
+    pageSize?: number
+    pageToken?: string
+  },
+  enabled = true
+) {
   return useQuery({
-    queryKey: queryKeys.submissions(status),
-    queryFn: () => api.listSubmissions(status),
+    queryKey: queryKeys.submissions(params),
+    queryFn: () => api.listSubmissions(params),
+    placeholderData: (prev) => prev,
     enabled,
   })
 }

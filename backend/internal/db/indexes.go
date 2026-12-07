@@ -32,6 +32,14 @@ func EnsureIndexes(ctx context.Context, database *mongo.Database) error {
 			Options: options.Index().SetName("idx_cp_filter"),
 		},
 		{
+			Keys: bson.D{
+				{Key: "deleted_at", Value: 1},
+				{Key: "updated_at", Value: -1},
+				{Key: "_id", Value: -1},
+			},
+			Options: options.Index().SetName("idx_cp_updated_id"),
+		},
+		{
 			Keys: bson.D{{Key: "slug", Value: 1}},
 			Options: options.Index().
 				SetName("idx_cp_slug_unique_active").
@@ -76,6 +84,30 @@ func EnsureIndexes(ctx context.Context, database *mongo.Database) error {
 				{Key: "created_at", Value: -1},
 			},
 			Options: options.Index().SetName("idx_sub_status_created"),
+		},
+		{
+			Keys: bson.D{
+				{Key: "status", Value: 1},
+				{Key: "created_at", Value: -1},
+				{Key: "_id", Value: -1},
+			},
+			Options: options.Index().SetName("idx_sub_status_created_id"),
+		},
+		{
+			Keys: bson.D{
+				{Key: "created_at", Value: -1},
+				{Key: "_id", Value: -1},
+			},
+			Options: options.Index().SetName("idx_sub_created_id"),
+		},
+		{
+			Keys: bson.D{
+				{Key: "province", Value: 1},
+				{Key: "status", Value: 1},
+				{Key: "created_at", Value: -1},
+				{Key: "_id", Value: -1},
+			},
+			Options: options.Index().SetName("idx_sub_prov_status_created_id"),
 		},
 		{
 			Keys: bson.D{

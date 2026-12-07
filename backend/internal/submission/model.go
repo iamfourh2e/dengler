@@ -154,9 +154,11 @@ func (s *Submission) ToProto() *denglerv1.Submission {
 }
 
 type ListFilter struct {
-	Status   string
-	Type     string
-	Province string
-	PageSize int
-	Offset   int
+	Status          string
+	Type            string
+	Province        string
+	PageSize        int
+	Offset          int
+	CursorCreatedAt *time.Time
+	CursorID        string
 }

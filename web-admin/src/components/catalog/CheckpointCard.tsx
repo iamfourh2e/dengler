@@ -1,7 +1,7 @@
 import { Bookmark, Clock, MapPin, ShieldCheck, ThumbsUp, Users } from "lucide-react"
+import { API_BASE } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { t } from "@/lib/i18n"
 import { CATEGORIES, PROVINCES, formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
@@ -10,6 +10,7 @@ export interface CheckpointCardProps {
   checkpoint: Checkpoint
   locale?: Locale
   isBookmarked?: boolean
+  isSelected?: boolean
   onAction?: (action: "open_checkpoint" | "toggle_bookmark", payload: { id: string }) => void
 }
 
@@ -18,6 +19,7 @@ export function CheckpointCard({
   checkpoint,
   locale = "en",
   isBookmarked = false,
+  isSelected = false,
   onAction,
 }: CheckpointCardProps) {
   const verifiedDate = checkpoint.safety?.last_verified_at
@@ -38,58 +40,92 @@ export function CheckpointCard({
       : categoryObj.label
     : formatEnumLabel(checkpoint.category)
 
+  const rawPhoto = checkpoint.photos?.[0]?.url
+  const thumbUrl = rawPhoto
+    ? rawPhoto.startsWith("http") || rawPhoto.startsWith("data:")
+      ? rawPhoto
+      : `${API_BASE}${rawPhoto.startsWith("/") ? "" : "/"}${rawPhoto}`
+    : null
+
   return (
-    <Card
-      className="cursor-pointer transition hover:shadow-md"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={() => onAction?.("open_checkpoint", { id: checkpoint.id })}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault()
+          onAction?.("open_checkpoint", { id: checkpoint.id })
+        }
+      }}
+      className={`group cursor-pointer rounded-2xl border p-3.5 transition-all ${
+        isSelected
+          ? "border-primary/60 bg-primary/5 shadow-sm ring-1 ring-primary/20"
+          : "border-border/70 bg-card/90 hover:border-primary/35 hover:bg-accent/30 hover:shadow-sm"
+      }`}
     >
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <CardTitle className="truncate text-base">{localize(checkpoint.name, locale)}</CardTitle>
-            <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-              <MapPin className="size-3" />
-              {provinceLabel} · {categoryLabel}
-            </p>
-          </div>
-          <Button
-            size="icon"
-            variant={isBookmarked ? "default" : "ghost"}
-            className="size-8 shrink-0"
-            onClick={(e) => {
-              e.stopPropagation()
-              onAction?.("toggle_bookmark", { id: checkpoint.id })
-            }}
-            aria-label="Toggle bookmark"
-          >
-            <Bookmark className={`size-4 ${isBookmarked ? "fill-current" : ""}`} />
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <SafetyBadge level={checkpoint.safety.status} isStale={checkpoint.safety.is_stale} locale={locale} />
-          <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
-            {isVerifiedTrust ? <ShieldCheck className="size-3 text-emerald-600" /> : <Users className="size-3 text-blue-600" />}
-            {isVerifiedTrust ? t(locale, "verified") : t(locale, "communityReported")}
-          </Badge>
-          {confirms > 0 && (
-            <Badge variant="outline" className="gap-1 text-[11px] font-normal">
-              <ThumbsUp className="size-3" />
-              {confirms}
-            </Badge>
-          )}
-          <Badge variant="outline" className="gap-1 text-[11px] font-normal">
-            <Clock className="size-3" />
-            {verifiedDate}
-          </Badge>
-        </div>
-        {checkpoint.safety.summary?.en && (
-          <p className="line-clamp-2 text-xs text-muted-foreground">
-            {localize(checkpoint.safety.summary, locale)}
-          </p>
+      <div className="flex items-start gap-3">
+        {thumbUrl && (
+          <img
+            src={thumbUrl}
+            alt={localize(checkpoint.name, locale)}
+            loading="lazy"
+            className="size-12 shrink-0 rounded-xl border border-border/60 object-cover"
+          />
         )}
-      </CardContent>
-    </Card>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="truncate py-0.5 text-[15px] leading-snug font-semibold tracking-tight text-foreground">
+                {localize(checkpoint.name, locale)}
+              </h3>
+              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                <MapPin className="size-3 shrink-0" />
+                <span className="truncate">
+                  {provinceLabel} · {categoryLabel}
+                </span>
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant={isBookmarked ? "default" : "ghost"}
+              className="size-7.5 shrink-0 rounded-full"
+              onClick={(e) => {
+                e.stopPropagation()
+                onAction?.("toggle_bookmark", { id: checkpoint.id })
+              }}
+              aria-label="Toggle bookmark"
+            >
+              <Bookmark className={`size-3.5 ${isBookmarked ? "fill-current" : ""}`} />
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <SafetyBadge level={checkpoint.safety.status} isStale={checkpoint.safety.is_stale} locale={locale} />
+        <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
+          {isVerifiedTrust ? <ShieldCheck className="size-3 text-emerald-600" /> : <Users className="size-3 text-blue-600" />}
+          {isVerifiedTrust ? t(locale, "verified") : t(locale, "communityReported")}
+        </Badge>
+        {confirms > 0 && (
+          <Badge variant="outline" className="gap-1 text-[11px] font-normal">
+            <ThumbsUp className="size-3" />
+            {confirms}
+          </Badge>
+        )}
+        <Badge variant="outline" className="gap-1 text-[11px] font-normal text-muted-foreground">
+          <Clock className="size-3" />
+          {verifiedDate}
+        </Badge>
+      </div>
+
+      {checkpoint.safety.summary?.en && (
+        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+          {localize(checkpoint.safety.summary, locale)}
+        </p>
+      )}
+    </div>
   )
 }

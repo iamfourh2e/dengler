@@ -122,6 +122,23 @@ func (s *Service) GetByID(ctx context.Context, id string) (*Submission, error) {
 	return s.repo.GetByID(ctx, id)
 }
 
+func parseSubmissionCursor(token string) (*time.Time, string, bool) {
+	if !strings.HasPrefix(token, "cur:") {
+		return nil, "", false
+	}
+	rest := strings.TrimPrefix(token, "cur:")
+	parts := strings.SplitN(rest, ":", 2)
+	if len(parts) != 2 || parts[1] == "" {
+		return nil, "", false
+	}
+	ns, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return nil, "", false
+	}
+	t := time.Unix(0, ns).UTC()
+	return &t, parts[1], true
+}
+
 func (s *Service) List(ctx context.Context, filter ListFilter, pageToken string) ([]*Submission, string, int64, error) {
 	if filter.PageSize <= 0 {
 		filter.PageSize = 50
@@ -129,18 +146,26 @@ func (s *Service) List(ctx context.Context, filter ListFilter, pageToken string)
 	if filter.PageSize > 200 {
 		filter.PageSize = 200
 	}
+	pageSize := filter.PageSize
 	if pageToken != "" {
-		if offset, err := strconv.Atoi(pageToken); err == nil && offset >= 0 {
+		if curTime, curID, ok := parseSubmissionCursor(pageToken); ok {
+			filter.CursorCreatedAt = curTime
+			filter.CursorID = curID
+		} else if offset, err := strconv.Atoi(pageToken); err == nil && offset >= 0 {
 			filter.Offset = offset
 		}
 	}
-	items, pendingCount, total, err := s.repo.List(ctx, filter)
+	// Request one extra row so we know if another page exists in O(1) without Skip().
+	filter.PageSize = pageSize + 1
+	items, pendingCount, _, err := s.repo.List(ctx, filter)
 	if err != nil {
 		return nil, "", 0, err
 	}
 	var nextToken string
-	if int64(filter.Offset+len(items)) < total {
-		nextToken = strconv.Itoa(filter.Offset + len(items))
+	if len(items) > pageSize {
+		items = items[:pageSize]
+		last := items[len(items)-1]
+		nextToken = fmt.Sprintf("cur:%d:%s", last.CreatedAt.UTC().UnixNano(), last.ID)
 	}
 	return items, nextToken, pendingCount, nil
 }

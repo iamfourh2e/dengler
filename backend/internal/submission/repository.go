@@ -56,24 +56,41 @@ func (r *MongoRepository) List(ctx context.Context, filter ListFilter) ([]*Submi
 		q["province"] = filter.Province
 	}
 
-	total, err := r.col.CountDocuments(ctx, q)
-	if err != nil {
-		return nil, 0, 0, err
-	}
 	pendingCount, err := r.col.CountDocuments(ctx, bson.M{"status": StatusPending})
 	if err != nil {
 		return nil, 0, 0, err
 	}
 
-	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}})
+	var total int64
+	if filter.CursorCreatedAt == nil {
+		total, err = r.col.CountDocuments(ctx, q)
+		if err != nil {
+			return nil, 0, 0, err
+		}
+	}
+
+	findQuery := q
+	if filter.CursorCreatedAt != nil && filter.CursorID != "" {
+		cursorCond := bson.M{"$or": bson.A{
+			bson.M{"created_at": bson.M{"$lt": *filter.CursorCreatedAt}},
+			bson.M{"created_at": *filter.CursorCreatedAt, "_id": bson.M{"$lt": filter.CursorID}},
+		}}
+		if len(q) == 0 {
+			findQuery = cursorCond
+		} else {
+			findQuery = bson.M{"$and": bson.A{q, cursorCond}}
+		}
+	}
+
+	opts := options.Find().SetSort(bson.D{{Key: "created_at", Value: -1}, {Key: "_id", Value: -1}})
 	if filter.PageSize > 0 {
 		opts.SetLimit(int64(filter.PageSize))
 	}
-	if filter.Offset > 0 {
+	if filter.CursorCreatedAt == nil && filter.Offset > 0 {
 		opts.SetSkip(int64(filter.Offset))
 	}
 
-	cur, err := r.col.Find(ctx, q, opts)
+	cur, err := r.col.Find(ctx, findQuery, opts)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -184,14 +201,28 @@ func (r *MemoryRepository) List(_ context.Context, filter ListFilter) ([]*Submis
 		matched = append(matched, &cp)
 	}
 	sort.Slice(matched, func(i, j int) bool {
+		if matched[i].CreatedAt.Equal(matched[j].CreatedAt) {
+			return matched[i].ID > matched[j].ID
+		}
 		return matched[i].CreatedAt.After(matched[j].CreatedAt)
 	})
 
 	total := int64(len(matched))
-	if filter.Offset >= len(matched) {
-		return []*Submission{}, pendingCount, total, nil
+	if filter.CursorCreatedAt != nil && filter.CursorID != "" {
+		filtered := matched[:0]
+		for _, item := range matched {
+			if item.CreatedAt.Before(*filter.CursorCreatedAt) ||
+				(item.CreatedAt.Equal(*filter.CursorCreatedAt) && item.ID < filter.CursorID) {
+				filtered = append(filtered, item)
+			}
+		}
+		matched = filtered
+	} else if filter.Offset > 0 {
+		if filter.Offset >= len(matched) {
+			return []*Submission{}, pendingCount, total, nil
+		}
+		matched = matched[filter.Offset:]
 	}
-	matched = matched[filter.Offset:]
 	if filter.PageSize > 0 && len(matched) > filter.PageSize {
 		matched = matched[:filter.PageSize]
 	}

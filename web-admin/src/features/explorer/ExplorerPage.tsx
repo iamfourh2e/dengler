@@ -126,6 +126,8 @@ import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
+const LIST_PAGE_STEP = 20
+
 const DEFAULT_SIGNAL_COVERAGE: SignalCoverage = {
   smart: "SIGNAL_STRENGTH_NONE",
   cellcard: "SIGNAL_STRENGTH_NONE",
@@ -700,6 +702,8 @@ export function ExplorerPage() {
   const [provinceFilter, setProvinceFilter] = useState<string>("ALL")
   const [safetyFilter, setSafetyFilter] = useState<string>("ALL")
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL")
+  const [cpListLimit, setCpListLimit] = useState<number>(LIST_PAGE_STEP)
+  const [zoneListLimit, setZoneListLimit] = useState<number>(LIST_PAGE_STEP)
   const [mobileView, setMobileView] = useState<"map" | "list">("map")
   const [directionsDialogOpen, setDirectionsDialogOpen] = useState(false)
   const [directionsAlways, setDirectionsAlways] = useState(false)
@@ -1355,6 +1359,20 @@ export function ExplorerPage() {
     })
   }, [filteredZones, inMapViewOnly, mapBounds, search])
 
+  useEffect(() => {
+    setCpListLimit(LIST_PAGE_STEP)
+    setZoneListLimit(LIST_PAGE_STEP)
+  }, [search, provinceFilter, safetyFilter, categoryFilter, savedOnly, inMapViewOnly])
+
+  const renderedCheckpoints = useMemo(
+    () => visibleCheckpoints.slice(0, cpListLimit),
+    [visibleCheckpoints, cpListLimit]
+  )
+  const renderedZones = useMemo(
+    () => visibleZones.slice(0, zoneListLimit),
+    [visibleZones, zoneListLimit]
+  )
+
   const handleSubMapPick = (pt: GeoPoint) => {
     setSubPoint(pt)
     setSubProvince(inferProvinceFromCoords(pt.lng, pt.lat))
@@ -1645,7 +1663,7 @@ export function ExplorerPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <Select
                 value={provinceFilter}
                 onValueChange={(v) => {
@@ -1659,7 +1677,7 @@ export function ExplorerPage() {
                   }
                 }}
               >
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="h-8.5 w-full text-xs">
                   <SelectValue>
                     {provinceFilter === "ALL"
                       ? t(locale, "allProvinces")
@@ -1680,7 +1698,7 @@ export function ExplorerPage() {
               </Select>
 
               <Select value={safetyFilter} onValueChange={(v) => setSafetyFilter(v ?? "ALL")}>
-                <SelectTrigger className="w-full">
+                <SelectTrigger className="h-8.5 w-full text-xs">
                   <SelectValue>
                     {safetyFilter === "ALL"
                       ? t(locale, "allSafety")
@@ -1701,7 +1719,7 @@ export function ExplorerPage() {
             </div>
 
             <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v ?? "ALL")}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger className="h-8.5 w-full text-xs">
                 <SelectValue>
                   {categoryFilter === "ALL" ? (
                     t(locale, "allCategories")
@@ -1765,18 +1783,18 @@ export function ExplorerPage() {
           </div>
 
           <Tabs defaultValue="checkpoints" className="flex min-h-0 flex-1 flex-col">
-            <div className="px-4 pt-3">
+            <div className="shrink-0 border-b border-border/60 bg-background/95 px-3.5 pt-2.5 pb-2.5">
               <TabsList className="grid w-full grid-cols-2">
-                <TabsTrigger value="checkpoints">
-                  {t(locale, "checkpoints")} ({visibleCheckpoints.length})
+                <TabsTrigger value="checkpoints" className="text-xs sm:text-sm">
+                  {t(locale, "checkpoints")} ({visibleCheckpoints.length.toLocaleString()})
                 </TabsTrigger>
-                <TabsTrigger value="zones">
-                  {t(locale, "safetyZones")} ({visibleZones.length})
+                <TabsTrigger value="zones" className="text-xs sm:text-sm">
+                  {t(locale, "safetyZones")} ({visibleZones.length.toLocaleString()})
                 </TabsTrigger>
               </TabsList>
             </div>
 
-            <TabsContent value="checkpoints" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-4">
+            <TabsContent value="checkpoints" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
               {trendingShelfItems.length > 0 && (
                 <div className="mb-3 space-y-2">
                   <div className="flex items-center justify-between">
@@ -1840,12 +1858,13 @@ export function ExplorerPage() {
                   </div>
                 </div>
               )}
-              {visibleCheckpoints.map((cp) => (
+              {renderedCheckpoints.map((cp) => (
                 <CheckpointCard
                   key={cp.id}
                   checkpoint={cp}
                   locale={locale}
                   isBookmarked={bookmarks.includes(cp.id)}
+                  isSelected={activeCheckpoint?.id === cp.id}
                   onAction={(action) => {
                     if (action === "toggle_bookmark") {
                       toggleBookmark(cp.id)
@@ -1857,6 +1876,21 @@ export function ExplorerPage() {
                   }}
                 />
               ))}
+              {visibleCheckpoints.length > renderedCheckpoints.length && (
+                <div className="flex flex-col items-center gap-1.5 pt-2 pb-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full rounded-full text-xs"
+                    onClick={() => setCpListLimit((prev) => prev + LIST_PAGE_STEP)}
+                  >
+                    {locale === "km"
+                      ? `ផ្ទុកបន្ថែម +${Math.min(LIST_PAGE_STEP, visibleCheckpoints.length - renderedCheckpoints.length)} (បង្ហាញ ${renderedCheckpoints.length.toLocaleString()} / ${visibleCheckpoints.length.toLocaleString()})`
+                      : `Load ${Math.min(LIST_PAGE_STEP, visibleCheckpoints.length - renderedCheckpoints.length)} more (${renderedCheckpoints.length.toLocaleString()} of ${visibleCheckpoints.length.toLocaleString()})`}
+                  </Button>
+                </div>
+              )}
               {visibleCheckpoints.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {inMapViewOnly ? t(locale, "noCheckpointsInView") : t(locale, "noCheckpoints")}
@@ -1864,8 +1898,8 @@ export function ExplorerPage() {
               )}
             </TabsContent>
 
-            <TabsContent value="zones" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-              {visibleZones.map((zone) => (
+            <TabsContent value="zones" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
+              {renderedZones.map((zone) => (
                 <SafetyZoneAlert
                   key={zone.id}
                   zone={zone}
@@ -1876,6 +1910,21 @@ export function ExplorerPage() {
                   }}
                 />
               ))}
+              {visibleZones.length > renderedZones.length && (
+                <div className="flex flex-col items-center gap-1.5 pt-2 pb-4">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full rounded-full text-xs"
+                    onClick={() => setZoneListLimit((prev) => prev + LIST_PAGE_STEP)}
+                  >
+                    {locale === "km"
+                      ? `ផ្ទុកបន្ថែម +${Math.min(LIST_PAGE_STEP, visibleZones.length - renderedZones.length)} (បង្ហាញ ${renderedZones.length.toLocaleString()} / ${visibleZones.length.toLocaleString()})`
+                      : `Load ${Math.min(LIST_PAGE_STEP, visibleZones.length - renderedZones.length)} more (${renderedZones.length.toLocaleString()} of ${visibleZones.length.toLocaleString()})`}
+                  </Button>
+                </div>
+              )}
               {visibleZones.length === 0 && (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {inMapViewOnly ? t(locale, "noZonesInView") : t(locale, "noZones")}
