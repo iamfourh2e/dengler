@@ -23,7 +23,6 @@ import {
   Map as MapIcon,
   MapPinPlus,
   MessageSquare,
-  Music2,
   Navigation,
   Pencil,
   Play,
@@ -70,18 +69,20 @@ import {
   lookupNearbyPlace,
 } from "@/lib/osm-lookup"
 import {
-  TRAILER_SONG_PRESETS,
   appendTrailerSongToNotes,
   extractTrailerSongFromNotes,
 } from "@/lib/reels-audio"
+import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import {
   CATEGORIES,
   PROVINCES,
   formatEnumLabel,
   localize,
+  type AccessType,
   type Checkpoint,
   type CheckpointCategory,
   type CheckpointComment,
+  type Facility,
   type GeoPoint,
   type Locale,
   type Province,
@@ -918,6 +919,8 @@ export function ExplorerPage() {
   const [subYoutubeUrl, setSubYoutubeUrl] = useState("")
   const [subTiktokUrl, setSubTiktokUrl] = useState("")
   const [subTrailerSong, setSubTrailerSong] = useState("")
+  const [subAccessTypes, setSubAccessTypes] = useState<AccessType[]>([])
+  const [subFacilities, setSubFacilities] = useState<Facility[]>([])
   const [subPhotos, setSubPhotos] = useState<string[]>([])
   const [subUploading, setSubUploading] = useState(false)
   const [subFeedback, setSubFeedback] = useState<string | null>(null)
@@ -1327,6 +1330,8 @@ export function ExplorerPage() {
   const openSuggestFromCurrentView = () => {
     if (!requireAccountForAction()) return
     setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
+    setSubAccessTypes([])
+    setSubFacilities([])
     setSubFeedback(null)
     if (mainMapViewRef.current) {
       const { lng, lat, zoom } = mainMapViewRef.current
@@ -1359,6 +1364,8 @@ export function ExplorerPage() {
         location: subPoint,
         safety_level: subSafety,
         safety_summary: { en: subSummary.trim() },
+        access_types: subAccessTypes,
+        facilities: subFacilities,
         photos: subPhotos.map((url) => ({ url, caption: { en: subNameEn.trim() } })),
         is_published: true,
       })
@@ -1372,6 +1379,8 @@ export function ExplorerPage() {
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
       setSubTrailerSong("")
+      setSubAccessTypes([])
+      setSubFacilities([])
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(err instanceof Error ? err.message : "Failed to publish checkpoint")
@@ -1400,6 +1409,8 @@ export function ExplorerPage() {
           safety_level: subSafety,
           safety_summary: { en: subSummary.trim() },
           notes: { en: mergedNotes },
+          access_types: subAccessTypes,
+          facilities: subFacilities,
           photos: subPhotos.map((url) => ({ url, caption: { en: subNameEn.trim() } })),
         },
         submitter: {
@@ -1425,6 +1436,8 @@ export function ExplorerPage() {
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
       setSubTrailerSong("")
+      setSubAccessTypes([])
+      setSubFacilities([])
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(err instanceof Error ? err.message : "Failed to submit request")
@@ -2884,6 +2897,8 @@ export function ExplorerPage() {
                       setSubYoutubeUrl(links.youtube ?? "")
                       setSubTiktokUrl(links.tiktok ?? "")
                       setSubTrailerSong(song)
+                      setSubAccessTypes(activeCheckpoint.access_types ?? [])
+                      setSubFacilities(activeCheckpoint.facilities ?? [])
                       setSubPhotos((activeCheckpoint.photos ?? []).map((p) => p.url))
                       setSubPoint(activeCheckpoint.location)
                       setSubMapFocus({
@@ -3066,15 +3081,108 @@ export function ExplorerPage() {
                 )}
               </div>
 
-              <div className="space-y-1.5">
-                <Label>{t(locale, "safetySummaryLabel")}</Label>
-                <Textarea
-                  value={subSummary}
-                  onChange={(e) => setSubSummary(e.target.value)}
-                  placeholder={t(locale, "safetySummaryPlaceholder")}
-                  rows={2}
-                />
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium">{t(locale, "safetySummaryLabel")}</Label>
+                  <Textarea
+                    className="text-xs sm:text-sm"
+                    value={subSummary}
+                    onChange={(e) => setSubSummary(e.target.value)}
+                    placeholder={t(locale, "safetySummaryPlaceholder")}
+                    rows={2}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-medium">
+                    {locale === "km" ? "ព័ត៌មានលម្អិត / ការណែនាំបន្ថែម" : "Field Notes / Travel Tips"}
+                  </Label>
+                  <Textarea
+                    className="text-xs sm:text-sm"
+                    value={subNotes}
+                    onChange={(e) => setSubNotes(e.target.value)}
+                    placeholder={
+                      locale === "km"
+                        ? "ឧ. ម៉ោងបើក តម្លៃសំបុត្រ ឬចំណុចពិសេសនៃទីតាំង..."
+                        : "e.g. Best time to visit, entry tips, local highlights..."
+                    }
+                    rows={2}
+                  />
+                </div>
               </div>
+
+              {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+                <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-muted/20 p-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium">{t(locale, "access")}</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { value: "ACCESS_TYPE_CAR", en: "Car", km: "ឡាន" },
+                          { value: "ACCESS_TYPE_MOTORBIKE", en: "Motorbike", km: "ម៉ូតូ" },
+                          { value: "ACCESS_TYPE_FOUR_BY_FOUR", en: "4x4 Only", km: "រថយន្ត 4x4" },
+                          { value: "ACCESS_TYPE_HIKE_ONLY", en: "Hike Only", km: "ដើរព្រៃ" },
+                          { value: "ACCESS_TYPE_BOAT", en: "Boat", km: "ទូក" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = subAccessTypes.includes(opt.value)
+                        return (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            size="sm"
+                            variant={active ? "default" : "outline"}
+                            className="h-7 rounded-full px-2.5 text-[11px]"
+                            onClick={() =>
+                              setSubAccessTypes((prev) =>
+                                prev.includes(opt.value)
+                                  ? prev.filter((x) => x !== opt.value)
+                                  : [...prev, opt.value]
+                              )
+                            }
+                          >
+                            {locale === "km" ? opt.km : opt.en}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-medium">{t(locale, "facilities")}</Label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(
+                        [
+                          { value: "FACILITY_PARKING", en: "Parking", km: "ចំណតរថយន្ត" },
+                          { value: "FACILITY_RESTROOM", en: "Restroom", km: "បន្ទប់ទឹក" },
+                          { value: "FACILITY_DRINKING_WATER", en: "Water", km: "ទឹកស្អាត" },
+                          { value: "FACILITY_FOOD_STALL", en: "Food Stall", km: "លក់អាហារ" },
+                          { value: "FACILITY_CAMPING_ALLOWED", en: "Camping", km: "បោះតង់" },
+                          { value: "FACILITY_GUIDE_REQUIRED", en: "Guide", km: "មគ្គុទ្ទេសក៍" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = subFacilities.includes(opt.value)
+                        return (
+                          <Button
+                            key={opt.value}
+                            type="button"
+                            size="sm"
+                            variant={active ? "default" : "outline"}
+                            className="h-7 rounded-full px-2.5 text-[11px]"
+                            onClick={() =>
+                              setSubFacilities((prev) =>
+                                prev.includes(opt.value)
+                                  ? prev.filter((x) => x !== opt.value)
+                                  : [...prev, opt.value]
+                              )
+                            }
+                          >
+                            {locale === "km" ? opt.km : opt.en}
+                          </Button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2 rounded-2xl border p-3">
                 <div className="flex items-center justify-between gap-3">
@@ -3164,100 +3272,13 @@ export function ExplorerPage() {
                     className="h-8 text-xs"
                   />
                 </div>
-                <div className="space-y-2 pt-1">
-                  <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-muted-foreground">
-                      <Music2 className="size-3.5 text-blue-500" />
-                      {locale === "km" ? "ភ្លេងខ្មែរ Reels:" : "Khmer Trailer Song:"}
-                    </span>
-                    <Select
-                      value={
-                        !subTrailerSong
-                          ? "auto"
-                          : TRAILER_SONG_PRESETS.some((p) => p.id === subTrailerSong)
-                            ? subTrailerSong
-                            : "custom"
-                      }
-                      onValueChange={(v) => {
-                        if (!v || v === "auto") {
-                          setSubTrailerSong("")
-                        } else if (v === "custom") {
-                          if (!subTrailerSong || TRAILER_SONG_PRESETS.some((p) => p.id === subTrailerSong)) {
-                            setSubTrailerSong("https://")
-                          }
-                        } else {
-                          setSubTrailerSong(v)
-                        }
-                      }}
-                    >
-                      <SelectTrigger className="h-8 flex-1 text-xs">
-                        <SelectValue>
-                          {(() => {
-                            if (!subTrailerSong) {
-                              return locale === "km"
-                                ? "ស្វ័យប្រវត្តិ (រនាតឯកខ្មែរ)"
-                                : "Auto (Khmer Roneat)"
-                            }
-                            const found = TRAILER_SONG_PRESETS.find((p) => p.id === subTrailerSong)
-                            if (found) return locale === "km" ? found.labelKm : found.labelEn
-                            return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
-                          })()}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="auto">
-                          {locale === "km" ? "ស្វ័យប្រវត្តិ (រនាតឯកខ្មែរ)" : "Auto (Khmer Roneat)"}
-                        </SelectItem>
-                        {TRAILER_SONG_PRESETS.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {locale === "km" ? p.labelKm : p.labelEn}
-                          </SelectItem>
-                        ))}
-                        <SelectItem value="custom">
-                          {locale === "km" ? "ជ្រើសបទផ្ទាល់ខ្លួន (Upload MP3 / URL)" : "Custom Song (Upload MP3 / URL)"}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  {(subTrailerSong.startsWith("http") || subTrailerSong.startsWith("/media/")) && (
-                    <div className="flex items-center gap-2">
-                      <Input
-                        value={subTrailerSong === "https://" ? "" : subTrailerSong}
-                        onChange={(e) => setSubTrailerSong(e.target.value)}
-                        placeholder={locale === "km" ? "ដាក់តំណ MP3 ឬ Upload ខាងស្តាំ..." : "Paste MP3 URL or upload..."}
-                        className="h-8 flex-1 text-xs"
-                      />
-                      <label
-                        className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-muted ${
-                          subUploading ? "pointer-events-none opacity-50" : ""
-                        }`}
-                      >
-                        <Upload className="size-3" />
-                        <span>{locale === "km" ? "Upload MP3" : "Upload"}</span>
-                        <input
-                          type="file"
-                          accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg,.mp3,.m4a,.wav,.ogg"
-                          disabled={subUploading}
-                          className="hidden"
-                          onChange={async (e) => {
-                            const file = e.target.files?.[0]
-                            if (!file) return
-                            setSubUploading(true)
-                            try {
-                              const res = await api.uploadPublicMedia(file)
-                              setSubTrailerSong(res.url)
-                            } catch (err) {
-                              setSubFeedback(err instanceof Error ? err.message : "Audio upload failed")
-                            } finally {
-                              setSubUploading(false)
-                              e.target.value = ""
-                            }
-                          }}
-                        />
-                      </label>
-                    </div>
-                  )}
+                <div className="pt-1">
+                  <KhmerSongPicker
+                    value={subTrailerSong}
+                    onChange={setSubTrailerSong}
+                    locale={locale}
+                    onError={(msg) => setSubFeedback(msg)}
+                  />
                 </div>
               </div>
 

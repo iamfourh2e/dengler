@@ -3,8 +3,11 @@ import type { Locale } from "@/api/types"
 
 export type TrailerSongPresetId =
   | "khmer_roneat"
-  | "khmer_tro"
   | "khmer_romvong"
+  | "khmer_saravan"
+  | "khmer_kantrum"
+  | "khmer_tro"
+  | "khmer_khloy"
   | "khmer_acoustic"
   | "nature_waterfall"
 
@@ -13,52 +16,87 @@ export interface TrailerSongPreset {
   labelEn: string
   labelKm: string
   notesHz: number[]
+  bassHz: number
   tempoMs: number
   wave: OscillatorType
+  chhingBell?: boolean
 }
 
 export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
   {
     id: "khmer_roneat",
-    labelEn: "Khmer Roneat (Pinpeat)",
-    labelKm: "រនាតឯក — ភ្លេងពិណពាទ្យខ្មែរ",
-    // Bright Cambodian pentatonic melody (D - E - F# - A - B - D5)
-    notesHz: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 493.88, 440.0],
-    tempoMs: 360,
+    labelEn: "Angkor Roneat (Pinpeat)",
+    labelKm: "រនាតឯក — មន្តស្នេហ៍អង្គរ",
+    notesHz: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 493.88, 440.0, 369.99, 440.0, 329.63, 293.66],
+    bassHz: 146.83,
+    tempoMs: 320,
     wave: "triangle",
-  },
-  {
-    id: "khmer_tro",
-    labelEn: "Khmer Tro Chill",
-    labelKm: "ទ្រខ្មែរ — ដំណើរកម្សាន្ត",
-    // Warm expressive Khmer pentatonic (C - D - E - G - A - G - E)
-    notesHz: [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66],
-    tempoMs: 520,
-    wave: "sine",
+    chhingBell: true,
   },
   {
     id: "khmer_romvong",
-    labelEn: "Khmer Romvong Beat",
-    labelKm: "រាំវង់ — សប្បាយរីករាយ",
-    // Upbeat festive Romvong-inspired pentatonic cadence
-    notesHz: [329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63, 392.0],
-    tempoMs: 310,
+    labelEn: "Festive Khmer Romvong",
+    labelKm: "រាំវង់ — សប្បាយស្រុកយើង",
+    notesHz: [329.63, 392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 392.0, 329.63, 293.66],
+    bassHz: 164.81,
+    tempoMs: 280,
     wave: "triangle",
+    chhingBell: true,
   },
   {
-    id: "khmer_acoustic",
-    labelEn: "Khmer Acoustic",
-    labelKm: "ភ្លេងអាគូស្ទិកខ្មែរ",
-    notesHz: [261.63, 329.63, 392.0, 493.88, 523.25, 440.0, 392.0, 329.63],
+    id: "khmer_saravan",
+    labelEn: "Lively Khmer Saravan",
+    labelKm: "សារ៉ាវ៉ាន់ — លោតកម្សាន្ត",
+    notesHz: [392.0, 440.0, 523.25, 587.33, 659.25, 587.33, 523.25, 440.0],
+    bassHz: 196.0,
+    tempoMs: 240,
+    wave: "triangle",
+    chhingBell: true,
+  },
+  {
+    id: "khmer_kantrum",
+    labelEn: "Joyful Kantrum Beat",
+    labelKm: "កន្ទ្រឹម — តំបន់ភ្នំ និងស្រុកស្រែ",
+    notesHz: [293.66, 349.23, 392.0, 440.0, 523.25, 440.0, 392.0, 349.23],
+    bassHz: 146.83,
+    tempoMs: 230,
+    wave: "triangle",
+    chhingBell: true,
+  },
+  {
+    id: "khmer_tro",
+    labelEn: "Mekong Sunset Tro",
+    labelKm: "ទ្រខ្មែរ — ថ្ងៃលិចមាត់ទន្លេ",
+    notesHz: [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66],
+    bassHz: 130.81,
+    tempoMs: 500,
+    wave: "sine",
+  },
+  {
+    id: "khmer_khloy",
+    labelEn: "Countryside Khloy Flute",
+    labelKm: "ខ្លុយខ្មែរ — វាលស្រែខៀវខ្ចី",
+    notesHz: [392.0, 440.0, 493.88, 587.33, 659.25, 587.33, 493.88, 440.0],
+    bassHz: 196.0,
     tempoMs: 460,
     wave: "sine",
   },
   {
+    id: "khmer_acoustic",
+    labelEn: "Khmer Travel Acoustic",
+    labelKm: "ភ្លេងអាគូស្ទិកខ្មែរ — ដំណើរកម្សាន្ត",
+    notesHz: [261.63, 329.63, 392.0, 493.88, 523.25, 440.0, 392.0, 329.63],
+    bassHz: 130.81,
+    tempoMs: 420,
+    wave: "triangle",
+  },
+  {
     id: "nature_waterfall",
-    labelEn: "Nature & Mist",
-    labelKm: "សំឡេងទឹកជ្រោះ និងធម្មជាតិ",
+    labelEn: "Waterfall & Forest Breeze",
+    labelKm: "សំឡេងទឹកជ្រោះ និងព្រៃភ្នំ",
     notesHz: [174.61, 261.63, 329.63, 440.0, 523.25, 440.0, 329.63, 261.63],
-    tempoMs: 650,
+    bassHz: 87.31,
+    tempoMs: 640,
     wave: "sine",
   },
 ]
@@ -66,7 +104,7 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
 export function getTrailerSongLabel(songValue: string | undefined, locale: Locale): string {
   const val = (songValue ?? "").trim()
   if (!val) {
-    return locale === "km" ? "រនាតឯក — ភ្លេងខ្មែរ" : "Khmer Roneat"
+    return locale === "km" ? "រនាតឯក — មន្តស្នេហ៍អង្គរ" : "Angkor Roneat"
   }
   const preset = TRAILER_SONG_PRESETS.find((p) => p.id === val)
   if (preset) {
@@ -83,7 +121,7 @@ export function appendTrailerSongToNotes(notes: string, song: string): string {
     .split(/\r?\n/)
     .filter((line) => !/^Song\s*:/i.test(line.trim()))
   const trimmedSong = song.trim()
-  if (trimmedSong) {
+  if (trimmedSong && trimmedSong !== "https://") {
     cleanedLines.push(`Song: ${trimmedSong}`)
   }
   return cleanedLines.join("\n").trim()
@@ -107,7 +145,64 @@ export function extractTrailerSongFromNotes(notes: string | undefined): {
   return { song, notesWithoutSong: kept.join("\n").trim() }
 }
 
-/** Lightweight Web Audio + HTMLAudio trailer soundtrack player for Reels. */
+export interface ParsedSocialAndSongNotes {
+  cleanNotes: string
+  facebook: string
+  youtube: string
+  tiktok: string
+  song: string
+}
+
+export function parseNotesMetadata(raw?: string): ParsedSocialAndSongNotes {
+  if (!raw) {
+    return { cleanNotes: "", facebook: "", youtube: "", tiktok: "", song: "" }
+  }
+  const { song, notesWithoutSong } = extractTrailerSongFromNotes(raw)
+  let facebook = ""
+  let youtube = ""
+  let tiktok = ""
+  const kept: string[] = []
+  for (const line of notesWithoutSong.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (/^Facebook:\s*https?:\/\//i.test(trimmed)) {
+      facebook = trimmed.replace(/^Facebook:\s*/i, "").trim()
+    } else if (/^YouTube:\s*https?:\/\//i.test(trimmed)) {
+      youtube = trimmed.replace(/^YouTube:\s*/i, "").trim()
+    } else if (/^TikTok:\s*https?:\/\//i.test(trimmed)) {
+      tiktok = trimmed.replace(/^TikTok:\s*/i, "").trim()
+    } else {
+      kept.push(line)
+    }
+  }
+  return {
+    cleanNotes: kept.join("\n").trim(),
+    facebook,
+    youtube,
+    tiktok,
+    song,
+  }
+}
+
+export function composeNotesMetadata(input: ParsedSocialAndSongNotes): string {
+  const norm = (u: string) => {
+    const s = u.trim()
+    if (!s || s === "https://") return ""
+    return /^https?:\/\//i.test(s) ? s : `https://${s}`
+  }
+  const lines: string[] = []
+  if (input.cleanNotes.trim()) lines.push(input.cleanNotes.trim())
+  const fb = norm(input.facebook)
+  const yt = norm(input.youtube)
+  const tt = norm(input.tiktok)
+  if (fb) lines.push(`Facebook: ${fb}`)
+  if (yt) lines.push(`YouTube: ${yt}`)
+  if (tt) lines.push(`TikTok: ${tt}`)
+  const song = input.song.trim()
+  if (song && song !== "https://") lines.push(`Song: ${song}`)
+  return lines.join("\n")
+}
+
+/** Multi-layer Web Audio + HTMLAudio Khmer trailer soundtrack player for Reels & Previews. */
 export class TrailerAudioPlayer {
   private ctx: AudioContext | null = null
   private timer: number | null = null
@@ -120,26 +215,28 @@ export class TrailerAudioPlayer {
       this.stop()
       return
     }
-    const target = (songValue ?? "").trim() || "khmer_roneat"
-    if (this.activeKey === target && (this.timer !== null || this.htmlAudio !== null)) {
+    const target = (songValue ?? "").trim()
+    const resolvedTarget = !target || target === "https://" ? "khmer_roneat" : target
+    if (this.activeKey === resolvedTarget && (this.timer !== null || this.htmlAudio !== null)) {
       return
     }
     this.stop()
-    this.activeKey = target
+    this.activeKey = resolvedTarget
 
     const isExternalOrMedia =
-      target.startsWith("http://") ||
-      target.startsWith("https://") ||
-      target.startsWith("/media/")
+      resolvedTarget.startsWith("http://") ||
+      resolvedTarget.startsWith("https://") ||
+      resolvedTarget.startsWith("/media/")
 
     if (isExternalOrMedia) {
-      const resolvedUrl = target.startsWith("/media/") ? `${API_BASE}${target}` : target
+      const resolvedUrl = resolvedTarget.startsWith("/media/")
+        ? `${API_BASE}${resolvedTarget}`
+        : resolvedTarget
       const audio = new Audio(resolvedUrl)
       audio.loop = true
-      audio.volume = 0.5
+      audio.volume = 0.55
       this.htmlAudio = audio
       void audio.play().catch(() => {
-        // Fallback to Khmer Roneat synth if external URL is blocked by CORS/codec
         if (this.htmlAudio === audio) {
           this.htmlAudio = null
           this.startSynth("khmer_roneat")
@@ -148,7 +245,7 @@ export class TrailerAudioPlayer {
       return
     }
 
-    this.startSynth(target)
+    this.startSynth(resolvedTarget)
   }
 
   private startSynth(presetId: string): void {
@@ -166,29 +263,75 @@ export class TrailerAudioPlayer {
       void this.ctx.resume().catch(() => {})
     }
 
-    const playNote = () => {
+    this.step = 0
+    const playStep = () => {
       if (!this.ctx || this.ctx.state !== "running") return
       const now = this.ctx.currentTime
-      const freq = preset.notesHz[this.step % preset.notesHz.length]
+      const idx = this.step
+      const freq = preset.notesHz[idx % preset.notesHz.length]
       this.step++
 
-      const osc = this.ctx.createOscillator()
-      const gain = this.ctx.createGain()
-      osc.type = preset.wave
-      osc.frequency.setValueAtTime(freq, now)
+      // 1. Lead Khmer melody voice
+      const lead = this.ctx.createOscillator()
+      const leadGain = this.ctx.createGain()
+      lead.type = preset.wave
+      lead.frequency.setValueAtTime(freq, now)
+      leadGain.gain.setValueAtTime(0.0001, now)
+      leadGain.gain.exponentialRampToValueAtTime(0.075, now + 0.035)
+      leadGain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.34)
+      lead.connect(leadGain)
+      leadGain.connect(this.ctx.destination)
+      lead.start(now)
+      lead.stop(now + preset.tempoMs / 1000 + 0.38)
 
-      gain.gain.setValueAtTime(0.0001, now)
-      gain.gain.exponentialRampToValueAtTime(0.065, now + 0.05)
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.32)
+      // 2. Soft octave/fifth shimmer on every 2nd beat
+      if (idx % 2 === 0) {
+        const harm = this.ctx.createOscillator()
+        const harmGain = this.ctx.createGain()
+        harm.type = "sine"
+        harm.frequency.setValueAtTime(freq * 1.5, now + 0.04)
+        harmGain.gain.setValueAtTime(0.0001, now + 0.04)
+        harmGain.gain.exponentialRampToValueAtTime(0.025, now + 0.09)
+        harmGain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.42)
+        harm.connect(harmGain)
+        harmGain.connect(this.ctx.destination)
+        harm.start(now + 0.04)
+        harm.stop(now + preset.tempoMs / 1000 + 0.45)
+      }
 
-      osc.connect(gain)
-      gain.connect(this.ctx.destination)
-      osc.start(now)
-      osc.stop(now + preset.tempoMs / 1000 + 0.36)
+      // 3. Warm bass root pulse on every 4th beat
+      if (idx % 4 === 0) {
+        const bass = this.ctx.createOscillator()
+        const bassGain = this.ctx.createGain()
+        bass.type = "sine"
+        bass.frequency.setValueAtTime(preset.bassHz, now)
+        bassGain.gain.setValueAtTime(0.0001, now)
+        bassGain.gain.exponentialRampToValueAtTime(0.055, now + 0.06)
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + (preset.tempoMs * 3.5) / 1000)
+        bass.connect(bassGain)
+        bassGain.connect(this.ctx.destination)
+        bass.start(now)
+        bass.stop(now + (preset.tempoMs * 3.6) / 1000)
+      }
+
+      // 4. Subtle Khmer Chhing metallic bell accent on festive presets
+      if (preset.chhingBell && idx % 4 === 2) {
+        const bell = this.ctx.createOscillator()
+        const bellGain = this.ctx.createGain()
+        bell.type = "sine"
+        bell.frequency.setValueAtTime(1760, now)
+        bellGain.gain.setValueAtTime(0.0001, now)
+        bellGain.gain.exponentialRampToValueAtTime(0.016, now + 0.01)
+        bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16)
+        bell.connect(bellGain)
+        bellGain.connect(this.ctx.destination)
+        bell.start(now)
+        bell.stop(now + 0.18)
+      }
     }
 
-    playNote()
-    this.timer = window.setInterval(playNote, preset.tempoMs)
+    playStep()
+    this.timer = window.setInterval(playStep, preset.tempoMs)
   }
 
   stop(): void {

@@ -16,7 +16,9 @@ import {
   type TrustLevel,
 } from "@/api/types"
 import { CambodiaMap } from "@/components/CambodiaMap"
+import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -112,13 +114,19 @@ export function ApprovalsPage() {
   const [editSafety, setEditSafety] = useState<SafetyLevel>("SAFETY_LEVEL_CAUTION")
   const [editSummaryEn, setEditSummaryEn] = useState("")
   const [editNotesEn, setEditNotesEn] = useState("")
+  const [editFacebook, setEditFacebook] = useState("")
+  const [editYoutube, setEditYoutube] = useState("")
+  const [editTiktok, setEditTiktok] = useState("")
+  const [editSong, setEditSong] = useState("")
   const [editLocation, setEditLocation] = useState<GeoPoint | null>(null)
   const [editAccess, setEditAccess] = useState<AccessType[]>([])
   const [editFacilities, setEditFacilities] = useState<Facility[]>([])
+  const [savingLive, setSavingLive] = useState(false)
 
   const submissions = data?.submissions ?? []
 
   const openReview = (sub: Submission) => {
+    const parsedMeta = parseNotesMetadata(sub.payload?.notes?.en)
     setReviewing(sub)
     setReviewNote("")
     setTrustLevel("TRUST_LEVEL_COMMUNITY_REPORTED")
@@ -127,7 +135,11 @@ export function ApprovalsPage() {
     setEditCategory(sub.payload?.category ?? "CHECKPOINT_CATEGORY_ATTRACTION")
     setEditSafety(sub.payload?.safety_level ?? "SAFETY_LEVEL_CAUTION")
     setEditSummaryEn(sub.payload?.safety_summary?.en ?? "")
-    setEditNotesEn(sub.payload?.notes?.en ?? "")
+    setEditNotesEn(parsedMeta.cleanNotes)
+    setEditFacebook(parsedMeta.facebook)
+    setEditYoutube(parsedMeta.youtube)
+    setEditTiktok(parsedMeta.tiktok)
+    setEditSong(parsedMeta.song)
     setEditLocation(sub.payload?.location ?? null)
     setEditAccess(sub.payload?.access_types ?? [])
     setEditFacilities(sub.payload?.facilities ?? [])
@@ -143,6 +155,13 @@ export function ApprovalsPage() {
 
   const handleApprove = async () => {
     if (!reviewing) return
+    const mergedNotes = composeNotesMetadata({
+      cleanNotes: editNotesEn,
+      facebook: editFacebook,
+      youtube: editYoutube,
+      tiktok: editTiktok,
+      song: editSong,
+    })
     await approveMut.mutateAsync({
       id: reviewing.id,
       reviewNote: reviewNote.trim() || "Reviewed and published",
@@ -152,13 +171,63 @@ export function ApprovalsPage() {
         category: editCategory,
         safety_level: editSafety,
         safety_summary: { en: editSummaryEn.trim() },
-        notes: { en: editNotesEn.trim() },
+        notes: { en: mergedNotes },
         location: editLocation ?? undefined,
         access_types: editAccess,
         facilities: editFacilities,
       },
     })
     setReviewing(null)
+  }
+
+  const handleSaveApprovedCheckpoint = async () => {
+    if (!reviewing) return
+    const liveId = reviewing.resulting_entity_id || reviewing.target_id
+    if (!liveId) return
+    setSavingLive(true)
+    try {
+      const mergedNotes = composeNotesMetadata({
+        cleanNotes: editNotesEn,
+        facebook: editFacebook,
+        youtube: editYoutube,
+        tiktok: editTiktok,
+        song: editSong,
+      })
+      await api.updateCheckpoint(
+        liveId,
+        {
+          name: { en: editNameEn.trim(), km: editNameKm.trim() },
+          notes: { en: mergedNotes },
+          category: editCategory,
+          location: editLocation ?? undefined,
+          safety: {
+            status: editSafety,
+            summary: { en: editSummaryEn.trim() },
+          },
+          access_types: editAccess,
+          facilities: editFacilities,
+        },
+        [
+          "name",
+          "notes",
+          "category",
+          ...(editLocation ? ["location"] : []),
+          "safety.status",
+          "safety.summary",
+          "access_types",
+          "facilities",
+        ]
+      )
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["checkpoints"] }),
+        qc.invalidateQueries({ queryKey: ["map-bundle"] }),
+        qc.invalidateQueries({ queryKey: ["popular-feed"] }),
+        qc.invalidateQueries({ queryKey: ["submissions"] }),
+      ])
+      setReviewing(null)
+    } finally {
+      setSavingLive(false)
+    }
   }
 
   const handleReject = async () => {
@@ -172,6 +241,11 @@ export function ApprovalsPage() {
 
   const isPending = reviewing?.status === "SUBMISSION_STATUS_PENDING"
   const isCheckpointSub = reviewing?.type !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+  const canEditLive =
+    reviewing?.status === "SUBMISSION_STATUS_APPROVED" &&
+    isCheckpointSub &&
+    Boolean(reviewing.resulting_entity_id || reviewing.target_id)
+  const canEdit = isPending || canEditLive
 
   return (
     <div className="space-y-6">
@@ -327,7 +401,7 @@ export function ApprovalsPage() {
                   <div className="space-y-1.5">
                     <Label>Name (EN)</Label>
                     <Input
-                      disabled={!isPending}
+                      disabled={!canEdit}
                       value={editNameEn}
                       onChange={(e) => setEditNameEn(e.target.value)}
                     />
@@ -335,7 +409,7 @@ export function ApprovalsPage() {
                   <div className="space-y-1.5">
                     <Label>Name (Khmer)</Label>
                     <Input
-                      disabled={!isPending}
+                      disabled={!canEdit}
                       value={editNameKm}
                       onChange={(e) => setEditNameKm(e.target.value)}
                     />
@@ -347,7 +421,7 @@ export function ApprovalsPage() {
                     <div className="space-y-1.5">
                       <Label>Category</Label>
                       <Select
-                        disabled={!isPending}
+                        disabled={!canEdit}
                         value={editCategory}
                         onValueChange={(v) => v && setEditCategory(v as CheckpointCategory)}
                       >
@@ -370,7 +444,7 @@ export function ApprovalsPage() {
                   <div className="space-y-1.5">
                     <Label>Safety Level</Label>
                     <Select
-                      disabled={!isPending}
+                      disabled={!canEdit}
                       value={editSafety}
                       onValueChange={(v) => v && setEditSafety(v as SafetyLevel)}
                     >
@@ -390,7 +464,7 @@ export function ApprovalsPage() {
                   <div className="space-y-1.5">
                     <Label>Safety Summary / Advisory (EN)</Label>
                     <Textarea
-                      disabled={!isPending}
+                      disabled={!canEdit}
                       value={editSummaryEn}
                       onChange={(e) => setEditSummaryEn(e.target.value)}
                       rows={2}
@@ -399,13 +473,50 @@ export function ApprovalsPage() {
                   <div className="space-y-1.5">
                     <Label>Field Notes (EN)</Label>
                     <Textarea
-                      disabled={!isPending}
+                      disabled={!canEdit}
                       value={editNotesEn}
                       onChange={(e) => setEditNotesEn(e.target.value)}
                       rows={2}
                     />
                   </div>
                 </div>
+
+                {isCheckpointSub && (
+                  <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
+                    <Label className="text-xs font-semibold">
+                      Social Links &amp; Khmer Song (Reels Attraction)
+                    </Label>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <Input
+                        disabled={!canEdit}
+                        value={editFacebook}
+                        onChange={(e) => setEditFacebook(e.target.value)}
+                        placeholder="Facebook link..."
+                        className="h-8 text-xs"
+                      />
+                      <Input
+                        disabled={!canEdit}
+                        value={editYoutube}
+                        onChange={(e) => setEditYoutube(e.target.value)}
+                        placeholder="YouTube link..."
+                        className="h-8 text-xs"
+                      />
+                      <Input
+                        disabled={!canEdit}
+                        value={editTiktok}
+                        onChange={(e) => setEditTiktok(e.target.value)}
+                        placeholder="TikTok link..."
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <KhmerSongPicker
+                      value={editSong}
+                      onChange={setEditSong}
+                      locale="km"
+                      disabled={!canEdit}
+                    />
+                  </div>
+                )}
 
                 {isCheckpointSub && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -417,7 +528,7 @@ export function ApprovalsPage() {
                             key={opt.value}
                             type="button"
                             size="sm"
-                            disabled={!isPending}
+                            disabled={!canEdit}
                             variant={editAccess.includes(opt.value) ? "default" : "outline"}
                             onClick={() => toggleAccess(opt.value)}
                           >
@@ -434,7 +545,7 @@ export function ApprovalsPage() {
                             key={opt.value}
                             type="button"
                             size="sm"
-                            disabled={!isPending}
+                            disabled={!canEdit}
                             variant={editFacilities.includes(opt.value) ? "default" : "outline"}
                             onClick={() => toggleFacility(opt.value)}
                           >
@@ -449,8 +560,8 @@ export function ApprovalsPage() {
                 {editLocation && (
                   <div className="space-y-1.5">
                     <Label>
-                      Satellite & Terrain Verification ({editLocation.lat.toFixed(5)}, {editLocation.lng.toFixed(5)})
-                      {isPending ? " — click map to adjust pin" : ""}
+                      Satellite &amp; Terrain Verification ({editLocation.lat.toFixed(5)}, {editLocation.lng.toFixed(5)})
+                      {canEdit ? " — click map to adjust pin" : ""}
                     </Label>
                     <div className="h-52 overflow-hidden rounded-2xl border">
                       <CambodiaMap
@@ -460,9 +571,9 @@ export function ApprovalsPage() {
                         focusTarget={{
                           lng: editLocation.lng,
                           lat: editLocation.lat,
-                          zoom: 13,
+                          zoom: 17,
                         }}
-                        onPickLocation={isPending ? setEditLocation : undefined}
+                        onPickLocation={canEdit ? setEditLocation : undefined}
                       />
                     </div>
                   </div>
@@ -525,9 +636,17 @@ export function ApprovalsPage() {
                     </Button>
                   </>
                 ) : (
-                  <Button variant="outline" onClick={() => setReviewing(null)}>
-                    Close
-                  </Button>
+                  <>
+                    <Button variant="outline" onClick={() => setReviewing(null)}>
+                      Close
+                    </Button>
+                    {canEditLive && (
+                      <Button disabled={savingLive || !editNameEn.trim()} onClick={handleSaveApprovedCheckpoint}>
+                        <CheckCircle2 className="mr-1.5 size-4" />
+                        {savingLive ? "Saving..." : "Save Changes to Live Map"}
+                      </Button>
+                    )}
+                  </>
                 )}
               </DialogFooter>
             </>

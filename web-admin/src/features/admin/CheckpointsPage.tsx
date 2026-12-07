@@ -20,7 +20,9 @@ import {
   type SignalStrength,
 } from "@/api/types"
 import { CambodiaMap } from "@/components/CambodiaMap"
+import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -89,6 +91,10 @@ interface FormState {
   nameKm: string
   notesEn: string
   notesKm: string
+  facebook: string
+  youtube: string
+  tiktok: string
+  song: string
   province: Province
   category: CheckpointCategory
   point: GeoPoint
@@ -113,6 +119,10 @@ const EMPTY_FORM: FormState = {
   nameKm: "",
   notesEn: "",
   notesKm: "",
+  facebook: "",
+  youtube: "",
+  tiktok: "",
+  song: "",
   province: "PROVINCE_KAMPOT",
   category: "CHECKPOINT_CATEGORY_ATTRACTION",
   point: { lng: 104.18, lat: 10.61 },
@@ -133,11 +143,16 @@ const EMPTY_FORM: FormState = {
 }
 
 function formFromCheckpoint(cp: Checkpoint): FormState {
+  const parsed = parseNotesMetadata(cp.notes?.en)
   return {
     nameEn: cp.name.en,
     nameKm: cp.name.km ?? "",
-    notesEn: cp.notes?.en ?? "",
+    notesEn: parsed.cleanNotes,
     notesKm: cp.notes?.km ?? "",
+    facebook: parsed.facebook,
+    youtube: parsed.youtube,
+    tiktok: parsed.tiktok,
+    song: parsed.song,
     province: cp.province,
     category: cp.category,
     point: cp.location,
@@ -273,12 +288,20 @@ export function CheckpointsPage() {
         metfone: form.metfone,
       }
 
+      const mergedNotesEn = composeNotesMetadata({
+        cleanNotes: form.notesEn,
+        facebook: form.facebook,
+        youtube: form.youtube,
+        tiktok: form.tiktok,
+        song: form.song,
+      })
+
       if (editingId) {
         await api.updateCheckpoint(
           editingId,
           {
             name: { en: form.nameEn.trim(), km: form.nameKm.trim() },
-            notes: { en: form.notesEn.trim(), km: form.notesKm.trim() },
+            notes: { en: mergedNotesEn, km: form.notesKm.trim() },
             province: form.province,
             category: form.category,
             location: form.point,
@@ -314,7 +337,7 @@ export function CheckpointsPage() {
       } else {
         await api.createCheckpoint({
           name: { en: form.nameEn.trim(), km: form.nameKm.trim() },
-          notes: { en: form.notesEn.trim(), km: form.notesKm.trim() },
+          notes: { en: mergedNotesEn, km: form.notesKm.trim() },
           province: form.province,
           category: form.category,
           location: form.point,
@@ -562,6 +585,38 @@ export function CheckpointsPage() {
                     rows={2}
                   />
                 </div>
+              </div>
+
+              <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
+                <Label className="text-xs font-semibold">
+                  Social Links &amp; Khmer Song (Reels Attraction)
+                </Label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Input
+                    value={form.facebook}
+                    onChange={(e) => setForm((f) => ({ ...f, facebook: e.target.value }))}
+                    placeholder="Facebook link..."
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    value={form.youtube}
+                    onChange={(e) => setForm((f) => ({ ...f, youtube: e.target.value }))}
+                    placeholder="YouTube link..."
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    value={form.tiktok}
+                    onChange={(e) => setForm((f) => ({ ...f, tiktok: e.target.value }))}
+                    placeholder="TikTok link..."
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <KhmerSongPicker
+                  value={form.song}
+                  onChange={(song) => setForm((f) => ({ ...f, song }))}
+                  locale="km"
+                  onError={(msg) => setFormError(msg)}
+                />
               </div>
 
               <div className="space-y-2 rounded-2xl border p-3">
