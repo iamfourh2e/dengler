@@ -48,6 +48,7 @@ func main() {
 		logger.Error("failed to initialize local media storage", "err", err)
 		os.Exit(1)
 	}
+	mediaStorage := media.NewFirebaseOrLocalStorage(ctx, cfg.FirebaseCredentialsFile, cfg.FirebaseStorageBucket, localMedia, logger)
 
 	authRepo := auth.NewMongoRepository(database)
 	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.GoogleClientID, logger)
@@ -71,7 +72,7 @@ func main() {
 		BookmarkRepo:   bmRepo,
 		CommentRepo:    cmRepo,
 		PopularityRepo: popRepo,
-		MediaStorage:  localMedia,
+		MediaStorage:  mediaStorage,
 		MediaHandler:  localMedia.FileServer(),
 		ReadyCheck: func(c context.Context) error {
 			return mongoClient.Ping(c, readpref.Primary())

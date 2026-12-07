@@ -298,6 +298,7 @@ export interface CambodiaMapProps {
   navBearing?: number
   navigationCamera?: { lng: number; lat: number; bearing?: number; pitch?: number; zoom?: number } | null
   focusTarget?: { lng: number; lat: number; zoom?: number } | null
+  bottomSheetOpen?: boolean
   onSelectCheckpoint?: (cp: Checkpoint) => void
   onPickLocation?: (pt: GeoPoint) => void
   onStyleChange?: (style: MapStyleId) => void
@@ -322,6 +323,7 @@ export function CambodiaMap({
   navBearing = 0,
   navigationCamera,
   focusTarget,
+  bottomSheetOpen = false,
   onSelectCheckpoint,
   onPickLocation,
   onStyleChange,
@@ -344,6 +346,10 @@ export function CambodiaMap({
   const vehicleMarkerRef = useRef<maplibregl.Marker | null>(null)
   const is3DRef = useRef(is3D)
   const mapStyleRef = useRef(mapStyle)
+  const bottomSheetOpenRef = useRef(bottomSheetOpen)
+  useEffect(() => {
+    bottomSheetOpenRef.current = bottomSheetOpen
+  }, [bottomSheetOpen])
 
   const onPickRef = useRef(onPickLocation)
   const onSelectRef = useRef(onSelectCheckpoint)
@@ -1006,10 +1012,16 @@ export function CambodiaMap({
       skipInitialFlyRef.current = false
       return
     }
+    const containerH = map.getContainer().clientHeight || 600
+    const useMobileBottomPad =
+      bottomSheetOpenRef.current && typeof window !== "undefined" && window.innerWidth < 640
     map.flyTo({
       center: [focusTarget.lng, focusTarget.lat],
       zoom: focusTarget.zoom ?? 11,
       pitch: is3DRef.current ? 52 : 0,
+      padding: useMobileBottomPad
+        ? { top: 48, bottom: Math.round(containerH * 0.52), left: 0, right: 0 }
+        : { top: 0, bottom: 0, left: 0, right: 0 },
       duration: 800,
     })
   }, [focusTarget])

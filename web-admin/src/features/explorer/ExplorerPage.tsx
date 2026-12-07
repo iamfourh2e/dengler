@@ -21,8 +21,10 @@ import {
   LogIn,
   LogOut,
   Map as MapIcon,
+  MapPin,
   MapPinPlus,
   MessageSquare,
+  Music2,
   Navigation,
   Pencil,
   Play,
@@ -31,6 +33,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   ThumbsUp,
   Trash2,
   Upload,
@@ -69,10 +72,13 @@ import {
   lookupNearbyPlace,
 } from "@/lib/osm-lookup"
 import {
+  TrailerAudioPlayer,
   appendTrailerSongToNotes,
   extractTrailerSongFromNotes,
+  getTrailerSongLabel,
 } from "@/lib/reels-audio"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
+import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import {
   CATEGORIES,
   PROVINCES,
@@ -87,6 +93,7 @@ import {
   type Locale,
   type Province,
   type SafetyLevel,
+  type SignalCoverage,
   type SubmissionType,
 } from "@/api/types"
 import { CambodiaMap, type MapStyleId, type MapViewInfo } from "@/components/CambodiaMap"
@@ -118,6 +125,29 @@ import {
 import { Separator } from "@/components/ui/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+
+const DEFAULT_SIGNAL_COVERAGE: SignalCoverage = {
+  smart: "SIGNAL_STRENGTH_NONE",
+  cellcard: "SIGNAL_STRENGTH_NONE",
+  metfone: "SIGNAL_STRENGTH_NONE",
+}
+
+const ACCESS_LABELS: Record<AccessType, { en: string; km: string }> = {
+  ACCESS_TYPE_CAR: { en: "Car", km: "ឡាន" },
+  ACCESS_TYPE_MOTORBIKE: { en: "Motorbike", km: "ម៉ូតូ" },
+  ACCESS_TYPE_FOUR_BY_FOUR: { en: "4x4 Only", km: "រថយន្ត 4x4" },
+  ACCESS_TYPE_HIKE_ONLY: { en: "Hike Only", km: "ដើរព្រៃ" },
+  ACCESS_TYPE_BOAT: { en: "Boat", km: "ទូក" },
+}
+
+const FACILITY_LABELS: Record<Facility, { en: string; km: string }> = {
+  FACILITY_PARKING: { en: "Parking", km: "ចំណតរថយន្ត" },
+  FACILITY_RESTROOM: { en: "Restroom", km: "បន្ទប់ទឹក" },
+  FACILITY_DRINKING_WATER: { en: "Water", km: "ទឹកស្អាត" },
+  FACILITY_FOOD_STALL: { en: "Food Stall", km: "លក់អាហារ" },
+  FACILITY_CAMPING_ALLOWED: { en: "Camping", km: "បោះតង់" },
+  FACILITY_GUIDE_REQUIRED: { en: "Guide", km: "មគ្គុទ្ទេសក៍" },
+}
 
 const BOOKMARKS_KEY = "dengler_guest_bookmarks_v1"
 const DIRECTIONS_PREF_KEY = "dengler_directions_pref_v1"
@@ -656,6 +686,9 @@ export function ExplorerPage() {
   const confirmCheckpoint = useConfirmCheckpoint()
 
   const [locale, setLocale] = useState<Locale>(() => loadSavedLocale())
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
   const toggleLocale = () => {
     setLocale((prev) => {
       const next: Locale = prev === "en" ? "km" : "en"
@@ -847,6 +880,21 @@ export function ExplorerPage() {
         : null,
     [bundle?.checkpoints, selectedCheckpoint]
   )
+  const [detailSongPlaying, setDetailSongPlaying] = useState(false)
+  const [detailSheetExpanded, setDetailSheetExpanded] = useState(false)
+  const sheetTouchStartYRef = useRef<number | null>(null)
+  const detailAudioPlayerRef = useRef<TrailerAudioPlayer | null>(null)
+  useEffect(() => {
+    detailAudioPlayerRef.current?.stop()
+    setDetailSongPlaying(false)
+    setDetailSheetExpanded(false)
+  }, [activeCheckpoint?.id])
+  useEffect(() => {
+    return () => {
+      detailAudioPlayerRef.current?.dispose()
+      detailAudioPlayerRef.current = null
+    }
+  }, [])
   const { data: checkpointComments = [] } = useCheckpointComments(activeCheckpoint?.id)
   const createCheckpointComment = useCreateCheckpointComment()
   const updateCheckpointComment = useUpdateCheckpointComment()
@@ -921,6 +969,7 @@ export function ExplorerPage() {
   const [subTrailerSong, setSubTrailerSong] = useState("")
   const [subAccessTypes, setSubAccessTypes] = useState<AccessType[]>([])
   const [subFacilities, setSubFacilities] = useState<Facility[]>([])
+  const [subSignal, setSubSignal] = useState<SignalCoverage>(DEFAULT_SIGNAL_COVERAGE)
   const [subPhotos, setSubPhotos] = useState<string[]>([])
   const [subUploading, setSubUploading] = useState(false)
   const [subFeedback, setSubFeedback] = useState<string | null>(null)
@@ -1332,6 +1381,7 @@ export function ExplorerPage() {
     setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
     setSubAccessTypes([])
     setSubFacilities([])
+    setSubSignal(DEFAULT_SIGNAL_COVERAGE)
     setSubFeedback(null)
     if (mainMapViewRef.current) {
       const { lng, lat, zoom } = mainMapViewRef.current
@@ -1366,6 +1416,7 @@ export function ExplorerPage() {
         safety_summary: { en: subSummary.trim() },
         access_types: subAccessTypes,
         facilities: subFacilities,
+        signal_coverage: subSignal,
         photos: subPhotos.map((url) => ({ url, caption: { en: subNameEn.trim() } })),
         is_published: true,
       })
@@ -1381,6 +1432,7 @@ export function ExplorerPage() {
       setSubTrailerSong("")
       setSubAccessTypes([])
       setSubFacilities([])
+      setSubSignal(DEFAULT_SIGNAL_COVERAGE)
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(err instanceof Error ? err.message : "Failed to publish checkpoint")
@@ -1411,6 +1463,7 @@ export function ExplorerPage() {
           notes: { en: mergedNotes },
           access_types: subAccessTypes,
           facilities: subFacilities,
+          signal_coverage: subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? undefined : subSignal,
           photos: subPhotos.map((url) => ({ url, caption: { en: subNameEn.trim() } })),
         },
         submitter: {
@@ -1438,6 +1491,7 @@ export function ExplorerPage() {
       setSubTrailerSong("")
       setSubAccessTypes([])
       setSubFacilities([])
+      setSubSignal(DEFAULT_SIGNAL_COVERAGE)
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(err instanceof Error ? err.message : "Failed to submit request")
@@ -1845,6 +1899,7 @@ export function ExplorerPage() {
             navBearing={navBearing}
             navigationCamera={navigationCamera}
             focusTarget={focusTarget}
+            bottomSheetOpen={Boolean(activeCheckpoint && !navActive)}
             onStyleChange={setMainMapStyle}
             onViewChange={(v) => {
               mainMapViewRef.current = v
@@ -2101,7 +2156,11 @@ export function ExplorerPage() {
 
           {/* Map Legend */}
           {!navActive && (
-            <div className="pointer-events-auto absolute bottom-3 left-3 flex max-w-[calc(100vw-162px)] items-center gap-2 overflow-x-auto whitespace-nowrap rounded-full border border-border/50 bg-background/85 px-2.5 py-1.5 text-[10.5px] font-medium shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10 sm:pointer-events-none sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-2.5 sm:px-3.5 sm:text-xs">
+            <div
+              className={`pointer-events-auto absolute bottom-3 left-3 max-w-[calc(100vw-162px)] items-center gap-2 overflow-x-auto whitespace-nowrap rounded-full border border-border/50 bg-background/85 px-2.5 py-1.5 text-[10.5px] font-medium shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10 sm:pointer-events-none sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-2.5 sm:px-3.5 sm:text-xs ${
+                activeCheckpoint ? "hidden sm:flex" : "flex"
+              }`}
+            >
               <span className="inline-flex shrink-0 items-center gap-1">
                 <span className="size-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.7)]" /> {t(locale, "safe")}
               </span>
@@ -2117,22 +2176,71 @@ export function ExplorerPage() {
             </div>
           )}
 
-          {/* Floating Checkpoint Detail Panel (Non-blocking, unblurred map) */}
+          {/* Floating Checkpoint Detail Panel (Half-screen bottom sheet on mobile, right panel on desktop) */}
           {activeCheckpoint && !navActive && (
-            <div className="absolute inset-2.5 top-14 z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl sm:inset-auto sm:top-14 sm:right-3 sm:bottom-3 sm:w-[min(390px,calc(100%-4.25rem))] xl:top-3">
-              <div className="flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4">
+            <div
+              className={`absolute inset-x-2 bottom-2 top-auto z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl transition-[height] duration-200 ease-out sm:inset-auto sm:top-14 sm:right-3 sm:bottom-3 sm:h-auto sm:w-[min(390px,calc(100%-4.25rem))] xl:top-3 ${
+                detailSheetExpanded ? "h-[88%]" : "h-[52%]"
+              }`}
+            >
+              {/* Mobile Sheet Drag Handle (tap or swipe to expand/collapse) */}
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label={
+                  detailSheetExpanded
+                    ? locale === "km"
+                      ? "បង្រួមព័ត៌មានមកពាក់កណ្តាលអេក្រង់"
+                      : "Collapse details to half screen"
+                    : locale === "km"
+                      ? "ពង្រីកព័ត៌មានពេញអេក្រង់"
+                      : "Expand details"
+                }
+                onClick={() => setDetailSheetExpanded((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault()
+                    setDetailSheetExpanded((v) => !v)
+                  }
+                }}
+                onTouchStart={(e) => {
+                  sheetTouchStartYRef.current = e.touches[0]?.clientY ?? null
+                }}
+                onTouchEnd={(e) => {
+                  const startY = sheetTouchStartYRef.current
+                  sheetTouchStartYRef.current = null
+                  const endY = e.changedTouches[0]?.clientY
+                  if (startY === null || endY === undefined) return
+                  const deltaY = endY - startY
+                  if (deltaY < -35) {
+                    setDetailSheetExpanded(true)
+                  } else if (deltaY > 90 && !detailSheetExpanded) {
+                    setSelectedCheckpoint(null)
+                  } else if (deltaY > 35 && detailSheetExpanded) {
+                    setDetailSheetExpanded(false)
+                  }
+                }}
+                className="flex shrink-0 cursor-pointer items-center justify-center pt-2 pb-1 sm:hidden"
+              >
+                <span className="h-1.5 w-11 rounded-full bg-muted-foreground/30" />
+              </div>
+
+              <div className="flex items-start justify-between gap-2 border-b border-border/60 px-4 py-2.5 sm:px-5 sm:py-4">
                 <div className="min-w-0">
-                  <h2 className="truncate text-lg font-semibold tracking-tight">
+                  <h2 className="truncate py-0.5 text-lg leading-snug font-semibold tracking-tight">
                     {localize(activeCheckpoint.name, locale)}
                   </h2>
-                  <p className="text-xs text-muted-foreground">
-                    {(() => {
-                      const p = PROVINCES.find((x) => x.value === activeCheckpoint.province)
-                      const c = CATEGORIES.find((x) => x.value === activeCheckpoint.category)
-                      const pLabel = p ? (locale === "km" ? p.km : p.label) : formatEnumLabel(activeCheckpoint.province)
-                      const cLabel = c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(activeCheckpoint.category)
-                      return `${pLabel} · ${cLabel}`
-                    })()}
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    <MapPin className="size-3 shrink-0" />
+                    <span className="truncate">
+                      {(() => {
+                        const p = PROVINCES.find((x) => x.value === activeCheckpoint.province)
+                        const c = CATEGORIES.find((x) => x.value === activeCheckpoint.category)
+                        const pLabel = p ? (locale === "km" ? p.km : p.label) : formatEnumLabel(activeCheckpoint.province)
+                        const cLabel = c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(activeCheckpoint.category)
+                        return `${pLabel} · ${cLabel}`
+                      })()}
+                    </span>
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -2159,8 +2267,8 @@ export function ExplorerPage() {
                 </div>
               </div>
 
-              <div className="flex-1 space-y-4 overflow-y-auto p-5">
-                <div className="space-y-2.5 rounded-2xl border border-border/50 bg-muted/40 p-3.5">
+              <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+                <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-3.5 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <SafetyBadge
@@ -2187,9 +2295,9 @@ export function ExplorerPage() {
                     </span>
                   </div>
                   {activeCheckpoint.safety.summary?.en && (
-                    <p className="text-sm">{localize(activeCheckpoint.safety.summary, locale)}</p>
+                    <p className="text-sm leading-relaxed">{localize(activeCheckpoint.safety.summary, locale)}</p>
                   )}
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2.5">
                     <span className="text-xs text-muted-foreground">
                       {activeCheckpoint.safety.confirm_count ?? 0} {t(locale, "travelerConfirmations")}
                     </span>
@@ -2244,18 +2352,69 @@ export function ExplorerPage() {
 
                 {activeCheckpoint.notes?.en &&
                   (() => {
-                    const { cleanNotes, links } = parseNotesAndSocialLinks(
-                      localize(activeCheckpoint.notes, locale)
-                    )
+                    const localizedNotes = localize(activeCheckpoint.notes, locale)
+                    const extractedLocal = extractTrailerSongFromNotes(localizedNotes)
+                    const song =
+                      extractedLocal.song || extractTrailerSongFromNotes(activeCheckpoint.notes?.en).song
+                    const { cleanNotes, links } = parseNotesAndSocialLinks(extractedLocal.notesWithoutSong)
                     const hasLinks = Boolean(links.facebook || links.youtube || links.tiktok)
+                    const hasSong = Boolean(song && song !== "https://")
+                    if (!cleanNotes && !hasLinks && !hasSong) return null
                     return (
-                      <div className="space-y-2.5">
+                      <div className="space-y-3">
                         {cleanNotes && (
                           <div>
                             <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
                               {t(locale, "overviewNotes")}
                             </h3>
                             <p className="text-sm leading-relaxed whitespace-pre-line">{cleanNotes}</p>
+                          </div>
+                        )}
+                        {hasSong && (
+                          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-blue-500/20 bg-blue-500/5 px-3 py-2">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                                <Music2 className={`size-3.5 ${detailSongPlaying ? "animate-spin" : ""}`} />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-[10.5px] font-medium text-muted-foreground">
+                                  {locale === "km" ? "ភ្លេងប្រចាំទីតាំង" : "Soundtrack"}
+                                </p>
+                                <p className="truncate text-xs font-semibold">
+                                  {getTrailerSongLabel(song, locale)}
+                                </p>
+                              </div>
+                            </div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={detailSongPlaying ? "default" : "outline"}
+                              className="shrink-0 rounded-full px-3"
+                              onClick={() => {
+                                if (!detailAudioPlayerRef.current) {
+                                  detailAudioPlayerRef.current = new TrailerAudioPlayer()
+                                }
+                                if (detailSongPlaying) {
+                                  detailAudioPlayerRef.current.stop()
+                                  setDetailSongPlaying(false)
+                                } else {
+                                  detailAudioPlayerRef.current.play(song, false)
+                                  setDetailSongPlaying(true)
+                                }
+                              }}
+                            >
+                              {detailSongPlaying ? (
+                                <>
+                                  <Square className="size-3 fill-current" />
+                                  <span>{locale === "km" ? "ឈប់" : "Stop"}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="size-3 fill-current" />
+                                  <span>{locale === "km" ? "ស្តាប់" : "Listen"}</span>
+                                </>
+                              )}
+                            </Button>
                           </div>
                         )}
                         {hasLinks && (
@@ -2320,7 +2479,7 @@ export function ExplorerPage() {
                       <div className="flex flex-wrap gap-1.5">
                         {(activeCheckpoint.access_types ?? []).map((a) => (
                           <Badge key={a} variant="secondary">
-                            {formatEnumLabel(a)}
+                            {ACCESS_LABELS[a]?.[locale] ?? formatEnumLabel(a)}
                           </Badge>
                         ))}
                       </div>
@@ -2332,7 +2491,7 @@ export function ExplorerPage() {
                       <div className="flex flex-wrap gap-1.5">
                         {(activeCheckpoint.facilities ?? []).map((f) => (
                           <Badge key={f} variant="outline">
-                            {formatEnumLabel(f)}
+                            {FACILITY_LABELS[f]?.[locale] ?? formatEnumLabel(f)}
                           </Badge>
                         ))}
                       </div>
@@ -2366,7 +2525,7 @@ export function ExplorerPage() {
 
                   {me ? (
                     <form
-                      className="space-y-2"
+                      className="space-y-2.5 rounded-2xl border border-border/60 bg-muted/30 p-3"
                       onSubmit={async (e) => {
                         e.preventDefault()
                         const trimmed = commentText.trim()
@@ -2395,7 +2554,7 @@ export function ExplorerPage() {
                           onChange={(e) => setCommentText(e.target.value)}
                           placeholder={t(locale, "feedbackPlaceholder")}
                           maxLength={500}
-                          className="h-9 rounded-full text-xs"
+                          className="h-9 rounded-full bg-background text-xs"
                         />
                         <Button
                           type="submit"
@@ -2521,9 +2680,9 @@ export function ExplorerPage() {
                   )}
 
                   {checkpointComments.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
+                    <div className="rounded-2xl border border-dashed border-border/70 bg-muted/20 px-4 py-5 text-center text-xs text-muted-foreground">
                       {t(locale, "noFeedbackYet")}
-                    </p>
+                    </div>
                   ) : (
                     <div className="space-y-2.5">
                       {checkpointComments
@@ -2838,14 +2997,14 @@ export function ExplorerPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-5 py-3">
-                <span className="text-xs text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-4 py-2.5 sm:px-5 sm:py-3">
+                <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                   {activeCheckpoint.location.lat.toFixed(4)}, {activeCheckpoint.location.lng.toFixed(4)}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <Button
                     size="sm"
-                    className="rounded-full"
+                    className="rounded-full shadow-sm"
                     onClick={() => {
                       if (savedDirectionPref) {
                         void runDirections(savedDirectionPref, activeCheckpoint)
@@ -2899,6 +3058,11 @@ export function ExplorerPage() {
                       setSubTrailerSong(song)
                       setSubAccessTypes(activeCheckpoint.access_types ?? [])
                       setSubFacilities(activeCheckpoint.facilities ?? [])
+                      setSubSignal({
+                        smart: activeCheckpoint.signal_coverage?.smart ?? "SIGNAL_STRENGTH_NONE",
+                        cellcard: activeCheckpoint.signal_coverage?.cellcard ?? "SIGNAL_STRENGTH_NONE",
+                        metfone: activeCheckpoint.signal_coverage?.metfone ?? "SIGNAL_STRENGTH_NONE",
+                      })
                       setSubPhotos((activeCheckpoint.photos ?? []).map((p) => p.url))
                       setSubPoint(activeCheckpoint.location)
                       setSubMapFocus({
@@ -3182,6 +3346,14 @@ export function ExplorerPage() {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+                <SignalCoveragePicker
+                  value={subSignal}
+                  onChange={setSubSignal}
+                  locale={locale}
+                />
               )}
 
               <div className="space-y-2 rounded-2xl border p-3">

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Music2, Play, Square, Upload } from "lucide-react"
+import { CheckCircle2, Music2, Play, Square, Upload, X } from "lucide-react"
 import { api } from "@/api/client"
 import type { Locale } from "@/api/types"
 import { Button } from "@/components/ui/button"
@@ -21,6 +21,8 @@ interface KhmerSongPickerProps {
   onError?: (msg: string) => void
 }
 
+const MAX_AUDIO_BYTES = 30 * 1024 * 1024
+
 export function KhmerSongPicker({
   value,
   onChange,
@@ -30,6 +32,9 @@ export function KhmerSongPicker({
 }: KhmerSongPickerProps) {
   const [uploading, setUploading] = useState(false)
   const [previewing, setPreviewing] = useState(false)
+  const [customMode, setCustomMode] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [uploadedName, setUploadedName] = useState<string | null>(null)
   const playerRef = useRef<TrailerAudioPlayer | null>(null)
 
   useEffect(() => {
@@ -61,13 +66,46 @@ export function KhmerSongPicker({
     }
   }
 
-  const selectValue = !value
-    ? "auto"
-    : TRAILER_SONG_PRESETS.some((p) => p.id === value)
-      ? value
-      : "custom"
+  const isPreset = TRAILER_SONG_PRESETS.some((p) => p.id === value)
+  const isCustomValue = Boolean(value) && !isPreset
+  const showCustom = customMode || isCustomValue
 
-  const isCustom = value.startsWith("http") || value.startsWith("/media/")
+  const selectValue = showCustom
+    ? "custom"
+    : !value
+      ? "auto"
+      : isPreset
+        ? value
+        : "custom"
+
+  const handleFileUpload = async (file: File | undefined) => {
+    if (!file) return
+    setUploadError(null)
+    if (file.size > MAX_AUDIO_BYTES) {
+      const msg = locale === "km" ? "ឯកសារ MP3 ធំជាង 30MB" : "Audio file exceeds 30 MB limit"
+      setUploadError(msg)
+      onError?.(msg)
+      return
+    }
+    setUploading(true)
+    setCustomMode(true)
+    try {
+      const res = await api.uploadPublicMedia(file)
+      onChange(res.url)
+      setUploadedName(file.name)
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : locale === "km"
+            ? "មិនអាចផ្ទុក MP3 បានទេ"
+            : "Audio upload failed"
+      setUploadError(msg)
+      onError?.(msg)
+    } finally {
+      setUploading(false)
+    }
+  }
 
   return (
     <div className="space-y-2">
@@ -77,18 +115,24 @@ export function KhmerSongPicker({
           {locale === "km" ? "បទចម្រៀងខ្មែរ (Reels):" : "Khmer Song (Reels):"}
         </span>
 
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <Select
             disabled={disabled}
             value={selectValue}
             onValueChange={(v) => {
+              setUploadError(null)
               if (!v || v === "auto") {
+                setCustomMode(false)
+                setUploadedName(null)
                 onChange("")
               } else if (v === "custom") {
-                if (!value || TRAILER_SONG_PRESETS.some((p) => p.id === value)) {
-                  onChange("https://")
+                setCustomMode(true)
+                if (!value || isPreset) {
+                  onChange("")
                 }
               } else {
+                setCustomMode(false)
+                setUploadedName(null)
                 onChange(v)
               }
             }}
@@ -96,6 +140,9 @@ export function KhmerSongPicker({
             <SelectTrigger className="h-8 min-w-0 flex-1 text-xs">
               <SelectValue>
                 {(() => {
+                  if (showCustom) {
+                    return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
+                  }
                   if (!value) {
                     return locale === "km"
                       ? "ស្វ័យប្រវត្តិ (រនាតឯក — មន្តស្នេហ៍អង្គរ)"
@@ -126,6 +173,35 @@ export function KhmerSongPicker({
             </SelectContent>
           </Select>
 
+          <label
+            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-background px-2.5 text-[11px] font-medium shadow-xs hover:bg-muted ${
+              disabled || uploading ? "pointer-events-none opacity-50" : ""
+            }`}
+            title={locale === "km" ? "ផ្ទុកឯកសារ MP3" : "Upload MP3 file"}
+          >
+            <Upload className="size-3" />
+            <span>
+              {uploading
+                ? locale === "km"
+                  ? "កំពុងផ្ទុក..."
+                  : "Uploading..."
+                : locale === "km"
+                  ? "Upload MP3"
+                  : "Upload MP3"}
+            </span>
+            <input
+              type="file"
+              accept="audio/*,.mp3,.m4a,.wav,.ogg"
+              disabled={disabled || uploading}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                void handleFileUpload(file)
+                e.target.value = ""
+              }}
+            />
+          </label>
+
           <Button
             type="button"
             size="sm"
@@ -150,48 +226,57 @@ export function KhmerSongPicker({
         </div>
       </div>
 
-      {isCustom && (
-        <div className="flex items-center gap-2">
-          <Input
-            disabled={disabled}
-            value={value === "https://" ? "" : value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={
-              locale === "km"
-                ? "ដាក់តំណ MP3 បទខ្មែរ ឬ Upload ខាងស្តាំ..."
-                : "Paste Khmer MP3 URL or upload..."
-            }
-            className="h-8 flex-1 text-xs"
-          />
-          <label
-            className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-medium shadow-xs hover:bg-muted ${
-              disabled || uploading ? "pointer-events-none opacity-50" : ""
-            }`}
-          >
-            <Upload className="size-3" />
-            <span>{uploading ? "..." : locale === "km" ? "Upload MP3" : "Upload"}</span>
-            <input
-              type="file"
-              accept="audio/mpeg,audio/mp4,audio/wav,audio/ogg,.mp3,.m4a,.wav,.ogg"
-              disabled={disabled || uploading}
-              className="hidden"
-              onChange={async (e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                setUploading(true)
-                try {
-                  const res = await api.uploadPublicMedia(file)
-                  onChange(res.url)
-                } catch (err) {
-                  onError?.(err instanceof Error ? err.message : "Audio upload failed")
-                } finally {
-                  setUploading(false)
-                  e.target.value = ""
-                }
+      {showCustom && (
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5">
+            <Input
+              disabled={disabled}
+              value={value === "https://" ? "" : value}
+              onChange={(e) => {
+                setUploadError(null)
+                setUploadedName(null)
+                onChange(e.target.value)
               }}
+              placeholder={
+                locale === "km"
+                  ? "ដាក់តំណ MP3 បទខ្មែរ ឬចុច Upload MP3 ខាងលើ..."
+                  : "Paste Khmer MP3 URL or click Upload MP3 above..."
+              }
+              className="h-8 flex-1 text-xs"
             />
-          </label>
+            {value && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                disabled={disabled}
+                className="size-8 shrink-0 rounded-full"
+                aria-label={locale === "km" ? "សម្អាតតំណភ្លេង" : "Clear song URL"}
+                onClick={() => {
+                  setUploadedName(null)
+                  setUploadError(null)
+                  onChange("")
+                }}
+              >
+                <X className="size-3.5" />
+              </Button>
+            )}
+          </div>
+          {(value.startsWith("/media/") ||
+            value.startsWith("https://firebasestorage.googleapis.com/") ||
+            Boolean(uploadedName)) && (
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="size-3 shrink-0" />
+              <span className="truncate max-w-[240px]">
+                {uploadedName || (locale === "km" ? "បានផ្ទុកឯកសារសំឡេងរួចរាល់" : "Uploaded audio")}
+              </span>
+            </div>
+          )}
         </div>
+      )}
+
+      {uploadError && (
+        <p className="text-[11px] font-medium text-destructive">{uploadError}</p>
       )}
     </div>
   )

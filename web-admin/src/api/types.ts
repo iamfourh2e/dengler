@@ -211,6 +211,7 @@ export interface SubmissionPayload {
   safety_summary?: LocalizedText
   access_types?: AccessType[]
   facilities?: Facility[]
+  signal_coverage?: SignalCoverage
   photos?: Photo[]
 }
 

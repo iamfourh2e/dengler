@@ -35,7 +35,7 @@ type Payload struct {
 	SafetySummary     domain.LocalizedText      `bson:"safety_summary" json:"safety_summary"`
 	AccessTypes       []string                  `bson:"access_types,omitempty" json:"access_types,omitempty"`
 	Facilities        []string                  `bson:"facilities,omitempty" json:"facilities,omitempty"`
-	SignalCoverage    domain.SignalCoverage     `bson:"signal_coverage" json:"signal_coverage"`
+	SignalCoverage    *domain.SignalCoverage    `bson:"signal_coverage,omitempty" json:"signal_coverage,omitempty"`
 	EmergencyContacts []domain.EmergencyContact `bson:"emergency_contacts,omitempty" json:"emergency_contacts,omitempty"`
 	Photos            []domain.Photo            `bson:"photos,omitempty" json:"photos,omitempty"`
 }
@@ -58,9 +58,11 @@ func (p Payload) ToProto() *denglerv1.SubmissionPayload {
 		SafetySummary:     p.SafetySummary.ToProto(),
 		AccessTypes:       domain.AccessTypesToProto(p.AccessTypes),
 		Facilities:        domain.FacilitiesToProto(p.Facilities),
-		SignalCoverage:    p.SignalCoverage.ToProto(),
 		EmergencyContacts: contacts,
 		Photos:            photos,
+	}
+	if p.SignalCoverage != nil {
+		out.SignalCoverage = p.SignalCoverage.ToProto()
 	}
 	if p.Location != nil {
 		out.Location = p.Location.ToProto()
@@ -81,9 +83,12 @@ func PayloadFromProto(p *denglerv1.SubmissionPayload) Payload {
 		SafetySummary:     domain.LocalizedFromProto(p.GetSafetySummary()),
 		AccessTypes:       domain.AccessTypesFromProto(p.GetAccessTypes()),
 		Facilities:        domain.FacilitiesFromProto(p.GetFacilities()),
-		SignalCoverage:    domain.SignalCoverageFromProto(p.GetSignalCoverage()),
 		EmergencyContacts: domain.EmergencyContactsFromProto(p.GetEmergencyContacts()),
 		Photos:            domain.PhotosFromProto(p.GetPhotos()),
+	}
+	if p.GetSignalCoverage() != nil {
+		sc := domain.SignalCoverageFromProto(p.GetSignalCoverage())
+		out.SignalCoverage = &sc
 	}
 	if p.GetLocation() != nil {
 		pt := domain.NewGeoJSONPoint(p.GetLocation().GetLng(), p.GetLocation().GetLat())

@@ -53,12 +53,14 @@ func (h *Handler) CreateSubmission(ctx context.Context, req *denglerv1.CreateSub
 	}
 	// Auto-verify & publish immediately when submitted by a registered/verified user (Account, Google/Facebook, or Staff).
 	// Guest accounts go to the Approval Queue to prevent anonymous spam.
-	if p, ok := auth.FromContext(ctx); ok && !strings.HasSuffix(p.Email, "@guest.dengler.local") {
-		approved, appErr := h.svc.Approve(ctx, sub.ID, p.UserID, nil, "Auto-verified on submit", "COMMUNITY_REPORTED")
-		if appErr != nil {
-			return nil, status.Errorf(codes.Internal, "auto-verify failed: %v", appErr)
+	if sub.Status == StatusPending {
+		if p, ok := auth.FromContext(ctx); ok && !strings.HasSuffix(p.Email, "@guest.dengler.local") {
+			approved, appErr := h.svc.Approve(ctx, sub.ID, p.UserID, nil, "Auto-verified on submit", "COMMUNITY_REPORTED")
+			if appErr != nil {
+				return nil, status.Errorf(codes.Internal, "auto-verify failed: %v", appErr)
+			}
+			sub = approved
 		}
-		sub = approved
 	}
 	return &denglerv1.CreateSubmissionResponse{Submission: sub.ToProto()}, nil
 }

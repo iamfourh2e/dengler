@@ -719,7 +719,9 @@ export function CheckpointsPage() {
                       onValueChange={(v) => v && setForm((f) => ({ ...f, smart: v as SignalStrength }))}
                     >
                       <SelectTrigger className="w-full">
-                        <SelectValue />
+                        <SelectValue>
+                          {SIGNAL_OPTIONS.find((s) => s.value === form.smart)?.label ?? form.smart}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {SIGNAL_OPTIONS.map((s) => (
@@ -737,7 +739,9 @@ export function CheckpointsPage() {
                       onValueChange={(v) => v && setForm((f) => ({ ...f, cellcard: v as SignalStrength }))}
                     >
                       <SelectTrigger className="w-full">
-                        <SelectValue />
+                        <SelectValue>
+                          {SIGNAL_OPTIONS.find((s) => s.value === form.cellcard)?.label ?? form.cellcard}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {SIGNAL_OPTIONS.map((s) => (
@@ -755,7 +759,9 @@ export function CheckpointsPage() {
                       onValueChange={(v) => v && setForm((f) => ({ ...f, metfone: v as SignalStrength }))}
                     >
                       <SelectTrigger className="w-full">
-                        <SelectValue />
+                        <SelectValue>
+                          {SIGNAL_OPTIONS.find((s) => s.value === form.metfone)?.label ?? form.metfone}
+                        </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {SIGNAL_OPTIONS.map((s) => (

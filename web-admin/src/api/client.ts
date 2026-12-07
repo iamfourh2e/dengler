@@ -74,6 +74,10 @@ function getOrCreateDeviceIdentity(): { deviceId: string; deviceLabel: string } 
   return { deviceId, deviceLabel }
 }
 
+function toFieldMaskPath(path: string): string {
+  return path.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+}
+
 export const api = {
   // Public map bundle (falls back to DEMO_MAP_BUNDLE if backend is unreachable)
   async getMapBundle(province?: Province): Promise<MapBundle> {
@@ -208,7 +212,7 @@ export const api = {
   async updateCheckpoint(id: string, checkpoint: Partial<Checkpoint>, paths: string[]): Promise<Checkpoint> {
     const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}`, {
       method: "PATCH",
-      body: JSON.stringify({ checkpoint, update_mask: paths.join(",") }),
+      body: JSON.stringify({ checkpoint, update_mask: paths.map(toFieldMaskPath).join(",") }),
     })
     return data.checkpoint
   },

@@ -181,6 +181,10 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			_ = s.repo.RevertToPending(ctx, id)
 			return nil, fmt.Errorf("location is required to publish checkpoint")
 		}
+		sig := domain.SignalCoverage{Smart: "NONE", Cellcard: "NONE", Metfone: "NONE"}
+		if effective.SignalCoverage != nil {
+			sig = *effective.SignalCoverage
+		}
 		cp, createErr := s.cpSvc.Create(ctx, checkpoint.CreateInput{
 			Name:              effective.Name,
 			Notes:             effective.Notes,
@@ -191,7 +195,7 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			SafetySummary:     effective.SafetySummary,
 			AccessTypes:       effective.AccessTypes,
 			Facilities:        effective.Facilities,
-			SignalCoverage:    effective.SignalCoverage,
+			SignalCoverage:    sig,
 			EmergencyContacts: effective.EmergencyContacts,
 			Photos:            effective.Photos,
 			IsPublished:       true,
@@ -234,6 +238,18 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 		if effective.Location != nil {
 			patch.Location = *effective.Location
 			paths = append(paths, "location")
+		}
+		if len(effective.AccessTypes) > 0 {
+			patch.AccessTypes = effective.AccessTypes
+			paths = append(paths, "access_types")
+		}
+		if len(effective.Facilities) > 0 {
+			patch.Facilities = effective.Facilities
+			paths = append(paths, "facilities")
+		}
+		if effective.SignalCoverage != nil {
+			patch.SignalCoverage = *effective.SignalCoverage
+			paths = append(paths, "signal_coverage")
 		}
 		if len(effective.Photos) > 0 {
 			patch.Photos = effective.Photos
@@ -333,6 +349,9 @@ func mergePayload(base Payload, override *Payload) Payload {
 	}
 	if len(override.Facilities) > 0 {
 		out.Facilities = override.Facilities
+	}
+	if override.SignalCoverage != nil {
+		out.SignalCoverage = override.SignalCoverage
 	}
 	return out
 }

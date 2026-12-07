@@ -11,14 +11,17 @@ import {
   type Facility,
   type GeoPoint,
   type SafetyLevel,
+  type SignalCoverage,
   type Submission,
   type SubmissionStatus,
   type TrustLevel,
 } from "@/api/types"
 import { CambodiaMap } from "@/components/CambodiaMap"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
+import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -121,6 +124,12 @@ export function ApprovalsPage() {
   const [editLocation, setEditLocation] = useState<GeoPoint | null>(null)
   const [editAccess, setEditAccess] = useState<AccessType[]>([])
   const [editFacilities, setEditFacilities] = useState<Facility[]>([])
+  const [editSignal, setEditSignal] = useState<SignalCoverage>({
+    smart: "SIGNAL_STRENGTH_NONE",
+    cellcard: "SIGNAL_STRENGTH_NONE",
+    metfone: "SIGNAL_STRENGTH_NONE",
+  })
+  const [reviewError, setReviewError] = useState<string | null>(null)
   const [savingLive, setSavingLive] = useState(false)
 
   const submissions = data?.submissions ?? []
@@ -129,6 +138,7 @@ export function ApprovalsPage() {
     const parsedMeta = parseNotesMetadata(sub.payload?.notes?.en)
     setReviewing(sub)
     setReviewNote("")
+    setReviewError(null)
     setTrustLevel("TRUST_LEVEL_COMMUNITY_REPORTED")
     setEditNameEn(sub.payload?.name?.en ?? "")
     setEditNameKm(sub.payload?.name?.km ?? "")
@@ -143,6 +153,11 @@ export function ApprovalsPage() {
     setEditLocation(sub.payload?.location ?? null)
     setEditAccess(sub.payload?.access_types ?? [])
     setEditFacilities(sub.payload?.facilities ?? [])
+    setEditSignal({
+      smart: sub.payload?.signal_coverage?.smart ?? "SIGNAL_STRENGTH_NONE",
+      cellcard: sub.payload?.signal_coverage?.cellcard ?? "SIGNAL_STRENGTH_NONE",
+      metfone: sub.payload?.signal_coverage?.metfone ?? "SIGNAL_STRENGTH_NONE",
+    })
   }
 
   const toggleAccess = (val: AccessType) => {
@@ -175,6 +190,7 @@ export function ApprovalsPage() {
         location: editLocation ?? undefined,
         access_types: editAccess,
         facilities: editFacilities,
+        signal_coverage: editSignal,
       },
     })
     setReviewing(null)
@@ -184,6 +200,7 @@ export function ApprovalsPage() {
     if (!reviewing) return
     const liveId = reviewing.resulting_entity_id || reviewing.target_id
     if (!liveId) return
+    setReviewError(null)
     setSavingLive(true)
     try {
       const mergedNotes = composeNotesMetadata({
@@ -206,6 +223,7 @@ export function ApprovalsPage() {
           },
           access_types: editAccess,
           facilities: editFacilities,
+          signal_coverage: editSignal,
         },
         [
           "name",
@@ -216,6 +234,7 @@ export function ApprovalsPage() {
           "safety.summary",
           "access_types",
           "facilities",
+          "signal_coverage",
         ]
       )
       await Promise.all([
@@ -225,6 +244,8 @@ export function ApprovalsPage() {
         qc.invalidateQueries({ queryKey: ["submissions"] }),
       ])
       setReviewing(null)
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Failed to save changes")
     } finally {
       setSavingLive(false)
     }
@@ -374,6 +395,11 @@ export function ApprovalsPage() {
               </DialogHeader>
 
               <div className="space-y-4">
+                {reviewError && (
+                  <Alert variant="destructive" className="rounded-2xl">
+                    <AlertDescription className="text-xs">{reviewError}</AlertDescription>
+                  </Alert>
+                )}
                 {reviewing.submitter?.note && (
                   <div className="rounded-2xl bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
                     <strong>Submitter note:</strong> “{reviewing.submitter.note}”
@@ -514,6 +540,7 @@ export function ApprovalsPage() {
                       onChange={setEditSong}
                       locale="km"
                       disabled={!canEdit}
+                      onError={(msg) => setReviewError(msg)}
                     />
                   </div>
                 )}
@@ -555,6 +582,15 @@ export function ApprovalsPage() {
                       </div>
                     </div>
                   </div>
+                )}
+
+                {isCheckpointSub && (
+                  <SignalCoveragePicker
+                    value={editSignal}
+                    onChange={setEditSignal}
+                    locale="km"
+                    disabled={!canEdit}
+                  />
                 )}
 
                 {editLocation && (
