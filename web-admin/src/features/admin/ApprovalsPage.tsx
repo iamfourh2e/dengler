@@ -20,6 +20,7 @@ import {
   type TrustLevel,
 } from "@/api/types"
 import { CambodiaMap } from "@/components/CambodiaMap"
+import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
@@ -452,7 +453,12 @@ export function ApprovalsPage() {
                       <Badge variant="outline">{formatEnumLabel(sub.type)}</Badge>
                     </TableCell>
                     <TableCell className="max-w-[200px] truncate font-medium">
-                      {sub.payload?.name?.en || "(Safety Update)"}
+                      <span className="inline-flex items-center gap-1.5">
+                        {sub.payload?.category && (
+                          <CategoryPinIcon category={sub.payload.category} size={16} />
+                        )}
+                        <span className="truncate">{sub.payload?.name?.en || "(Safety Update)"}</span>
+                      </span>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {(() => {
@@ -609,13 +615,19 @@ export function ApprovalsPage() {
                       >
                         <SelectTrigger className="w-full">
                           <SelectValue>
-                            {CATEGORIES.find((c) => c.value === editCategory)?.label ?? formatEnumLabel(editCategory)}
+                            <span className="inline-flex items-center gap-2">
+                              <CategoryPinIcon category={editCategory} size={16} />
+                              {CATEGORIES.find((c) => c.value === editCategory)?.label ?? formatEnumLabel(editCategory)}
+                            </span>
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           {CATEGORIES.map((c) => (
                             <SelectItem key={c.value} value={c.value}>
-                              {c.label}
+                              <span className="inline-flex items-center gap-2">
+                                <CategoryPinIcon category={c.value} size={16} />
+                                {c.label}
+                              </span>
                             </SelectItem>
                           ))}
                         </SelectContent>

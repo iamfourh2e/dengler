@@ -7,13 +7,18 @@ import {
   Compass,
   CornerDownRight,
   Download,
+  ExternalLink,
   Eye,
   Flame,
   Heart,
+  Image as ImageIcon,
+  LayoutGrid,
   MapPin,
+  Maximize2,
   MessageCircle,
   Music2,
   Navigation,
+  Play,
   Send,
   Share2,
   Volume2,
@@ -39,6 +44,7 @@ import {
   type Province,
 } from "@/api/types"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { Button } from "@/components/ui/button"
 import { CATEGORY_COLORS } from "@/lib/category-icons"
 import { t } from "@/lib/i18n"
@@ -96,25 +102,225 @@ function formatDistanceLabel(meters?: number): string | null {
   return `${(meters / 1000).toFixed(1)} km`
 }
 
-function parseNotesAndSocialLinks(raw: string): {
+type SocialPlatform = "facebook" | "youtube" | "tiktok"
+
+interface SocialLinkItem {
+  platform: SocialPlatform
+  label: string
+  url: string
+}
+
+type ReelMediaItem =
+  | { id: string; kind: "photo"; label: string; url: string }
+  | { id: string; kind: SocialPlatform; label: string; url: string; embedUrl: string | null }
+
+function extractYouTubeVideoId(url: string): string | null {
+  try {
+    const u = new URL(url)
+    const host = u.hostname.replace(/^www\./, "").toLowerCase()
+    if (host === "youtu.be") {
+      const id = u.pathname.split("/").filter(Boolean)[0]
+      return id && /^[a-zA-Z0-9_-]{6,}$/.test(id) ? id : null
+    }
+    if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
+      const v = u.searchParams.get("v")
+      if (v && /^[a-zA-Z0-9_-]{6,}$/.test(v)) return v
+      const parts = u.pathname.split("/").filter(Boolean)
+      if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) {
+        return /^[a-zA-Z0-9_-]{6,}$/.test(parts[1]) ? parts[1] : null
+      }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function extractTikTokVideoId(url: string): string | null {
+  const match = url.match(/\/(?:video|photo)\/(\d{6,})/)
+  return match ? match[1] : null
+}
+
+function buildSocialEmbedUrl(platform: SocialPlatform, url: string, muted: boolean): string | null {
+  if (platform === "youtube") {
+    const id = extractYouTubeVideoId(url)
+    if (!id) return null
+    const m = muted ? 1 : 0
+    return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=${m}&playsinline=1&rel=0&loop=1&playlist=${encodeURIComponent(id)}`
+  }
+  if (platform === "tiktok") {
+    const id = extractTikTokVideoId(url)
+    if (!id) return null
+    return `https://www.tiktok.com/embed/v2/${encodeURIComponent(id)}?lang=en-US`
+  }
+  // Facebook: video/reel/watch links use video.php; posts/pages use post.php
+  const isVideo = /\/(reel|reels|videos|watch)\b|fb\.watch/i.test(url)
+  if (isVideo) {
+    return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&autoplay=true&mute=${muted ? 1 : 0}`
+  }
+  return `https://www.facebook.com/plugins/post.php?href=${encodeURIComponent(url)}&show_text=true`
+}
+
+function platformBadgeClasses(kind: ReelMediaItem["kind"], active: boolean): string {
+  if (kind === "youtube") {
+    return active
+      ? "border-red-400/80 bg-red-600 text-white shadow-md shadow-red-600/35"
+      : "border-red-400/35 bg-red-950/65 text-red-100 hover:bg-red-900/75"
+  }
+  if (kind === "tiktok") {
+    return active
+      ? "border-pink-400/80 bg-zinc-900 text-white shadow-md shadow-pink-500/30 ring-1 ring-cyan-400/50"
+      : "border-white/25 bg-zinc-900/75 text-white/90 hover:bg-zinc-800/85"
+  }
+  if (kind === "facebook") {
+    return active
+      ? "border-blue-300/80 bg-blue-600 text-white shadow-md shadow-blue-600/35"
+      : "border-blue-400/35 bg-blue-950/65 text-blue-100 hover:bg-blue-900/75"
+  }
+  return active
+    ? "border-white/75 bg-white/95 text-zinc-900 shadow-md"
+    : "border-white/25 bg-black/60 text-white/90 hover:bg-black/80"
+}
+
+function parseNotesAndSocialLinks(
+  rawPrimary: string,
+  rawFallback = ""
+): {
   cleanText: string
-  links: Array<{ label: string; url: string }>
+  links: SocialLinkItem[]
   trailerSong: string
 } {
-  if (!raw) return { cleanText: "", links: [], trailerSong: "" }
-  const { song: trailerSong, notesWithoutSong } = extractTrailerSongFromNotes(raw)
-  const links: Array<{ label: string; url: string }> = []
+  const { song: primarySong, notesWithoutSong } = extractTrailerSongFromNotes(rawPrimary || "")
+  const { song: fallbackSong, notesWithoutSong: fallbackWithoutSong } = extractTrailerSongFromNotes(rawFallback || "")
+  const trailerSong = primarySong || fallbackSong
+
+  const links: SocialLinkItem[] = []
+  const seen = new Set<string>()
   const keptLines: string[] = []
-  for (const line of notesWithoutSong.split(/\r?\n/)) {
-    const trimmed = line.trim()
-    const match = trimmed.match(/^(Facebook|YouTube|TikTok)\s*:\s*(https?:\/\/\S+)/i)
-    if (match) {
-      links.push({ label: match[1], url: match[2] })
-    } else if (trimmed) {
-      keptLines.push(trimmed)
+
+  const extractLinks = (text: string, collectClean: boolean) => {
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim()
+      const match = trimmed.match(/^(Facebook|YouTube|TikTok)\s*:\s*(https?:\/\/\S+)/i)
+      if (match) {
+        const rawLabel = match[1]
+        const lower = rawLabel.toLowerCase() as SocialPlatform
+        const url = match[2]
+        const key = `${lower}:${url}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          const label = lower === "youtube" ? "YouTube" : lower === "tiktok" ? "TikTok" : "Facebook"
+          links.push({ platform: lower, label, url })
+        }
+      } else if (collectClean && trimmed) {
+        keptLines.push(trimmed)
+      }
     }
   }
+
+  extractLinks(notesWithoutSong, true)
+  if (fallbackWithoutSong && fallbackWithoutSong !== notesWithoutSong) {
+    extractLinks(fallbackWithoutSong, false)
+  }
+
   return { cleanText: keptLines.join(" "), links, trailerSong }
+}
+
+interface SocialEmbedFrameProps {
+  item: Extract<ReelMediaItem, { kind: SocialPlatform }>
+  isActive: boolean
+  muted: boolean
+  onToggleMute?: () => void
+  compact?: boolean
+  locale: Locale
+}
+
+function SocialEmbedFrame({
+  item,
+  isActive,
+  muted,
+  onToggleMute,
+  compact = false,
+  locale,
+}: SocialEmbedFrameProps) {
+  if (!item.embedUrl) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 bg-gradient-to-br from-zinc-900 via-zinc-950 to-black p-4 text-center">
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${platformBadgeClasses(item.kind, true)}`}
+        >
+          <Play className="size-3.5 fill-current" />
+          {item.label}
+        </span>
+        <p className="max-w-[240px] text-[11px] text-white/75">
+          {locale === "km"
+            ? `ចុចដើម្បីមើលវីដេអូ ${item.label} ផ្ទាល់`
+            : `Tap to watch this ${item.label} video`}
+        </p>
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-900 shadow-lg transition hover:bg-white/90"
+        >
+          {locale === "km" ? `បើក ${item.label}` : `Open ${item.label}`}
+          <ExternalLink className="size-3.5" />
+        </a>
+      </div>
+    )
+  }
+
+  if (!isActive) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-zinc-950 text-white/60">
+        <Play className={compact ? "size-6" : "size-10"} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="relative h-full w-full overflow-hidden rounded-xl bg-black">
+      <iframe
+        key={`${item.id}-${item.embedUrl}`}
+        src={item.embedUrl}
+        title={`${item.label} Reel`}
+        className="h-full w-full border-0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        allowFullScreen
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+      {!compact && (
+        <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
+          {onToggleMute && (item.kind === "facebook" || item.kind === "youtube") && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleMute()
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/95"
+              aria-label={muted ? "Unmute video" : "Mute video"}
+            >
+              {muted ? <VolumeX className="size-3.5 text-rose-400" /> : <Volume2 className="size-3.5 text-emerald-400" />}
+              <span>{muted ? (locale === "km" ? "បើកសំឡេង" : "Unmute") : (locale === "km" ? "បិទសំឡេង" : "Mute")}</span>
+            </button>
+          )}
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/95"
+          >
+            {item.label}
+            <ExternalLink className="size-3" />
+          </a>
+        </div>
+      )}
+    </div>
+  )
 }
 
 interface ReelSlideProps {
@@ -124,6 +330,7 @@ interface ReelSlideProps {
   locale: Locale
   isBookmarked: boolean
   likedOverride?: { liked: boolean; likeCount: number }
+  onEmbedActiveChange: (active: boolean) => void
   onToggleMute: () => void
   onToggleLike: (cp: Checkpoint, currentlyLiked: boolean, currentCount: number) => void
   onOpenComments: (cp: Checkpoint) => void
@@ -140,6 +347,7 @@ function ReelSlide({
   locale,
   isBookmarked,
   likedOverride,
+  onEmbedActiveChange,
   onToggleMute,
   onToggleLike,
   onOpenComments,
@@ -150,18 +358,75 @@ function ReelSlide({
 }: ReelSlideProps) {
   const { checkpoint: cp, stats } = item
   const photos = useMemo(() => (cp.photos ?? []).map((p) => resolvePhotoUrl(p.url)).filter(Boolean), [cp.photos])
-  const [photoIdx, setPhotoIdx] = useState(0)
+  const [mediaIdx, setMediaIdx] = useState(0)
+  const [multiView, setMultiView] = useState(false)
   const [paused, setPaused] = useState(false)
 
-  const activePhotoIdx = photos.length > 0 ? photoIdx % photos.length : 0
+  const rawPrimary = localize(cp.notes, locale) || localize(cp.safety.summary, locale)
+  const rawFallback = locale === "km" ? (cp.notes?.en ?? "") : (cp.notes?.km ?? "")
+  const { cleanText: summaryText, links: socialLinks, trailerSong } = useMemo(
+    () => parseNotesAndSocialLinks(rawPrimary, rawFallback),
+    [rawPrimary, rawFallback]
+  )
 
+  const mediaItems = useMemo<ReelMediaItem[]>(() => {
+    const list: ReelMediaItem[] = photos.map((url, idx) => ({
+      id: `photo-${idx}`,
+      kind: "photo",
+      label: photos.length > 1 ? `${locale === "km" ? "រូប" : "Photo"} ${idx + 1}` : locale === "km" ? "រូបភាព" : "Photo",
+      url,
+    }))
+    for (const lnk of socialLinks) {
+      list.push({
+        id: `${lnk.platform}-${lnk.url}`,
+        kind: lnk.platform,
+        label: lnk.label,
+        url: lnk.url,
+        embedUrl: buildSocialEmbedUrl(lnk.platform, lnk.url, muted),
+      })
+    }
+    return list
+  }, [photos, socialLinks, muted, locale])
+
+  const multiViewItems = useMemo<ReelMediaItem[]>(() => {
+    const socials = mediaItems.filter((m) => m.kind !== "photo")
+    if (socials.length >= 2) {
+      return socials.slice(0, 4)
+    }
+    if (socials.length === 1 && photos.length > 0) {
+      return [mediaItems[0], socials[0]]
+    }
+    return mediaItems.slice(0, 4)
+  }, [mediaItems, photos.length])
+
+  const canMultiView = socialLinks.length >= 2 || (socialLinks.length >= 1 && photos.length >= 1)
+  const activeMediaIdx = mediaItems.length > 0 ? mediaIdx % mediaItems.length : 0
+  const activeMedia = mediaItems[activeMediaIdx] ?? null
+  const isVideoEmbedActive = Boolean(
+    isActive &&
+      ((multiView && multiViewItems.some((m) => m.kind !== "photo")) ||
+        (!multiView && activeMedia && activeMedia.kind !== "photo"))
+  )
+
+  // Pause background MP3 immediately whenever a Facebook/TikTok/YouTube embed or Multi-View is active;
+  // resume MP3 when back on Photo slides
   useEffect(() => {
-    if (!isActive || photos.length <= 1 || paused) return
+    if (!isActive) return
+    onEmbedActiveChange(isVideoEmbedActive)
+  }, [isActive, isVideoEmbedActive, onEmbedActiveChange])
+
+  // Auto-advance only on photo slides when not in Multi-View
+  useEffect(() => {
+    if (!isActive || multiView || paused || photos.length <= 1) return
+    if (activeMedia?.kind !== "photo") return
     const timer = window.setInterval(() => {
-      setPhotoIdx((prev) => (prev + 1) % photos.length)
+      setMediaIdx((prev) => {
+        const next = prev + 1
+        return next < photos.length ? next : 0
+      })
     }, 4200)
     return () => window.clearInterval(timer)
-  }, [isActive, paused, photos.length])
+  }, [isActive, multiView, paused, photos.length, activeMedia?.kind])
 
   const isLiked = likedOverride ? likedOverride.liked : stats.is_liked
   const likeCount = likedOverride ? likedOverride.likeCount : stats.like_count
@@ -182,11 +447,6 @@ function ReelSlide({
 
   const accentColor = CATEGORY_COLORS[cp.category] ?? "#2563eb"
   const distLabel = formatDistanceLabel(stats.distance_m)
-  const rawSummary = localize(cp.notes, locale) || localize(cp.safety.summary, locale)
-  const { cleanText: summaryText, links: socialLinks, trailerSong } = useMemo(
-    () => parseNotesAndSocialLinks(rawSummary),
-    [rawSummary]
-  )
   const songLabel = getTrailerSongLabel(trailerSong, locale)
 
   return (
@@ -201,43 +461,123 @@ function ReelSlide({
         onPointerUp={() => setPaused(false)}
         onPointerCancel={() => setPaused(false)}
       >
-        {/* Background photo or atmospheric category backdrop */}
-        {photos.length > 0 ? (
+        {/* Multi-View Split Stage (Facebook + TikTok + YouTube simultaneously) */}
+        {multiView && canMultiView ? (
+          <div
+            className={`relative z-20 grid h-full w-full gap-1.5 bg-black pt-20 pr-16 pb-56 pl-2 ${
+              multiViewItems.length >= 4
+                ? "grid-cols-2 grid-rows-2"
+                : multiViewItems.length === 3
+                  ? "grid-cols-1 grid-rows-3"
+                  : "grid-cols-1 grid-rows-2"
+            }`}
+          >
+            {multiViewItems.map((m) => {
+              const targetIdx = mediaItems.findIndex((x) => x.id === m.id)
+              return (
+                <div
+                  key={`${cp.id}-mv-${m.id}`}
+                  className="relative h-full w-full overflow-hidden rounded-xl border border-white/15 bg-zinc-950"
+                >
+                  {m.kind === "photo" ? (
+                    <img
+                      src={m.url}
+                      alt={localize(cp.name, locale)}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <SocialEmbedFrame
+                      item={m}
+                      isActive={isActive}
+                      muted={muted}
+                      compact
+                      locale={locale}
+                    />
+                  )}
+                  <div className="pointer-events-none absolute top-2 right-2 left-2 z-20 flex items-center justify-between gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md ${platformBadgeClasses(m.kind, true)}`}
+                    >
+                      {m.kind === "photo" ? <ImageIcon className="size-2.5" /> : <Play className="size-2.5 fill-current" />}
+                      {m.label}
+                    </span>
+                    <div className="pointer-events-auto flex items-center gap-1">
+                      {m.kind !== "photo" && (
+                        <a
+                          href={m.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="flex size-6 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md hover:bg-black"
+                          title={`Open ${m.label}`}
+                        >
+                          <ExternalLink className="size-3" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (targetIdx >= 0) setMediaIdx(targetIdx)
+                          setMultiView(false)
+                        }}
+                        className="flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md hover:bg-black"
+                        title={locale === "km" ? "ពង្រីកពេញអេក្រង់" : "Expand"}
+                      >
+                        <Maximize2 className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        ) : activeMedia?.kind === "photo" ? (
           <>
             <img
-              key={`${cp.id}-${activePhotoIdx}`}
-              src={photos[activePhotoIdx]}
+              key={`${cp.id}-${activeMedia.id}`}
+              src={activeMedia.url}
               alt={localize(cp.name, locale)}
               className={`h-full w-full object-cover transition-transform duration-[4200ms] ease-out ${
                 isActive && !paused ? "scale-105" : "scale-100"
               }`}
               loading="eager"
             />
-            {/* Tap left/right zones for prev/next photo */}
-            {photos.length > 1 && (
+            {/* Tap left/right zones for prev/next media item */}
+            {mediaItems.length > 1 && (
               <div className="absolute inset-0 z-10 flex">
                 <button
                   type="button"
-                  aria-label="Previous photo"
+                  aria-label="Previous media"
                   className="h-full w-1/3 cursor-pointer bg-transparent"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setPhotoIdx((prev) => (prev - 1 + photos.length) % photos.length)
+                    setMediaIdx((prev) => (prev - 1 + mediaItems.length) % mediaItems.length)
                   }}
                 />
                 <div className="h-full w-1/3" />
                 <button
                   type="button"
-                  aria-label="Next photo"
+                  aria-label="Next media"
                   className="h-full w-1/3 cursor-pointer bg-transparent"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setPhotoIdx((prev) => (prev + 1) % photos.length)
+                    setMediaIdx((prev) => (prev + 1) % mediaItems.length)
                   }}
                 />
               </div>
             )}
           </>
+        ) : activeMedia ? (
+          <div className="relative z-20 h-full w-full pt-20 pr-16 pb-56 pl-2">
+            <SocialEmbedFrame
+              item={activeMedia}
+              isActive={isActive}
+              muted={muted}
+              onToggleMute={onToggleMute}
+              locale={locale}
+            />
+          </div>
         ) : (
           <div
             className="flex h-full w-full flex-col items-center justify-center px-8 text-center"
@@ -249,7 +589,7 @@ function ReelSlide({
               className="mb-4 flex size-20 items-center justify-center rounded-3xl border border-white/20 shadow-2xl"
               style={{ backgroundColor: `${accentColor}40` }}
             >
-              <Compass className="size-10 text-white" />
+              <CategoryPinIcon category={cp.category} size={46} />
             </div>
             <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-white/85 backdrop-blur-md">
               {categoryLabel}
@@ -266,17 +606,19 @@ function ReelSlide({
         <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-black/55 via-black/20 to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
 
-        {/* Multi-photo Stories progress bars at very top edge (above top tabs) */}
-        {photos.length > 1 && (
+        {/* Multi-media Stories progress bars at very top edge (above top tabs) */}
+        {mediaItems.length > 1 && !multiView && (
           <div className="pointer-events-none absolute inset-x-3 top-[max(0.45rem,env(safe-area-inset-top))] z-30 flex gap-1.5">
-            {photos.map((url, idx) => (
-              <div key={`${cp.id}-bar-${url}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/35 shadow-xs">
+            {mediaItems.map((m, idx) => (
+              <div key={`${cp.id}-bar-${m.id}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/35 shadow-xs">
                 <div
                   className={`h-full rounded-full bg-white transition-all ${
-                    idx < activePhotoIdx
+                    idx < activeMediaIdx
                       ? "w-full duration-150"
-                      : idx === activePhotoIdx
-                        ? "w-full duration-[4200ms] ease-linear"
+                      : idx === activeMediaIdx
+                        ? m.kind === "photo"
+                          ? "w-full duration-[4200ms] ease-linear"
+                          : "w-full duration-300"
                         : "w-0 duration-0"
                   }`}
                 />
@@ -391,8 +733,11 @@ function ReelSlide({
             <h2 className="text-xl font-bold leading-tight text-white drop-shadow-md">
               {localize(cp.name, locale)}
             </h2>
-            <p className="mt-0.5 text-xs font-medium text-white/80 drop-shadow">
-              {provinceLabel} · {categoryLabel}
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-white/85 drop-shadow">
+              <CategoryPinIcon category={cp.category} size={16} />
+              <span>
+                {provinceLabel} · {categoryLabel}
+              </span>
             </p>
           </div>
 
@@ -403,19 +748,72 @@ function ReelSlide({
           )}
 
           {socialLinks.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {socialLinks.map((lnk) => (
-                <a
-                  key={`${cp.id}-${lnk.label}-${lnk.url}`}
-                  href={lnk.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/60 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md hover:bg-black/80"
+            <div className="flex flex-wrap items-center gap-1.5">
+              {photos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMultiView(false)
+                    setMediaIdx(0)
+                    onEmbedActiveChange(false)
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md transition ${platformBadgeClasses(
+                    "photo",
+                    !multiView && activeMedia?.kind === "photo"
+                  )}`}
                 >
-                  {lnk.label} ↗
-                </a>
-              ))}
+                  <ImageIcon className="size-3" />
+                  {locale === "km" ? "រូបភាព" : "Photos"}
+                  {photos.length > 1 ? ` (${photos.length})` : ""}
+                </button>
+              )}
+              {socialLinks.map((lnk) => {
+                const targetIdx = mediaItems.findIndex(
+                  (m) => m.kind === lnk.platform && m.url === lnk.url
+                )
+                const isSelected = !multiView && activeMediaIdx === targetIdx
+                return (
+                  <button
+                    key={`${cp.id}-${lnk.platform}-${lnk.url}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMultiView(false)
+                      if (targetIdx >= 0) setMediaIdx(targetIdx)
+                      onEmbedActiveChange(true)
+                    }}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md transition ${platformBadgeClasses(
+                      lnk.platform,
+                      isSelected
+                    )}`}
+                  >
+                    <Play className="size-2.5 fill-current" />
+                    {lnk.label}
+                  </button>
+                )
+              })}
+              {canMultiView && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMultiView((prev) => {
+                      const next = !prev
+                      onEmbedActiveChange(next || (activeMedia !== null && activeMedia.kind !== "photo"))
+                      return next
+                    })
+                  }}
+                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md transition ${
+                    multiView
+                      ? "border-emerald-300/80 bg-emerald-500 text-white shadow-md shadow-emerald-500/35"
+                      : "border-white/30 bg-white/15 text-white hover:bg-white/25"
+                  }`}
+                >
+                  <LayoutGrid className="size-3" />
+                  {locale === "km" ? "ពហុទស្សនា" : "Multi-View"}
+                </button>
+              )}
             </div>
           )}
 
@@ -433,17 +831,19 @@ function ReelSlide({
               <MapPin className="mr-1.5 size-3.5 text-blue-600" />
               {t(locale, "viewOnMap")}
             </Button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onToggleMute()
-              }}
-              className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
-            >
-              <Music2 className={`size-3.5 shrink-0 text-sky-400 ${isActive && !muted ? "animate-spin" : ""}`} />
-              <span className="truncate">{songLabel}</span>
-            </button>
+            {!isVideoEmbedActive && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggleMute()
+                }}
+                className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
+              >
+                <Music2 className={`size-3.5 shrink-0 text-sky-400 ${isActive && !muted ? "animate-spin" : ""}`} />
+                <span className="truncate">{songLabel}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -476,6 +876,7 @@ export function PopularReelsFeed({
   const [commentDraft, setCommentDraft] = useState("")
   const [replyTarget, setReplyTarget] = useState<{ id: string; userName: string } | null>(null)
   const [muted, setMuted] = useState(true)
+  const [embedVideoActive, setEmbedVideoActive] = useState(false)
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const viewedIdsRef = useRef<Set<string>>(new Set())
@@ -522,21 +923,31 @@ export function PopularReelsFeed({
     }
   }, [activeIndex, items, open])
 
-  // Play / sync trailer song for active slide
+  const handleEmbedActiveChange = useCallback((active: boolean) => {
+    if (active) {
+      audioPlayerRef.current?.stop()
+    }
+    setEmbedVideoActive(active)
+  }, [])
+
+  // Play / sync MP3 trailer song ONLY on photo slides (never while Facebook/TikTok/YouTube embed is active)
   useEffect(() => {
     if (!audioPlayerRef.current) {
       audioPlayerRef.current = new TrailerAudioPlayer()
     }
     const player = audioPlayerRef.current
-    if (!open || muted || items.length === 0) {
+    if (!open || muted || embedVideoActive || items.length === 0) {
       player.stop()
       return
     }
     const activeCp = items[activeIndex]?.checkpoint
-    const rawNotes = localize(activeCp?.notes, locale) || activeCp?.notes?.en || ""
-    const { song } = extractTrailerSongFromNotes(rawNotes)
+    const primaryNotes = localize(activeCp?.notes, locale) || ""
+    const fallbackNotes = locale === "km" ? (activeCp?.notes?.en ?? "") : (activeCp?.notes?.km ?? "")
+    const song =
+      extractTrailerSongFromNotes(primaryNotes).song ||
+      extractTrailerSongFromNotes(fallbackNotes).song
     player.play(song, muted)
-  }, [activeIndex, items, locale, muted, open])
+  }, [activeIndex, embedVideoActive, items, locale, muted, open])
 
   useEffect(() => {
     return () => {
@@ -762,6 +1173,7 @@ export function PopularReelsFeed({
               locale={locale}
               isBookmarked={bookmarkedIds.has(item.checkpoint.id)}
               likedOverride={likeOverrides[item.checkpoint.id]}
+              onEmbedActiveChange={handleEmbedActiveChange}
               onToggleMute={() => setMuted((m) => !m)}
               onToggleLike={(cp, currentlyLiked, currentCount) => {
                 if (!isSignedIn) {

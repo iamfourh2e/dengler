@@ -20,6 +20,7 @@ import {
   type SignalStrength,
 } from "@/api/types"
 import { CambodiaMap } from "@/components/CambodiaMap"
+import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { useLocale } from "@/lib/i18n"
@@ -491,7 +492,12 @@ export function CheckpointsPage() {
                     {cp.name.km && <p className="text-xs text-muted-foreground">{cp.name.km}</p>}
                   </TableCell>
                   <TableCell>{formatEnumLabel(cp.province)}</TableCell>
-                  <TableCell>{formatEnumLabel(cp.category)}</TableCell>
+                  <TableCell>
+                    <span className="inline-flex items-center gap-2">
+                      <CategoryPinIcon category={cp.category} size={17} />
+                      <span>{formatEnumLabel(cp.category)}</span>
+                    </span>
+                  </TableCell>
                   <TableCell>
                     <SafetyBadge level={cp.safety.status} isStale={cp.safety.is_stale} locale={locale} />
                   </TableCell>
@@ -672,16 +678,22 @@ export function CheckpointsPage() {
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue>
-                        {(() => {
-                          const c = CATEGORIES.find((x) => x.value === form.category)
-                          return c ? (isKm ? c.km : c.label) : formatEnumLabel(form.category)
-                        })()}
+                        <span className="inline-flex items-center gap-2">
+                          <CategoryPinIcon category={form.category} size={16} />
+                          {(() => {
+                            const c = CATEGORIES.find((x) => x.value === form.category)
+                            return c ? (isKm ? c.km : c.label) : formatEnumLabel(form.category)
+                          })()}
+                        </span>
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {CATEGORIES.map((c) => (
                         <SelectItem key={c.value} value={c.value}>
-                          {isKm ? c.km : c.label}
+                          <span className="inline-flex items-center gap-2">
+                            <CategoryPinIcon category={c.value} size={16} />
+                            {isKm ? c.km : c.label}
+                          </span>
                         </SelectItem>
                       ))}
                     </SelectContent>

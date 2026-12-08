@@ -2,7 +2,6 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   CheckSquare,
-  Compass,
   Globe,
   LogOut,
   MapPin,
@@ -71,9 +70,11 @@ export function AdminLayout() {
       <aside className="flex flex-col border-b bg-card/60 p-3 md:border-r md:border-b-0 md:p-4">
         <div className="flex items-center justify-between gap-2.5 px-1 py-1 md:px-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex size-8 items-center justify-center rounded-2xl bg-primary text-primary-foreground md:size-9">
-              <Compass className="size-4 md:size-5" />
-            </div>
+            <img
+              src="/icons/icon-192.png"
+              alt="Dengler"
+              className="size-8 shrink-0 rounded-xl shadow-sm md:size-9"
+            />
             <div>
               <p className="text-sm font-semibold">Dengler Admin</p>
               <p className="text-xs text-muted-foreground">

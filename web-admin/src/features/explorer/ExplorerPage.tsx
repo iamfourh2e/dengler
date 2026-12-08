@@ -21,7 +21,6 @@ import {
   LogIn,
   LogOut,
   Map as MapIcon,
-  MapPin,
   MapPinPlus,
   MessageSquare,
   Music2,
@@ -64,7 +63,8 @@ import {
   signOutFirebase,
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
-import { getCategoryColor, type NavVehicleType } from "@/lib/category-icons"
+import { type NavVehicleType } from "@/lib/category-icons"
+import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import {
   getProvinceCenter,
   inferProvinceFromCoords,
@@ -266,29 +266,76 @@ function findLookaheadPoint(
   origin: GeoPoint,
   path: [number, number][],
   fallback: GeoPoint,
-  minMeters = 18
-): { base: GeoPoint; target: GeoPoint } {
-  if (path.length === 0) return { base: origin, target: fallback }
-  let closestIdx = 0
-  let bestDist = Infinity
-  for (let i = 0; i < path.length; i++) {
-    const pt = { lng: path[i][0], lat: path[i][1] }
-    const d = haversineKm(origin, pt)
-    if (d < bestDist) {
-      bestDist = d
-      closestIdx = i
+  minMeters = 22
+): { base: GeoPoint; target: GeoPoint; distanceM: number } {
+  if (path.length === 0) {
+    return { base: origin, target: fallback, distanceM: Infinity }
+  }
+  if (path.length === 1) {
+    const only = { lng: path[0][0], lat: path[0][1] }
+    return { base: only, target: fallback, distanceM: haversineKm(origin, only) * 1000 }
+  }
+
+  const metersPerDegLat = 111320
+  const metersPerDegLng = Math.max(1, Math.cos((origin.lat * Math.PI) / 180) * 111320)
+
+  let bestSegIdx = 0
+  let bestDistSqM = Infinity
+  let bestLng = path[0][0]
+  let bestLat = path[0][1]
+
+  for (let i = 0; i < path.length - 1; i++) {
+    const ax = (path[i][0] - origin.lng) * metersPerDegLng
+    const ay = (path[i][1] - origin.lat) * metersPerDegLat
+    const bx = (path[i + 1][0] - origin.lng) * metersPerDegLng
+    const by = (path[i + 1][1] - origin.lat) * metersPerDegLat
+    const dx = bx - ax
+    const dy = by - ay
+    const lenSq = dx * dx + dy * dy
+    const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0
+    const px = ax + t * dx
+    const py = ay + t * dy
+    const distSqM = px * px + py * py
+    if (distSqM < bestDistSqM) {
+      bestDistSqM = distSqM
+      bestSegIdx = i
+      bestLng = path[i][0] + t * (path[i + 1][0] - path[i][0])
+      bestLat = path[i][1] + t * (path[i + 1][1] - path[i][1])
     }
   }
-  const base = { lng: path[closestIdx][0], lat: path[closestIdx][1] }
-  for (let i = closestIdx + 1; i < path.length; i++) {
-    const pt = { lng: path[i][0], lat: path[i][1] }
-    if (haversineKm(base, pt) * 1000 >= minMeters) {
-      return { base, target: pt }
+
+  const base: GeoPoint = { lng: bestLng, lat: bestLat }
+  let remainingM = minMeters
+  let curLng = bestLng
+  let curLat = bestLat
+
+  for (let i = bestSegIdx; i < path.length - 1; i++) {
+    const nextLng = path[i + 1][0]
+    const nextLat = path[i + 1][1]
+    const segLenM = Math.hypot(
+      (nextLng - curLng) * metersPerDegLng,
+      (nextLat - curLat) * metersPerDegLat
+    )
+    if (segLenM >= remainingM && segLenM > 0.5) {
+      const frac = remainingM / segLenM
+      return {
+        base,
+        target: {
+          lng: curLng + frac * (nextLng - curLng),
+          lat: curLat + frac * (nextLat - curLat),
+        },
+        distanceM: Math.sqrt(bestDistSqM),
+      }
     }
+    remainingM -= segLenM
+    curLng = nextLng
+    curLat = nextLat
   }
+
   return {
     base,
-    target: path.length > closestIdx + 1 ? { lng: path[path.length - 1][0], lat: path[path.length - 1][1] } : fallback,
+    target: { lng: path[path.length - 1][0], lat: path[path.length - 1][1] },
+    distanceM: Math.sqrt(bestDistSqM),
   }
 }
 
@@ -1020,13 +1067,25 @@ export function ExplorerPage() {
 
     if (navigator.geolocation) {
       origin = await new Promise<GeoPoint | null>((resolve) => {
+        const onSuccess = (pos: GeolocationPosition) =>
+          resolve({
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+          })
         navigator.geolocation.getCurrentPosition(
-          (pos) =>
-            resolve({
-              lat: Number(pos.coords.latitude.toFixed(6)),
-              lng: Number(pos.coords.longitude.toFixed(6)),
-            }),
-          () => resolve(null),
+          onSuccess,
+          (err) => {
+            if (err.code === err.PERMISSION_DENIED) {
+              resolve(null)
+              return
+            }
+            // Retry with standard (Wi-Fi/network) accuracy when CoreLocation reports kCLErrorLocationUnknown
+            navigator.geolocation.getCurrentPosition(
+              onSuccess,
+              () => resolve(null),
+              { enableHighAccuracy: false, timeout: 8000, maximumAge: 300_000 }
+            )
+          },
           { enableHighAccuracy: true, timeout: 5000, maximumAge: 60_000 }
         )
       })
@@ -1209,85 +1268,110 @@ export function ExplorerPage() {
 
     if (!navigator.geolocation) return
 
-    watchIdRef.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const userPt: GeoPoint = {
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        }
-        const gpsHeading =
-          typeof pos.coords.heading === "number" &&
-          Number.isFinite(pos.coords.heading) &&
-          typeof pos.coords.speed === "number" &&
-          pos.coords.speed > 1
-            ? pos.coords.heading
-            : undefined
-        const fallbackSpeed = navMode === "foot" ? 5 : navMode === "cycling" ? 25 : 40
-        const speedKmh =
-          typeof pos.coords.speed === "number" && Number.isFinite(pos.coords.speed) && pos.coords.speed > 1.5
-            ? pos.coords.speed * 3.6
-            : fallbackSpeed
+    const handleWatchPosition = (pos: GeolocationPosition) => {
+      const userPt: GeoPoint = {
+        lat: Number(pos.coords.latitude.toFixed(6)),
+        lng: Number(pos.coords.longitude.toFixed(6)),
+      }
+      const gpsHeading =
+        typeof pos.coords.heading === "number" &&
+        Number.isFinite(pos.coords.heading) &&
+        typeof pos.coords.speed === "number" &&
+        pos.coords.speed >= 2.2
+          ? pos.coords.heading
+          : undefined
+      const fallbackSpeed = navMode === "foot" ? 5 : navMode === "cycling" ? 25 : 40
+      const speedKmh =
+        typeof pos.coords.speed === "number" && Number.isFinite(pos.coords.speed) && pos.coords.speed > 1.5
+          ? pos.coords.speed * 3.6
+          : fallbackSpeed
 
-        const routeSnap = activeRouteRef.current
-        const { base: roadBase, target: roadAhead } = routeSnap
-          ? findLookaheadPoint(userPt, routeSnap.path, routeSnap.destination, 18)
-          : { base: userPt, target: activeRoute.destination }
-        const finalBearing = gpsHeading ?? computeBearing(roadBase, roadAhead)
+      const routeSnap = activeRouteRef.current
+      const {
+        base: roadBase,
+        target: roadAhead,
+        distanceM: offRouteM,
+      } = routeSnap
+        ? findLookaheadPoint(userPt, routeSnap.path, routeSnap.destination, 22)
+        : { base: userPt, target: activeRoute.destination, distanceM: Infinity }
+      const onRoute = offRouteM <= 45
+      const finalBearing = onRoute
+        ? computeBearing(roadBase, roadAhead)
+        : (gpsHeading ?? computeBearing(userPt, roadAhead))
+      const cameraCenter = onRoute ? roadBase : userPt
 
-        setActiveRoute((prev) => {
-          if (!prev) return prev
-          const remKm = haversineKm(userPt, prev.destination)
-          const remMin = Math.max(1, Math.round((remKm / speedKmh) * 60))
+      setActiveRoute((prev) => {
+        if (!prev) return prev
+        const remKm = haversineKm(userPt, prev.destination)
+        const remMin = Math.max(1, Math.round((remKm / speedKmh) * 60))
 
-          if (remKm * 1000 <= 35) {
-            setNavArrived(true)
-          } else {
-            let bestIdx = 0
-            for (let i = 0; i < prev.steps.length - 1; i++) {
-              const d = haversineKm(userPt, prev.steps[i].location) * 1000
-              if (d <= 35) {
-                bestIdx = Math.min(i + 1, prev.steps.length - 1)
-              }
+        if (remKm * 1000 <= 35) {
+          setNavArrived(true)
+        } else {
+          let bestIdx = 0
+          for (let i = 0; i < prev.steps.length - 1; i++) {
+            const d = haversineKm(userPt, prev.steps[i].location) * 1000
+            if (d <= 35) {
+              bestIdx = Math.min(i + 1, prev.steps.length - 1)
             }
-            setCurrentStepIdx((curr) => {
-              const nextIdx = Math.max(curr, bestIdx)
-              if (nextIdx !== lastSpokenStepRef.current && prev.steps[nextIdx]) {
-                lastSpokenStepRef.current = nextIdx
-                speakInstruction(
-                  locale === "km" ? prev.steps[nextIdx].instructionKm : prev.steps[nextIdx].instructionEn
-                )
-              }
-              return nextIdx
-            })
           }
+          setCurrentStepIdx((curr) => {
+            const nextIdx = Math.max(curr, bestIdx)
+            if (nextIdx !== lastSpokenStepRef.current && prev.steps[nextIdx]) {
+              lastSpokenStepRef.current = nextIdx
+              speakInstruction(
+                locale === "km" ? prev.steps[nextIdx].instructionKm : prev.steps[nextIdx].instructionEn
+              )
+            }
+            return nextIdx
+          })
+        }
 
-          return {
-            ...prev,
-            origin: userPt,
-            distanceKm: remKm,
-            durationMin: remMin,
-          }
-        })
+        return {
+          ...prev,
+          origin: userPt,
+          distanceKm: remKm,
+          durationMin: remMin,
+        }
+      })
 
-        setNavBearing(finalBearing)
-        setNavFollow((following) => {
-          if (following) {
-            setNavigationCamera({
-              lng: userPt.lng,
-              lat: userPt.lat,
-              zoom: navMode === "foot" ? 18.2 : 17.8,
-              pitch: 60,
-              bearing: finalBearing,
-            })
+      setNavBearing(finalBearing)
+      setNavFollow((following) => {
+        if (following) {
+          setNavigationCamera({
+            lng: cameraCenter.lng,
+            lat: cameraCenter.lat,
+            zoom: navMode === "foot" ? 18.2 : 17.8,
+            pitch: 60,
+            bearing: finalBearing,
+          })
+        }
+        return following
+      })
+    }
+
+    let downgradedToStandardAccuracy = false
+    const startWatch = (highAccuracy: boolean) => {
+      if (watchIdRef.current !== null) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+      }
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        handleWatchPosition,
+        (err) => {
+          // On macOS/desktop, CoreLocation can report kCLErrorLocationUnknown (POSITION_UNAVAILABLE)
+          // under high accuracy; fall back once to standard Wi-Fi/network accuracy.
+          if (highAccuracy && !downgradedToStandardAccuracy && err.code !== err.PERMISSION_DENIED) {
+            downgradedToStandardAccuracy = true
+            startWatch(false)
           }
-          return following
-        })
-      },
-      () => {
-        // Keep current camera if GPS watch drops temporarily
-      },
-      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
-    )
+        },
+        highAccuracy
+          ? { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+          : { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
+      )
+    }
+
+    startWatch(true)
   }
 
   useEffect(() => {
@@ -1521,9 +1605,11 @@ export function ExplorerPage() {
       {/* Top Bar */}
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-1.5 border-b border-border/70 bg-background/95 px-2.5 py-1.5 backdrop-blur-md sm:gap-3 sm:px-4">
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm sm:size-9">
-            <Compass className="size-4 sm:size-5" />
-          </div>
+          <img
+            src="/icons/icon-192.png"
+            alt="Dengler"
+            className="size-8 shrink-0 rounded-xl shadow-sm sm:size-9"
+          />
           <div className="flex items-center gap-2">
             <h1 className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">Dengler</h1>
             <Badge variant="secondary" className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex">
@@ -1725,10 +1811,7 @@ export function ExplorerPage() {
                     t(locale, "allCategories")
                   ) : (
                     <span className="inline-flex items-center gap-2">
-                      <span
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: getCategoryColor(categoryFilter) }}
-                      />
+                      <CategoryPinIcon category={categoryFilter} size={16} />
                       {(() => {
                         const found = CATEGORIES.find((c) => c.value === categoryFilter)
                         return found ? (locale === "km" ? found.km : found.label) : categoryFilter
@@ -1742,10 +1825,7 @@ export function ExplorerPage() {
                 {CATEGORIES.map((c) => (
                   <SelectItem key={c.value} value={c.value}>
                     <span className="inline-flex items-center gap-2">
-                      <span
-                        className="size-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: getCategoryColor(c.value) }}
-                      />
+                      <CategoryPinIcon category={c.value} size={16} />
                       {locale === "km" ? c.km : c.label}
                     </span>
                   </SelectItem>
@@ -2169,17 +2249,18 @@ export function ExplorerPage() {
                       title={t(locale, "navRecenter")}
                       onClick={() => {
                         setNavFollow(true)
-                        const { base, target } = findLookaheadPoint(
+                        const { base, target, distanceM } = findLookaheadPoint(
                           activeRoute.origin,
                           activeRoute.path,
                           activeRoute.destination,
-                          18
+                          22
                         )
                         const nextBearing = computeBearing(base, target)
+                        const centerPt = distanceM <= 45 ? base : activeRoute.origin
                         setNavBearing(nextBearing)
                         setNavigationCamera({
-                          lng: activeRoute.origin.lng,
-                          lat: activeRoute.origin.lat,
+                          lng: centerPt.lng,
+                          lat: centerPt.lat,
                           zoom: navMode === "foot" ? 18.2 : 17.8,
                           pitch: 60,
                           bearing: nextBearing,
@@ -2279,8 +2360,8 @@ export function ExplorerPage() {
                   <h2 className="truncate py-0.5 text-lg leading-snug font-semibold tracking-tight">
                     {localize(activeCheckpoint.name, locale)}
                   </h2>
-                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                    <MapPin className="size-3 shrink-0" />
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <CategoryPinIcon category={activeCheckpoint.category} size={17} />
                     <span className="truncate">
                       {(() => {
                         const p = PROVINCES.find((x) => x.value === activeCheckpoint.province)
@@ -3276,16 +3357,22 @@ export function ExplorerPage() {
                     <Select value={subCategory} onValueChange={(v) => v && setSubCategory(v as CheckpointCategory)}>
                       <SelectTrigger className="w-full text-xs sm:text-sm">
                         <SelectValue>
-                          {(() => {
-                            const c = CATEGORIES.find((x) => x.value === subCategory)
-                            return c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(subCategory)
-                          })()}
+                          <span className="inline-flex items-center gap-2">
+                            <CategoryPinIcon category={subCategory} size={16} />
+                            {(() => {
+                              const c = CATEGORIES.find((x) => x.value === subCategory)
+                              return c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(subCategory)
+                            })()}
+                          </span>
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {CATEGORIES.map((c) => (
                           <SelectItem key={c.value} value={c.value}>
-                            {locale === "km" ? c.km : c.label}
+                            <span className="inline-flex items-center gap-2">
+                              <CategoryPinIcon category={c.value} size={16} />
+                              {locale === "km" ? c.km : c.label}
+                            </span>
                           </SelectItem>
                         ))}
                       </SelectContent>

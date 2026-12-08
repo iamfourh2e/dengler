@@ -244,6 +244,108 @@ function buildPreviewGeoJSON(pt: GeoPoint | null | undefined, radius: number | u
   }
 }
 
+function computeGeoBearing(fromLng: number, fromLat: number, toLng: number, toLat: number): number {
+  const lat1 = (fromLat * Math.PI) / 180
+  const lat2 = (toLat * Math.PI) / 180
+  const dLng = ((toLng - fromLng) * Math.PI) / 180
+  const y = Math.sin(dLng) * Math.cos(lat2)
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng)
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360
+}
+
+function snapToRouteWithBearing(
+  origin: GeoPoint,
+  path: [number, number][] | null | undefined,
+  fallbackBearing: number,
+  lookaheadMeters = 22
+): { lng: number; lat: number; bearing: number } {
+  if (!path || path.length < 2) {
+    return { lng: origin.lng, lat: origin.lat, bearing: fallbackBearing }
+  }
+
+  const metersPerDegLat = 111320
+  const metersPerDegLng = Math.max(1, Math.cos((origin.lat * Math.PI) / 180) * 111320)
+
+  let bestSegIdx = 0
+  let bestT = 0
+  let bestDistSqM = Infinity
+  let bestLng = path[0][0]
+  let bestLat = path[0][1]
+
+  for (let i = 0; i < path.length - 1; i++) {
+    const ax = (path[i][0] - origin.lng) * metersPerDegLng
+    const ay = (path[i][1] - origin.lat) * metersPerDegLat
+    const bx = (path[i + 1][0] - origin.lng) * metersPerDegLng
+    const by = (path[i + 1][1] - origin.lat) * metersPerDegLat
+    const dx = bx - ax
+    const dy = by - ay
+    const lenSq = dx * dx + dy * dy
+    const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0
+    const px = ax + t * dx
+    const py = ay + t * dy
+    const distSqM = px * px + py * py
+    if (distSqM < bestDistSqM) {
+      bestDistSqM = distSqM
+      bestSegIdx = i
+      bestT = t
+      bestLng = path[i][0] + t * (path[i + 1][0] - path[i][0])
+      bestLat = path[i][1] + t * (path[i + 1][1] - path[i][1])
+    }
+  }
+
+  // Only snap vehicle to road when within 45m of the route polyline
+  if (bestDistSqM > 45 * 45) {
+    return { lng: origin.lng, lat: origin.lat, bearing: fallbackBearing }
+  }
+
+  // Walk forward along the route polyline by lookaheadMeters to get a stable road heading
+  let remainingM = lookaheadMeters
+  let curLng = bestLng
+  let curLat = bestLat
+  let targetLng = path[path.length - 1][0]
+  let targetLat = path[path.length - 1][1]
+
+  for (let i = bestSegIdx; i < path.length - 1; i++) {
+    const nextLng = path[i + 1][0]
+    const nextLat = path[i + 1][1]
+    const segDx = (nextLng - curLng) * metersPerDegLng
+    const segDy = (nextLat - curLat) * metersPerDegLat
+    const segLenM = Math.hypot(segDx, segDy)
+    if (segLenM >= remainingM && segLenM > 0.5) {
+      const frac = remainingM / segLenM
+      targetLng = curLng + frac * (nextLng - curLng)
+      targetLat = curLat + frac * (nextLat - curLat)
+      break
+    }
+    remainingM -= segLenM
+    curLng = nextLng
+    curLat = nextLat
+    // If bestT was ~1 on the very last segment, still use that segment's direction
+    if (i === path.length - 2 && bestT > 0.98) {
+      const prevLng = path[i][0]
+      const prevLat = path[i][1]
+      return {
+        lng: bestLng,
+        lat: bestLat,
+        bearing: computeGeoBearing(prevLng, prevLat, nextLng, nextLat),
+      }
+    }
+  }
+
+  const headingDistM = Math.hypot(
+    (targetLng - bestLng) * metersPerDegLng,
+    (targetLat - bestLat) * metersPerDegLat
+  )
+  const roadBearing =
+    headingDistM > 0.5
+      ? computeGeoBearing(bestLng, bestLat, targetLng, targetLat)
+      : fallbackBearing
+
+  return { lng: bestLng, lat: bestLat, bearing: roadBearing }
+}
+
 function buildRouteGeoJSON(
   routePath: [number, number][] | null | undefined,
   routeOrigin: GeoPoint | null | undefined
@@ -591,11 +693,11 @@ export function CambodiaMap({
                 ["linear"],
                 ["zoom"],
                 6,
-                0.68,
+                0.62,
                 11,
-                0.86,
+                0.78,
                 13.5,
-                1.0,
+                0.9,
               ],
               "icon-allow-overlap": false,
               "icon-ignore-placement": false,
@@ -611,7 +713,7 @@ export function CambodiaMap({
                 12.5,
               ],
               "text-anchor": "top",
-              "text-offset": [0, 0.35],
+              "text-offset": [0, 0.2],
               "text-max-width": 12,
               "text-allow-overlap": false,
               "text-optional": true,
@@ -639,11 +741,11 @@ export function CambodiaMap({
                 ["linear"],
                 ["zoom"],
                 14,
-                1.02,
+                0.92,
                 16,
-                1.18,
+                1.06,
                 19,
-                1.35,
+                1.2,
               ],
               "icon-allow-overlap": true,
               "icon-ignore-placement": true,
@@ -659,7 +761,7 @@ export function CambodiaMap({
                 14,
               ],
               "text-anchor": "top",
-              "text-offset": [0, 0.35],
+              "text-offset": [0, 0.2],
               "text-max-width": 12,
               "text-allow-overlap": false,
               "text-optional": true,
@@ -700,9 +802,15 @@ export function CambodiaMap({
       new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
       "top-left"
     )
+    const isTouchDevice =
+      typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
     map.addControl(
       new maplibregl.GeolocateControl({
-        positionOptions: { enableHighAccuracy: true },
+        positionOptions: {
+          enableHighAccuracy: isTouchDevice,
+          timeout: 10_000,
+          maximumAge: 30_000,
+        },
         trackUserLocation: true,
         showUserLocation: true,
       }),
@@ -739,7 +847,9 @@ export function CambodiaMap({
         if (map.getLayer("safety-zones-fill")) {
           map.setLayoutProperty("safety-zones-fill", "visibility", "none")
         }
-        map.jumpTo({ pitch: 48, bearing: -12 })
+        if (!navigationCameraRef.current) {
+          map.jumpTo({ pitch: 48, bearing: -12 })
+        }
       }
     })
 
@@ -917,11 +1027,12 @@ export function CambodiaMap({
         left: 0,
         right: 0,
       },
-      duration: 550,
+      duration: 500,
+      essential: true,
     })
   }, [navigationCamera])
 
-  // Rotatable 3D Vehicle / Walk / Arrow marker locked to exact projected road angle on screen
+  // Create/destroy 3D Vehicle / Walk / Arrow marker locked to the 3D map plane
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
@@ -933,76 +1044,52 @@ export function CambodiaMap({
       map.setLayoutProperty("route-origin", "visibility", navActive ? "none" : "visible")
     }
 
-    if (!navActive || !routeOrigin || !Number.isFinite(routeOrigin.lng) || !Number.isFinite(routeOrigin.lat)) {
+    if (!navActive) {
       return
     }
 
     const vehicleEl = buildVehicleSvgElement(navVehicle)
+    const origin = routeOriginRef.current
+    const initialSnap =
+      origin && Number.isFinite(origin.lng) && Number.isFinite(origin.lat)
+        ? snapToRouteWithBearing(origin, routePathRef.current, navBearing)
+        : null
+
     const marker = new maplibregl.Marker({
       element: vehicleEl,
       anchor: "center",
-      rotationAlignment: "viewport",
-      pitchAlignment: "viewport",
+      rotationAlignment: "map",
+      pitchAlignment: "map",
     })
-      .setLngLat([routeOrigin.lng, routeOrigin.lat])
-      .addTo(map)
+    if (initialSnap) {
+      marker.setLngLat([initialSnap.lng, initialSnap.lat]).setRotation(initialSnap.bearing).addTo(map)
+    }
     vehicleMarkerRef.current = marker
 
-    const updateProjectedRotation = () => {
-      const tiltDeg = Math.min(map.getPitch() * 0.55, 36)
-      const svgEl = vehicleEl.firstElementChild as HTMLElement | null
-      if (svgEl) {
-        svgEl.style.transform = tiltDeg > 1 ? `perspective(240px) rotateX(${tiltDeg.toFixed(1)}deg)` : ""
-      }
-
-      const path = routePathRef.current
-      if (path && path.length >= 2) {
-        // Find the closest point on the route to routeOrigin, then look ~22m forward along the road
-        let closestIdx = 0
-        let bestDistSq = Infinity
-        for (let i = 0; i < path.length; i++) {
-          const dLng = path[i][0] - routeOrigin.lng
-          const dLat = path[i][1] - routeOrigin.lat
-          const dSq = dLng * dLng + dLat * dLat
-          if (dSq < bestDistSq) {
-            bestDistSq = dSq
-            closestIdx = i
-          }
-        }
-        const basePt = path[closestIdx]
-        let ahead: [number, number] = path[Math.min(closestIdx + 1, path.length - 1)]
-        for (let i = closestIdx + 1; i < path.length; i++) {
-          const dLng = path[i][0] - basePt[0]
-          const dLat = path[i][1] - basePt[1]
-          if (Math.hypot(dLng, dLat) >= 0.0002) {
-            ahead = path[i]
-            break
-          }
-        }
-        const p1 = map.project(basePt)
-        const p2 = map.project(ahead)
-        const dx = p2.x - p1.x
-        const dy = p2.y - p1.y
-        if (Math.hypot(dx, dy) > 0.5) {
-          const deg = (Math.atan2(dx, -dy) * 180) / Math.PI
-          marker.setRotation(deg)
-          return
-        }
-      }
-      marker.setRotation(navBearing - map.getBearing())
-    }
-
-    updateProjectedRotation()
-    map.on("move", updateProjectedRotation)
-
     return () => {
-      map.off("move", updateProjectedRotation)
       marker.remove()
       if (vehicleMarkerRef.current === marker) {
         vehicleMarkerRef.current = null
       }
     }
-  }, [navActive, navVehicle, navBearing, routeOrigin, routePath])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navActive, navVehicle])
+
+  // Smoothly update vehicle position & road-locked compass bearing without recreating the marker
+  useEffect(() => {
+    const map = mapRef.current
+    const marker = vehicleMarkerRef.current
+    if (!map || !marker || !navActive) return
+    if (!routeOrigin || !Number.isFinite(routeOrigin.lng) || !Number.isFinite(routeOrigin.lat)) {
+      return
+    }
+
+    const snapped = snapToRouteWithBearing(routeOrigin, routePath, navBearing)
+    marker.setLngLat([snapped.lng, snapped.lat]).setRotation(snapped.bearing)
+    if (!marker.getElement().parentElement) {
+      marker.addTo(map)
+    }
+  }, [navActive, navVehicle, routeOrigin, routePath, navBearing])
 
   // Fly to focusTarget
   useEffect(() => {
@@ -1040,11 +1127,13 @@ export function CambodiaMap({
     if (map.getLayer("safety-zones-fill")) {
       map.setLayoutProperty("safety-zones-fill", "visibility", is3D ? "none" : "visible")
     }
-    map.easeTo({
-      pitch: is3D ? 48 : 0,
-      bearing: is3D ? -12 : 0,
-      duration: 600,
-    })
+    if (!navigationCameraRef.current) {
+      map.easeTo({
+        pitch: is3D ? 48 : 0,
+        bearing: is3D ? -12 : 0,
+        duration: 600,
+      })
+    }
   }, [is3D])
 
   // Switch active basemap style visibility

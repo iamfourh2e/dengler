@@ -1,4 +1,5 @@
-import { Bookmark, Clock, MapPin, ShieldCheck, ThumbsUp, Users } from "lucide-react"
+import { Bookmark, Clock, ShieldCheck, ThumbsUp, Users } from "lucide-react"
+import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { API_BASE } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -79,8 +80,8 @@ export function CheckpointCard({
               <h3 className="truncate py-0.5 text-[15px] leading-snug font-semibold tracking-tight text-foreground">
                 {localize(checkpoint.name, locale)}
               </h3>
-              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                <MapPin className="size-3 shrink-0" />
+              <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <CategoryPinIcon category={checkpoint.category} size={16} />
                 <span className="truncate">
                   {provinceLabel} · {categoryLabel}
                 </span>

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
-import { Compass, Lock, UserPlus, Users } from "lucide-react"
+import { Lock, UserPlus, Users } from "lucide-react"
 import { api } from "@/api/client"
 import { queryKeys } from "@/api/queries"
 import { isFirebaseConfigured, signInWithFacebookPopup, signInWithGooglePopup } from "@/lib/firebase"
@@ -110,9 +110,11 @@ export function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex size-12 items-center justify-center rounded-3xl bg-primary text-primary-foreground shadow-sm">
-            <Compass className="size-6" />
-          </div>
+          <img
+            src="/icons/icon-192.png"
+            alt="Dengler"
+            className="mx-auto size-14 rounded-2xl shadow-md"
+          />
           <CardTitle className="text-xl">Dengler Reviewer & Admin</CardTitle>
           <CardDescription>
             Sign in with your authorized <code>APPROVER</code> or <code>ADMIN</code> account to manage safety checkpoints.
