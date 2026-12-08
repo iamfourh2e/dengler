@@ -1,11 +1,14 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app"
 import {
-  FacebookAuthProvider,
   getAuth,
   GoogleAuthProvider,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
   signInWithPopup,
   signOut,
+  updateProfile,
   type Auth,
+  type ConfirmationResult,
 } from "firebase/auth"
 
 const firebaseConfig = {
@@ -22,6 +25,7 @@ export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseCon
 
 let app: FirebaseApp | null = null
 let auth: Auth | null = null
+let activeRecaptcha: RecaptchaVerifier | null = null
 
 function getFirebaseAuth(): Auth {
   if (!isFirebaseConfigured) {
@@ -39,19 +43,16 @@ function getFirebaseAuth(): Auth {
 const googleProvider = new GoogleAuthProvider()
 googleProvider.setCustomParameters({ prompt: "select_account" })
 
-const facebookProvider = new FacebookAuthProvider()
-facebookProvider.addScope("email")
-
 function formatFirebaseError(err: unknown): Error {
   const code = (err as { code?: string })?.code ?? ""
   switch (code) {
     case "auth/operation-not-allowed":
       return new Error(
-        "This sign-in provider is disabled in Firebase. Enable Google or Facebook in Firebase Console → Authentication → Sign-in method."
+        "This sign-in method is disabled in Firebase. Enable Google & Phone in Firebase Console → Authentication → Sign-in method."
       )
     case "auth/account-exists-with-different-credential":
       return new Error(
-        "An account already exists with the same email using a different sign-in provider (Google/Facebook)."
+        "An account already exists with the same email using a different sign-in provider."
       )
     case "auth/unauthorized-domain":
       return new Error(
@@ -61,8 +62,49 @@ function formatFirebaseError(err: unknown): Error {
       return new Error("Browser blocked the sign-in popup. Please allow popups for this site and try again.")
     case "auth/popup-closed-by-user":
       return new Error("Sign-in popup was closed before completing sign-in.")
+    case "auth/invalid-phone-number":
+      return new Error("Invalid phone number. Please enter a valid number (e.g. 012 345 678 or +855 12 345 678).")
+    case "auth/invalid-verification-code":
+      return new Error("Incorrect OTP verification code. Please check the SMS and try again.")
+    case "auth/code-expired":
+      return new Error("Verification code expired. Please request a new OTP code.")
+    case "auth/too-many-requests":
+      return new Error("Too many SMS requests. Please wait a few minutes and try again.")
+    case "auth/quota-exceeded":
+      return new Error("SMS verification quota exceeded for today. Please use Google Sign-In instead.")
     default:
-      return err instanceof Error ? err : new Error("Social Sign-In failed")
+      return err instanceof Error ? err : new Error("Verification failed")
+  }
+}
+
+/**
+ * Normalizes Cambodian local numbers (e.g. 012 345 678 -> +85512345678)
+ * while preserving international E.164 numbers starting with +.
+ */
+export function normalizePhoneNumber(raw: string): string {
+  const cleaned = raw.replace(/[\s\-().]/g, "").trim()
+  if (!cleaned) return ""
+  if (cleaned.startsWith("+")) {
+    return "+" + cleaned.slice(1).replace(/\D/g, "")
+  }
+  const digits = cleaned.replace(/\D/g, "")
+  if (digits.startsWith("855")) {
+    return `+${digits}`
+  }
+  if (digits.startsWith("0")) {
+    return `+855${digits.slice(1)}`
+  }
+  return `+855${digits}`
+}
+
+export function clearPhoneRecaptcha(): void {
+  if (activeRecaptcha) {
+    try {
+      activeRecaptcha.clear()
+    } catch {
+      // ignore cleanup error
+    }
+    activeRecaptcha = null
   }
 }
 
@@ -77,18 +119,56 @@ export async function signInWithGooglePopup(): Promise<string> {
   }
 }
 
-/** Opens Firebase Facebook Sign-In popup and returns the verified Firebase ID token. */
-export async function signInWithFacebookPopup(): Promise<string> {
+/** Sends a 6-digit SMS OTP code via Firebase Phone Auth and returns the ConfirmationResult. */
+export async function sendPhoneOtp(
+  rawPhone: string,
+  recaptchaContainerId: string
+): Promise<ConfirmationResult> {
   try {
+    const e164 = normalizePhoneNumber(rawPhone)
+    if (!/^\+\d{8,15}$/.test(e164)) {
+      throw new Error("Invalid phone number. Please enter a valid number (e.g. 012 345 678 or +855 12 345 678).")
+    }
     const fbAuth = getFirebaseAuth()
-    const cred = await signInWithPopup(fbAuth, facebookProvider)
-    return await cred.user.getIdToken()
+    clearPhoneRecaptcha()
+    activeRecaptcha = new RecaptchaVerifier(fbAuth, recaptchaContainerId, {
+      size: "invisible",
+    })
+    return await signInWithPhoneNumber(fbAuth, e164, activeRecaptcha)
+  } catch (err) {
+    clearPhoneRecaptcha()
+    throw formatFirebaseError(err)
+  }
+}
+
+/** Confirms the SMS OTP code and returns the verified Firebase ID token. */
+export async function confirmPhoneOtp(
+  confirmation: ConfirmationResult,
+  code: string,
+  displayName?: string
+): Promise<string> {
+  try {
+    const trimmedCode = code.replace(/\s+/g, "").trim()
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      throw new Error("Please enter the 6-digit verification code sent to your phone.")
+    }
+    const cred = await confirmation.confirm(trimmedCode)
+    const cleanName = displayName?.trim()
+    if (cleanName && cred.user.displayName !== cleanName) {
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {})
+    }
+    const token = await cred.user.getIdToken(true)
+    clearPhoneRecaptcha()
+    return token
   } catch (err) {
     throw formatFirebaseError(err)
   }
 }
 
 export async function signOutFirebase(): Promise<void> {
+  clearPhoneRecaptcha()
   if (!auth) return
   await signOut(auth)
 }
+
+export type { ConfirmationResult }

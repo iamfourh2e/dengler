@@ -36,17 +36,42 @@ func (v *FirebaseTokenVerifier) Verify(ctx context.Context, rawToken string) (*G
 	}
 	email, _ := tok.Claims["email"].(string)
 	emailVerified, _ := tok.Claims["email_verified"].(bool)
+	phoneNumber, _ := tok.Claims["phone_number"].(string)
 	name, _ := tok.Claims["name"].(string)
 	picture, _ := tok.Claims["picture"].(string)
 	if tok.UID == "" {
 		return nil, fmt.Errorf("firebase token missing uid")
 	}
-	if tok.Firebase.SignInProvider == "google.com" && (email == "" || !emailVerified) {
-		return nil, fmt.Errorf("google token missing verified email")
+
+	switch tok.Firebase.SignInProvider {
+	case "", "google.com":
+		if email == "" || !emailVerified {
+			return nil, fmt.Errorf("google token missing verified email")
+		}
+	case "phone":
+		phoneNumber = strings.TrimSpace(phoneNumber)
+		if phoneNumber == "" {
+			return nil, fmt.Errorf("phone token missing verified phone number")
+		}
+		if email == "" {
+			digits := strings.Map(func(r rune) rune {
+				if r >= '0' && r <= '9' {
+					return r
+				}
+				return -1
+			}, phoneNumber)
+			if digits == "" {
+				digits = tok.UID
+			}
+			email = digits + "@phone.dengler.local"
+		}
+		if name == "" {
+			name = phoneNumber
+		}
+	default:
+		return nil, fmt.Errorf("only google or phone verification is supported (got %s)", tok.Firebase.SignInProvider)
 	}
-	if email == "" {
-		email = tok.UID + "@facebook.local"
-	}
+
 	if name == "" {
 		name = strings.Split(email, "@")[0]
 	}

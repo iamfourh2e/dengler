@@ -26,6 +26,7 @@ import {
   Music2,
   Navigation,
   Pencil,
+  Phone,
   Play,
   RotateCcw,
   Search,
@@ -57,10 +58,14 @@ import {
 } from "@/api/queries"
 import { PopularReelsFeed } from "./PopularReelsFeed"
 import {
+  clearPhoneRecaptcha,
+  confirmPhoneOtp,
   isFirebaseConfigured,
-  signInWithFacebookPopup,
+  normalizePhoneNumber,
+  sendPhoneOtp,
   signInWithGooglePopup,
   signOutFirebase,
+  type ConfirmationResult,
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
 import { type NavVehicleType } from "@/lib/category-icons"
@@ -791,6 +796,11 @@ export function ExplorerPage() {
   const [authName, setAuthName] = useState("")
   const [authEmail, setAuthEmail] = useState("")
   const [authPassword, setAuthPassword] = useState("")
+  const [authPhone, setAuthPhone] = useState("")
+  const [authOtp, setAuthOtp] = useState("")
+  const [phoneConfirmation, setPhoneConfirmation] = useState<ConfirmationResult | null>(null)
+  const [phoneOtpSentTo, setPhoneOtpSentTo] = useState<string | null>(null)
+  const [profilePhoneOpen, setProfilePhoneOpen] = useState(false)
   const [confirmFeedback, setConfirmFeedback] = useState<string | null>(null)
   const [commentText, setCommentText] = useState("")
   const [commentLinkOpen, setCommentLinkOpen] = useState(false)
@@ -827,14 +837,11 @@ export function ExplorerPage() {
     }
   }, [me])
 
-  const handleSocialSignIn = async (provider: "google" | "facebook") => {
+  const handleGoogleSignIn = async () => {
     setAuthError(null)
     setAuthBusy(true)
     try {
-      const idToken =
-        provider === "google"
-          ? await signInWithGooglePopup()
-          : await signInWithFacebookPopup()
+      const idToken = await signInWithGooglePopup()
       const res = me
         ? await api.linkSocialAccount(idToken)
         : await api.googleSignIn(idToken)
@@ -842,7 +849,6 @@ export function ExplorerPage() {
       setAuthDialogOpen(false)
       setProfileDialogOpen(false)
     } catch (err) {
-      const providerName = provider === "google" ? "Google" : "Facebook"
       const isNetwork =
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setAuthError(
@@ -850,7 +856,7 @@ export function ExplorerPage() {
           ? "Cannot reach server. Please start the backend and try again."
           : err instanceof Error
             ? err.message
-            : `${providerName} Sign-In failed`
+            : "Google Sign-In failed"
       )
     } finally {
       setAuthBusy(false)
@@ -890,18 +896,72 @@ export function ExplorerPage() {
     }
   }
 
+  const resetPhoneOtpState = () => {
+    clearPhoneRecaptcha()
+    setPhoneConfirmation(null)
+    setPhoneOtpSentTo(null)
+    setAuthOtp("")
+  }
+
+  const handleSendPhoneOtp = async (recaptchaContainerId: string) => {
+    setAuthError(null)
+    setAuthBusy(true)
+    try {
+      const normalized = normalizePhoneNumber(authPhone)
+      const confirmation = await sendPhoneOtp(normalized, recaptchaContainerId)
+      setPhoneConfirmation(confirmation)
+      setPhoneOtpSentTo(normalized)
+      setAuthOtp("")
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Failed to send SMS OTP")
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleVerifyPhoneOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!phoneConfirmation) return
+    setAuthError(null)
+    setAuthBusy(true)
+    try {
+      const idToken = await confirmPhoneOtp(phoneConfirmation, authOtp, authName)
+      const res = me
+        ? await api.linkSocialAccount(idToken)
+        : await api.googleSignIn(idToken)
+      qc.setQueryData(queryKeys.me, res.user)
+      if (me?.email.endsWith("@guest.dengler.local")) {
+        void qc.invalidateQueries({ queryKey: ["bookmarks"] })
+      }
+      resetPhoneOtpState()
+      setProfilePhoneOpen(false)
+      setAuthDialogOpen(false)
+      setProfileDialogOpen(false)
+    } catch (err) {
+      const isNetwork =
+        err instanceof TypeError && err.message.toLowerCase().includes("fetch")
+      setAuthError(
+        isNetwork
+          ? "Cannot reach server. Please start the backend and try again."
+          : err instanceof Error
+            ? err.message
+            : "Phone OTP verification failed"
+      )
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
   const handleDirectAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (authMode === "register") return
     setAuthError(null)
     setAuthBusy(true)
     try {
       const isGuestSession = Boolean(me?.email.endsWith("@guest.dengler.local"))
-      const res =
-        authMode === "register"
-          ? await api.register(authEmail, authPassword, authName)
-          : isGuestSession
-            ? await api.comboRealAccount({ email: authEmail, password: authPassword })
-            : await api.login(authEmail, authPassword)
+      const res = isGuestSession
+        ? await api.comboRealAccount({ email: authEmail, password: authPassword })
+        : await api.login(authEmail, authPassword)
       qc.setQueryData(queryKeys.me, res.user)
       if (isGuestSession) {
         void qc.invalidateQueries({ queryKey: ["bookmarks"] })
@@ -3755,6 +3815,7 @@ export function ExplorerPage() {
             value={authMode}
             onValueChange={(v) => {
               setAuthError(null)
+              resetPhoneOtpState()
               setAuthMode(v as "register" | "login")
             }}
           >
@@ -3763,55 +3824,142 @@ export function ExplorerPage() {
               <TabsTrigger value="login">{t(locale, "signIn")}</TabsTrigger>
             </TabsList>
 
-            <form onSubmit={handleDirectAuthSubmit} className="mt-4 space-y-3">
-              {authError && (
-                <Alert variant="destructive" className="rounded-2xl py-2">
-                  <AlertDescription className="text-xs">{authError}</AlertDescription>
-                </Alert>
-              )}
-              {authMode === "register" && (
+            {authError && (
+              <Alert variant="destructive" className="mt-3 rounded-2xl py-2">
+                <AlertDescription className="text-xs">{authError}</AlertDescription>
+              </Alert>
+            )}
+
+            {authMode === "register" ? (
+              <div className="mt-4 space-y-3">
+                <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11.5px] leading-relaxed text-emerald-700 dark:text-emerald-300">
+                  {t(locale, "registerVerifyHint")}
+                </p>
+
+                <Button
+                  type="button"
+                  className="w-full"
+                  disabled={authBusy || !isFirebaseConfigured}
+                  title={isFirebaseConfigured ? t(locale, "verifyWithGoogle") : "Configure Firebase in web-admin/.env.local"}
+                  onClick={handleGoogleSignIn}
+                >
+                  <ShieldCheck className="mr-1.5 size-4" />
+                  {t(locale, "verifyWithGoogle")}
+                </Button>
+
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Separator className="flex-1" />
+                  <span>{t(locale, "or")}</span>
+                  <Separator className="flex-1" />
+                </div>
+
+                {!phoneConfirmation ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      void handleSendPhoneOtp("explorer-phone-recaptcha")
+                    }}
+                    className="space-y-2.5"
+                  >
+                    <div className="space-y-1">
+                      <Label htmlFor="auth-name">{t(locale, "yourName")}</Label>
+                      <Input
+                        id="auth-name"
+                        placeholder="e.g. Sokha"
+                        value={authName}
+                        onChange={(e) => setAuthName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="auth-phone">{t(locale, "phoneNumber")}</Label>
+                      <Input
+                        id="auth-phone"
+                        type="tel"
+                        required
+                        placeholder={t(locale, "phonePlaceholder")}
+                        value={authPhone}
+                        onChange={(e) => setAuthPhone(e.target.value)}
+                      />
+                    </div>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      className="w-full"
+                      disabled={authBusy || !isFirebaseConfigured || !authPhone.trim()}
+                    >
+                      <Phone className="mr-1.5 size-4" />
+                      {authBusy ? t(locale, "sendingOtp") : t(locale, "sendOtpCode")}
+                    </Button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleVerifyPhoneOtp} className="space-y-2.5">
+                    <p className="text-xs text-muted-foreground">
+                      {t(locale, "otpSentHint")}{" "}
+                      <span className="font-semibold text-foreground">{phoneOtpSentTo}</span>
+                    </p>
+                    <div className="space-y-1">
+                      <Label htmlFor="auth-otp">{t(locale, "otpCode")}</Label>
+                      <Input
+                        id="auth-otp"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        required
+                        placeholder={t(locale, "otpPlaceholder")}
+                        value={authOtp}
+                        onChange={(e) => setAuthOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      />
+                    </div>
+                    <Button type="submit" className="w-full" disabled={authBusy || authOtp.length < 6}>
+                      <ShieldCheck className="mr-1.5 size-4" />
+                      {authBusy ? t(locale, "pleaseWait") : t(locale, "verifyAndCreate")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full text-xs"
+                      disabled={authBusy}
+                      onClick={resetPhoneOtpState}
+                    >
+                      {t(locale, "changePhoneNumber")}
+                    </Button>
+                  </form>
+                )}
+
+                <div id="explorer-phone-recaptcha" />
+              </div>
+            ) : (
+              <form onSubmit={handleDirectAuthSubmit} className="mt-4 space-y-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="auth-name">{t(locale, "yourName")}</Label>
+                  <Label htmlFor="auth-email">{t(locale, "email")}</Label>
                   <Input
-                    id="auth-name"
-                    placeholder="e.g. Sokha"
-                    value={authName}
-                    onChange={(e) => setAuthName(e.target.value)}
+                    id="auth-email"
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={authEmail}
+                    onChange={(e) => setAuthEmail(e.target.value)}
                   />
                 </div>
-              )}
-              <div className="space-y-1.5">
-                <Label htmlFor="auth-email">{t(locale, "email")}</Label>
-                <Input
-                  id="auth-email"
-                  type="email"
-                  required
-                  placeholder="you@example.com"
-                  value={authEmail}
-                  onChange={(e) => setAuthEmail(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="auth-password">{t(locale, "password")}</Label>
-                <Input
-                  id="auth-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  placeholder={t(locale, "passwordPlaceholder")}
-                  value={authPassword}
-                  onChange={(e) => setAuthPassword(e.target.value)}
-                />
-              </div>
-              <Button type="submit" className="w-full" disabled={authBusy}>
-                <LogIn className="mr-1.5 size-4" />
-                {authBusy
-                  ? t(locale, "pleaseWait")
-                  : authMode === "register"
-                    ? t(locale, "createAccountContinue")
-                    : t(locale, "signIn")}
-              </Button>
-            </form>
+                <div className="space-y-1.5">
+                  <Label htmlFor="auth-password">{t(locale, "password")}</Label>
+                  <Input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder={t(locale, "passwordPlaceholder")}
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={authBusy}>
+                  <LogIn className="mr-1.5 size-4" />
+                  {authBusy ? t(locale, "pleaseWait") : t(locale, "signIn")}
+                </Button>
+              </form>
+            )}
           </Tabs>
 
           <div className="space-y-2 pt-1">
@@ -3820,6 +3968,18 @@ export function ExplorerPage() {
               <span>{t(locale, "or")}</span>
               <Separator className="flex-1" />
             </div>
+            {authMode === "login" && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                disabled={authBusy || !isFirebaseConfigured}
+                title={isFirebaseConfigured ? t(locale, "verifyWithGoogle") : "Configure Firebase in web-admin/.env.local"}
+                onClick={handleGoogleSignIn}
+              >
+                {t(locale, "verifyWithGoogle")}
+              </Button>
+            )}
             <Button
               type="button"
               variant="secondary"
@@ -3830,26 +3990,6 @@ export function ExplorerPage() {
               <Users className="mr-1.5 size-4" />
               {t(locale, "continueAsGuest")}
             </Button>
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={authBusy || !isFirebaseConfigured}
-                title={isFirebaseConfigured ? "Sign in with Google" : "Configure Firebase in web-admin/.env.local"}
-                onClick={() => handleSocialSignIn("google")}
-              >
-                Google
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={authBusy || !isFirebaseConfigured}
-                title={isFirebaseConfigured ? "Sign in with Facebook" : "Configure Firebase in web-admin/.env.local"}
-                onClick={() => handleSocialSignIn("facebook")}
-              >
-                Facebook
-              </Button>
-            </div>
             {!isFirebaseConfigured && (
               <p className="text-center text-[11px] text-muted-foreground">
                 {t(locale, "firebaseNote")}
@@ -3910,19 +4050,73 @@ export function ExplorerPage() {
                     type="button"
                     variant="outline"
                     disabled={authBusy || !isFirebaseConfigured}
-                    onClick={() => handleSocialSignIn("google")}
+                    onClick={handleGoogleSignIn}
                   >
                     {t(locale, "linkGoogle")}
                   </Button>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant={profilePhoneOpen ? "secondary" : "outline"}
                     disabled={authBusy || !isFirebaseConfigured}
-                    onClick={() => handleSocialSignIn("facebook")}
+                    onClick={() => {
+                      setAuthError(null)
+                      resetPhoneOtpState()
+                      setProfilePhoneOpen((v) => !v)
+                    }}
                   >
-                    {t(locale, "linkFacebook")}
+                    <Phone className="mr-1.5 size-3.5" />
+                    {t(locale, "linkPhone")}
                   </Button>
                 </div>
+                {profilePhoneOpen && (
+                  <div className="space-y-2 rounded-xl border bg-muted/25 p-3">
+                    {!phoneConfirmation ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          void handleSendPhoneOtp("profile-phone-recaptcha")
+                        }}
+                        className="space-y-2"
+                      >
+                        <Input
+                          type="tel"
+                          required
+                          placeholder={t(locale, "phonePlaceholder")}
+                          value={authPhone}
+                          onChange={(e) => setAuthPhone(e.target.value)}
+                        />
+                        <Button
+                          type="submit"
+                          size="sm"
+                          className="w-full"
+                          disabled={authBusy || !authPhone.trim()}
+                        >
+                          {authBusy ? t(locale, "sendingOtp") : t(locale, "sendOtpCode")}
+                        </Button>
+                      </form>
+                    ) : (
+                      <form onSubmit={handleVerifyPhoneOtp} className="space-y-2">
+                        <p className="text-[11px] text-muted-foreground">
+                          {t(locale, "otpSentHint")}{" "}
+                          <span className="font-semibold text-foreground">{phoneOtpSentTo}</span>
+                        </p>
+                        <Input
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          maxLength={6}
+                          required
+                          placeholder={t(locale, "otpPlaceholder")}
+                          value={authOtp}
+                          onChange={(e) => setAuthOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        />
+                        <Button type="submit" size="sm" className="w-full" disabled={authBusy || authOtp.length < 6}>
+                          {authBusy ? t(locale, "pleaseWait") : t(locale, "verifyAndCreate")}
+                        </Button>
+                      </form>
+                    )}
+                    <div id="profile-phone-recaptcha" />
+                  </div>
+                )}
                 {!isFirebaseConfigured && (
                   <p className="text-[11px] text-muted-foreground">
                     {t(locale, "firebaseLinkNote")}
