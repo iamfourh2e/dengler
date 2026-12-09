@@ -2699,6 +2699,7 @@ export function ExplorerPage() {
 
                 <EmergencyContactsCard
                   contacts={activeCheckpoint.emergency_contacts ?? []}
+                  province={activeCheckpoint.province}
                   locale={locale}
                 />
 
