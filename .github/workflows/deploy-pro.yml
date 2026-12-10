@@ -142,16 +142,22 @@ jobs:
           CLEAN_FB_BUCKET="$(printf '%s' "$FIREBASE_STORAGE_BUCKET" | tr -d '\r\n ')"
           CLEAN_ADMIN_ORIGIN="$(printf '%s' "$ADMIN_ORIGIN" | tr -d '\r\n ')"
 
+          # Write env overrides to a temp file and copy via scp so empty values and '&' in MONGO_URI never break SSH args
+          : > /tmp/dengler.env.overrides
+          [ -n "$CLEAN_MONGO_URI" ] && printf 'MONGO_URI=%s\n' "$CLEAN_MONGO_URI" >> /tmp/dengler.env.overrides
+          [ -n "$CLEAN_MONGO_DB" ] && printf 'MONGO_DB=%s\n' "$CLEAN_MONGO_DB" >> /tmp/dengler.env.overrides
+          [ -n "$CLEAN_FB_BUCKET" ] && printf 'FIREBASE_STORAGE_BUCKET=%s\n' "$CLEAN_FB_BUCKET" >> /tmp/dengler.env.overrides
+          [ -n "$CLEAN_ADMIN_ORIGIN" ] && printf 'ADMIN_ORIGIN=%s\n' "$CLEAN_ADMIN_ORIGIN" >> /tmp/dengler.env.overrides
+          chmod 600 /tmp/dengler.env.overrides
+          scp -i ~/.ssh/linode_deploy -P "$LINODE_PORT" /tmp/dengler.env.overrides "${LINODE_USER}@${LINODE_HOST}:${LINODE_APP_DIR}/.env.overrides"
+          rm -f /tmp/dengler.env.overrides
+
           ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
-            bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CLEAN_EMAIL" "$CLEAN_MONGO_URI" "$CLEAN_MONGO_DB" "$CLEAN_FB_BUCKET" "$CLEAN_ADMIN_ORIGIN" <<'EOF'
+            bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CLEAN_EMAIL" <<'EOF'
           set -euo pipefail
           APP_DIR="$1"
           DOMAIN="$2"
-          EMAIL="$3"
-          SECRET_MONGO_URI="$4"
-          SECRET_MONGO_DB="$5"
-          SECRET_FB_BUCKET="$6"
-          SECRET_ADMIN_ORIGIN="$7"
+          EMAIL="${3:-}"
           SUDO=""
           if [ "$(id -u)" -ne 0 ]; then
             SUDO="sudo"
@@ -173,24 +179,18 @@ jobs:
               "$RAND_SECRET" "$DOMAIN" > .env
           fi
 
-          # Helper to upsert env vars from GitHub Secrets into .env when provided
-          upsert_env() {
-            local key="$1"
-            local val="$2"
-            if [ -z "$val" ]; then
-              return
-            fi
-            if grep -q "^${key}=" .env; then
-              grep -v "^${key}=" .env > .env.tmp || true
-              mv .env.tmp .env
-            fi
-            printf '%s=%s\n' "$key" "$val" >> .env
-          }
-
-          upsert_env "MONGO_URI" "$SECRET_MONGO_URI"
-          upsert_env "MONGO_DB" "$SECRET_MONGO_DB"
-          upsert_env "FIREBASE_STORAGE_BUCKET" "$SECRET_FB_BUCKET"
-          upsert_env "ADMIN_ORIGIN" "$SECRET_ADMIN_ORIGIN"
+          # Merge any env overrides uploaded from GitHub Secrets into .env, then delete the temp file
+          if [ -f .env.overrides ]; then
+            while IFS='=' read -r key val; do
+              [ -z "$key" ] && continue
+              if grep -q "^${key}=" .env; then
+                grep -v "^${key}=" .env > .env.tmp || true
+                mv .env.tmp .env
+              fi
+              printf '%s=%s\n' "$key" "$val" >> .env
+            done < .env.overrides
+            rm -f .env.overrides
+          fi
 
           # Start/rebuild Go backend only (MongoDB runs on Atlas; --remove-orphans removes old local mongo container)
           $SUDO docker compose up -d --build --remove-orphans
