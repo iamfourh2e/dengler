@@ -280,6 +280,10 @@ func (s *Service) Approve(ctx context.Context, id, approverID string, override *
 			patch.Photos = effective.Photos
 			paths = append(paths, "photos")
 		}
+		if len(effective.EmergencyContacts) > 0 {
+			patch.EmergencyContacts = effective.EmergencyContacts
+			paths = append(paths, "emergency_contacts")
+		}
 		if len(paths) > 0 {
 			if patched, patchErr := s.cpSvc.ApplyPatch(ctx, sub.TargetID, &patch, paths); patchErr == nil {
 				cp = patched

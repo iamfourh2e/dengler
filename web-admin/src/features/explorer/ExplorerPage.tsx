@@ -1074,6 +1074,7 @@ export function ExplorerPage() {
   const [subMapFocus, setSubMapFocus] = useState<{ lng: number; lat: number; zoom?: number } | null>(null)
   const [subSubmitterName, setSubSubmitterName] = useState("")
   const [subSubmitterContact, setSubSubmitterContact] = useState("")
+  const [subShowContactPublic, setSubShowContactPublic] = useState(true)
   const [subFacebookUrl, setSubFacebookUrl] = useState("")
   const [subYoutubeUrl, setSubYoutubeUrl] = useState("")
   const [subTiktokUrl, setSubTiktokUrl] = useState("")
@@ -1611,6 +1612,34 @@ export function ExplorerPage() {
         appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl),
         subTrailerSong
       )
+      const trimmedContact = subSubmitterContact.trim()
+      const looksLikePhone =
+        trimmedContact.length > 0 &&
+        !trimmedContact.includes("@") &&
+        trimmedContact.replace(/\D/g, "").length >= 6
+      const existingContacts =
+        subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT"
+          ? (selectedCheckpoint?.emergency_contacts ?? [])
+          : []
+      const mergedContacts = [...existingContacts]
+      if (subShowContactPublic && looksLikePhone) {
+        const cleanDigits = trimmedContact.replace(/\D/g, "")
+        const alreadyIncluded = mergedContacts.some(
+          (c) => c.phone.replace(/\D/g, "") === cleanDigits
+        )
+        if (!alreadyIncluded) {
+          const contactName = subSubmitterName.trim()
+          mergedContacts.unshift({
+            label: {
+              en: contactName || "Place / Creator Contact",
+              km: contactName || "ទំនាក់ទំនងម្ចាស់ទីតាំង / អ្នកបង្កើត",
+            },
+            phone: trimmedContact,
+            type: "EMERGENCY_CONTACT_TYPE_LOCAL_AUTHORITY",
+          })
+        }
+      }
+
       const created = await createSubmission.mutateAsync({
         type: subType,
         target_id: subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT" ? selectedCheckpoint?.id : undefined,
@@ -1626,6 +1655,10 @@ export function ExplorerPage() {
           access_types: subAccessTypes,
           facilities: subFacilities,
           signal_coverage: subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? undefined : subSignal,
+          emergency_contacts:
+            subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" || mergedContacts.length === 0
+              ? undefined
+              : mergedContacts,
           photos: subPhotos.map((url) => ({ url, caption: { en: subNameEn.trim() } })),
         },
         submitter: {
@@ -3651,15 +3684,32 @@ export function ExplorerPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-                <div className="min-w-0 space-y-1">
-                  <Label className="text-xs font-medium leading-normal">{t(locale, "yourNameOptional")}</Label>
-                  <Input className="text-xs sm:text-sm" value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-xs font-medium leading-normal">{t(locale, "yourNameOptional")}</Label>
+                    <Input className="text-xs sm:text-sm" value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <Label className="text-xs font-medium leading-normal">{t(locale, "phoneEmailOptional")}</Label>
+                    <Input className="text-xs sm:text-sm" value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="012 345 678 / +855..." />
+                  </div>
                 </div>
-                <div className="min-w-0 space-y-1">
-                  <Label className="text-xs font-medium leading-normal">{t(locale, "phoneEmailOptional")}</Label>
-                  <Input className="text-xs sm:text-sm" value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="+855-..." />
-                </div>
+                {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+                  <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-muted-foreground select-none">
+                    <input
+                      type="checkbox"
+                      checked={subShowContactPublic}
+                      onChange={(e) => setSubShowContactPublic(e.target.checked)}
+                      className="size-3.5 rounded border-border accent-emerald-600"
+                    />
+                    <span>
+                      {locale === "km"
+                        ? "បង្ហាញលេខទូរសព្ទអ្នកបង្កើត / ម្ចាស់ទីតាំងជាសាធារណៈលើផែនទី"
+                        : "Show creator / place phone number publicly on the map"}
+                    </span>
+                  </label>
+                )}
               </div>
             </div>
 

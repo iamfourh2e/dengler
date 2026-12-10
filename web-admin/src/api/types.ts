@@ -212,6 +212,7 @@ export interface SubmissionPayload {
   access_types?: AccessType[]
   facilities?: Facility[]
   signal_coverage?: SignalCoverage
+  emergency_contacts?: EmergencyContact[]
   photos?: Photo[]
 }
 
