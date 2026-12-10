@@ -14,8 +14,8 @@ server: ## Run Go gRPC + HTTP Gateway server with air live-reload
 web: ## Run React + Vite + shadcn/ui web app
 	cd web-admin && npm run dev
 
-mongo: ## Start MongoDB 7 via Docker Compose
-	docker compose up -d mongo
+mongo: ## Start local MongoDB 7 via Docker Compose
+	docker compose --profile local-mongo up -d mongo
 
 seed: ## Seed Cambodia checkpoints, safety zones, submissions, and Admin/Approver accounts
 	cd backend && go run ./cmd/seed

@@ -124,18 +124,40 @@ jobs:
           LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
           LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
           CERTBOT_EMAIL: ${{ secrets.CERTBOT_EMAIL || '' }}
+          MONGO_URI: ${{ secrets.MONGO_URI || '' }}
+          MONGO_DB: ${{ secrets.MONGO_DB || '' }}
+          FIREBASE_STORAGE_BUCKET: ${{ secrets.FIREBASE_STORAGE_BUCKET || '' }}
+          ADMIN_ORIGIN: ${{ secrets.ADMIN_ORIGIN || '' }}
+          FIREBASE_ADMIN_JSON: ${{ secrets.FIREBASE_ADMIN_JSON || '' }}
         run: |
-          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CERTBOT_EMAIL" <<'EOF'
+          # If FIREBASE_ADMIN_JSON secret is set, upload it securely to Linode
+          if [ -n "$FIREBASE_ADMIN_JSON" ]; then
+            printf '%s\n' "$FIREBASE_ADMIN_JSON" | ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
+              "cat > '${LINODE_APP_DIR}/backend/secrets/firebase-admin.json'"
+          fi
+
+          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
+            bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CERTBOT_EMAIL" "$MONGO_URI" "$MONGO_DB" "$FIREBASE_STORAGE_BUCKET" "$ADMIN_ORIGIN" <<'EOF'
           set -euo pipefail
           APP_DIR="$1"
           DOMAIN="$2"
           EMAIL="$3"
+          SECRET_MONGO_URI="$4"
+          SECRET_MONGO_DB="$5"
+          SECRET_FB_BUCKET="$6"
+          SECRET_ADMIN_ORIGIN="$7"
           SUDO=""
           if [ "$(id -u)" -ne 0 ]; then
             SUDO="sudo"
           fi
 
           cd "$APP_DIR"
+
+          # Ensure firebase-admin.json is readable by container appuser (UID 10001)
+          if [ -f "${APP_DIR}/backend/secrets/firebase-admin.json" ]; then
+            $SUDO chown 10001:10001 "${APP_DIR}/backend/secrets/firebase-admin.json"
+            $SUDO chmod 600 "${APP_DIR}/backend/secrets/firebase-admin.json"
+          fi
 
           # Create a default production .env on first deploy if none exists yet
           if [ ! -f .env ]; then
@@ -145,7 +167,25 @@ jobs:
               "$RAND_SECRET" "$DOMAIN" > .env
           fi
 
-          # Start/rebuild MongoDB + Go backend
+          # Helper to upsert env vars from GitHub Secrets into .env when provided
+          upsert_env() {
+            local key="$1"
+            local val="$2"
+            if [ -z "$val" ]; then
+              return
+            fi
+            if grep -q "^${key}=" .env; then
+              grep -v "^${key}=" .env > .env.tmp && mv .env.tmp .env
+            fi
+            printf '%s=%s\n' "$key" "$val" >> .env
+          }
+
+          upsert_env "MONGO_URI" "$SECRET_MONGO_URI"
+          upsert_env "MONGO_DB" "$SECRET_MONGO_DB"
+          upsert_env "FIREBASE_STORAGE_BUCKET" "$SECRET_FB_BUCKET"
+          upsert_env "ADMIN_ORIGIN" "$SECRET_ADMIN_ORIGIN"
+
+          # Start/rebuild Go backend only (MongoDB runs on Atlas; --remove-orphans removes old local mongo container)
           $SUDO docker compose up -d --build --remove-orphans
 
           # Configure Nginx site (only overwrite if not already managed with SSL by Certbot)
