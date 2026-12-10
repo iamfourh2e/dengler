@@ -28,8 +28,8 @@ func init() {
 }
 
 const (
-	MaxUploadBytes       = 30 << 20 // 30 MB (staff uploads: photos, short videos, and full MP3 tracks)
-	MaxPublicUploadBytes = 15 << 20 // 15 MB (public community submissions & feedback)
+	MaxUploadBytes       = 50 << 20 // 50 MB max (photos, videos, and audio/voice tracks)
+	MaxPublicUploadBytes = 50 << 20 // 50 MB max (community photos, videos, and audio/voice tracks)
 )
 
 var allowedMIMEs = map[string]string{

@@ -846,7 +846,8 @@ export function ExplorerPage() {
     setAuthError(null)
     setAuthBusy(true)
     try {
-      const idToken = await signInWithGooglePopup()
+      const idToken = await signInWithGooglePopup(me ? "link" : "explorer")
+      if (!idToken) return // Redirect flow started smoothly
       const res = me
         ? await api.linkSocialAccount(idToken)
         : await api.googleSignIn(idToken)
@@ -2544,7 +2545,8 @@ export function ExplorerPage() {
                               setAuthDialogOpen(true)
                               return
                             }
-                            const idToken = await signInWithGooglePopup()
+                            const idToken = await signInWithGooglePopup("explorer")
+                            if (!idToken) return // Redirect flow started smoothly
                             const authRes = await api.googleSignIn(idToken)
                             qc.setQueryData(queryKeys.me, authRes.user)
                           }

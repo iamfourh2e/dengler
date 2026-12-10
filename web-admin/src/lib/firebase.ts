@@ -1,10 +1,12 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app"
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   RecaptchaVerifier,
   signInWithPhoneNumber,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type Auth,
@@ -108,14 +110,64 @@ export function clearPhoneRecaptcha(): void {
   }
 }
 
-/** Opens Firebase Google Sign-In popup and returns the verified Firebase ID token. */
-export async function signInWithGooglePopup(): Promise<string> {
+export type GoogleRedirectIntent = "login" | "link" | "explorer"
+
+const REDIRECT_INTENT_KEY = "dengler_google_redirect_intent"
+
+/**
+ * Signs in with Google via popup first; if the browser blocks popups (common on mobile
+ * Safari/Chrome or strict browsers), seamlessly falls back to full-page redirect and returns null.
+ */
+export async function signInWithGooglePopup(
+  intent: GoogleRedirectIntent = "explorer"
+): Promise<string | null> {
+  const fbAuth = getFirebaseAuth()
   try {
-    const fbAuth = getFirebaseAuth()
     const cred = await signInWithPopup(fbAuth, googleProvider)
     return await cred.user.getIdToken()
   } catch (err) {
+    const code = (err as { code?: string })?.code ?? ""
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment" ||
+      code === "auth/cancelled-popup-request"
+    ) {
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(REDIRECT_INTENT_KEY, intent)
+      }
+      await signInWithRedirect(fbAuth, googleProvider)
+      return null
+    }
     throw formatFirebaseError(err)
+  }
+}
+
+/** Completes a Google Sign-In redirect flow on page return, if one was triggered. */
+export async function consumeGoogleRedirectResult(): Promise<{
+  idToken: string
+  intent: GoogleRedirectIntent
+} | null> {
+  if (!isFirebaseConfigured) return null
+  try {
+    const fbAuth = getFirebaseAuth()
+    const cred = await getRedirectResult(fbAuth)
+    if (!cred?.user) return null
+    const rawIntent =
+      typeof window !== "undefined"
+        ? window.sessionStorage.getItem(REDIRECT_INTENT_KEY)
+        : null
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(REDIRECT_INTENT_KEY)
+    }
+    const intent: GoogleRedirectIntent =
+      rawIntent === "login" || rawIntent === "link" ? rawIntent : "explorer"
+    const idToken = await cred.user.getIdToken()
+    return { idToken, intent }
+  } catch {
+    if (typeof window !== "undefined") {
+      window.sessionStorage.removeItem(REDIRECT_INTENT_KEY)
+    }
+    return null
   }
 }
 
