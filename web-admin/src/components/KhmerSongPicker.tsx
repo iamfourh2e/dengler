@@ -21,7 +21,7 @@ interface KhmerSongPickerProps {
   onError?: (msg: string) => void
 }
 
-const MAX_AUDIO_BYTES = 30 * 1024 * 1024
+const MAX_AUDIO_BYTES = 50 * 1024 * 1024
 
 export function KhmerSongPicker({
   value,
@@ -82,7 +82,7 @@ export function KhmerSongPicker({
     if (!file) return
     setUploadError(null)
     if (file.size > MAX_AUDIO_BYTES) {
-      const msg = locale === "km" ? "ឯកសារ MP3 ធំជាង 30MB" : "Audio file exceeds 30 MB limit"
+      const msg = locale === "km" ? "ឯកសារ MP3 ធំជាង 50MB" : "Audio file exceeds 50 MB limit"
       setUploadError(msg)
       onError?.(msg)
       return
