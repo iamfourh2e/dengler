@@ -87,13 +87,14 @@ func (h *Handler) GetMe(ctx context.Context, _ *denglerv1.GetMeRequest) (*dengle
 }
 
 func clientAddrFromContext(ctx context.Context) string {
+	var peerAddr, xff string
+	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
+		peerAddr = p.Addr.String()
+	}
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if vals := md.Get("x-forwarded-for"); len(vals) > 0 && vals[0] != "" {
-			return vals[0]
+		if vals := md.Get("x-forwarded-for"); len(vals) > 0 {
+			xff = vals[0]
 		}
 	}
-	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
-		return p.Addr.String()
-	}
-	return "unknown"
+	return ExtractClientIP(peerAddr, xff)
 }

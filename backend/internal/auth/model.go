@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -195,4 +196,45 @@ func (l *SlidingWindowLimiter) Allow(key string) bool {
 	}
 	l.entries[key] = append(kept, now)
 	return true
+}
+
+// IsTrustedProxy reports whether the given IP belongs to loopback or a private network
+// (e.g., local Caddy or Docker bridge reverse proxy).
+func IsTrustedProxy(host string) bool {
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate()
+}
+
+// ExtractClientIP returns the client IP for rate limiting, trusting X-Forwarded-For
+// only when the immediate peer (remoteAddr) is a trusted loopback/private proxy.
+func ExtractClientIP(remoteAddr, xForwardedFor string) string {
+	host := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
+		host = h
+	}
+	if IsTrustedProxy(host) {
+		if xff := strings.TrimSpace(xForwardedFor); xff != "" {
+			parts := strings.Split(xff, ",")
+			// Walk from right to left to find the rightmost untrusted client IP.
+			for i := len(parts) - 1; i >= 0; i-- {
+				candidate := strings.TrimSpace(parts[i])
+				if candidate == "" {
+					continue
+				}
+				if !IsTrustedProxy(candidate) {
+					return candidate
+				}
+			}
+			if first := strings.TrimSpace(parts[0]); first != "" {
+				return first
+			}
+		}
+	}
+	if host != "" {
+		return host
+	}
+	return "unknown"
 }

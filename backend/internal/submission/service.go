@@ -49,6 +49,7 @@ type CreateInput struct {
 	Payload   Payload
 	Submitter SubmitterInfo
 	ClientKey string
+	ActorRole string
 }
 
 func (s *Service) Create(ctx context.Context, in CreateInput) (*Submission, error) {
@@ -77,7 +78,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Submission, erro
 		if strings.TrimSpace(in.TargetID) == "" {
 			return nil, fmt.Errorf("target_id is required for UPDATE_CHECKPOINT")
 		}
-		if _, err := s.cpSvc.GetByID(ctx, in.TargetID, true); err != nil {
+		allowUnpublished := in.ActorRole == auth.RoleAdmin || in.ActorRole == auth.RoleApprover
+		if _, err := s.cpSvc.GetByID(ctx, in.TargetID, allowUnpublished); err != nil {
 			return nil, fmt.Errorf("target checkpoint not found")
 		}
 	case TypeNewSafetyZone:
@@ -110,7 +112,8 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (*Submission, erro
 	if err := s.repo.Create(ctx, sub); err != nil {
 		return nil, err
 	}
-	if s.IsAutoApprove() {
+	isStaff := in.ActorRole == auth.RoleAdmin || in.ActorRole == auth.RoleApprover
+	if s.IsAutoApprove() && (isStaff || sub.Type == TypeNewCheckpoint) {
 		if approved, appErr := s.Approve(ctx, sub.ID, "system:auto-approve", nil, "Auto-approved on submission", "COMMUNITY_REPORTED"); appErr == nil && approved != nil {
 			return approved, nil
 		}

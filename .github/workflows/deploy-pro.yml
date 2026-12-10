@@ -1,0 +1,98 @@
+name: Deploy Backend to Linode (pro)
+
+on:
+  push:
+    branches:
+      - pro
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend-pro
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test-backend:
+    name: Test Go Backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+
+      - name: Run Go vet & tests
+        working-directory: backend
+        run: |
+          go vet ./...
+          go test -race ./...
+
+  deploy-linode:
+    name: Deploy Backend Server to Linode (pro)
+    needs: test-backend
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Configure SSH for Linode
+        env:
+          LINODE_SSH_KEY: ${{ secrets.LINODE_SSH_KEY }}
+          LINODE_HOST: ${{ secrets.LINODE_HOST }}
+          LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$LINODE_SSH_KEY" > ~/.ssh/linode_deploy
+          chmod 600 ~/.ssh/linode_deploy
+          ssh-keyscan -p "$LINODE_PORT" -H "$LINODE_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Pull pro branch & rebuild Docker backend on Linode
+        env:
+          LINODE_HOST: ${{ secrets.LINODE_HOST }}
+          LINODE_USER: ${{ secrets.LINODE_USER }}
+          LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
+          LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
+        run: |
+          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" <<'EOF'
+          set -euo pipefail
+          APP_DIR="$1"
+          cd "$APP_DIR"
+          git fetch origin pro
+          git checkout pro
+          git reset --hard origin/pro
+          docker compose up -d --build --remove-orphans
+          EOF
+
+      - name: Verify backend readiness & prune old Docker images
+        env:
+          LINODE_HOST: ${{ secrets.LINODE_HOST }}
+          LINODE_USER: ${{ secrets.LINODE_USER }}
+          LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
+          LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
+        run: |
+          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" <<'EOF'
+          set -euo pipefail
+          APP_DIR="$1"
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then
+              echo "Backend is healthy and ready!"
+              docker image prune -f
+              exit 0
+            fi
+            echo "Waiting for backend readiness ($i/20)..."
+            sleep 3
+          done
+          echo "ERROR: Backend failed readiness check" >&2
+          cd "$APP_DIR" && docker compose logs --tail=50 backend || true
+          exit 1
+          EOF
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ~/.ssh/linode_deploy

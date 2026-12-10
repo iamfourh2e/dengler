@@ -7,9 +7,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /dengler-server ./cmd/server && \
     CGO_ENABLED=0 GOOS=linux go build -o /dengler-seed ./cmd/seed
 
 FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata && \
+    adduser -D -u 10001 appuser && \
+    mkdir -p /app /data/media && \
+    chown -R appuser:appuser /app /data/media
 WORKDIR /app
 COPY --from=builder /dengler-server /usr/local/bin/dengler-server
 COPY --from=builder /dengler-seed /usr/local/bin/dengler-seed
+USER appuser
 EXPOSE 8080 50051
 CMD ["dengler-server"]

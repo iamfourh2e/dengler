@@ -53,7 +53,8 @@ func (v *FirebaseTokenVerifier) Verify(ctx context.Context, rawToken string) (*G
 		if phoneNumber == "" {
 			return nil, fmt.Errorf("phone token missing verified phone number")
 		}
-		if email == "" {
+		// Never trust an unverified email claim on a phone-auth token (prevents email-based account takeover).
+		if email == "" || !emailVerified {
 			digits := strings.Map(func(r rune) rune {
 				if r >= '0' && r <= '9' {
 					return r

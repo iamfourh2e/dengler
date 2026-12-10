@@ -30,8 +30,10 @@ func (h *Handler) CreateSubmission(ctx context.Context, req *denglerv1.CreateSub
 		submitter.Contact = req.GetSubmitter().GetContact()
 		submitter.Note = req.GetSubmitter().GetNote()
 	}
+	actorRole := ""
 	if p, ok := auth.FromContext(ctx); ok {
 		submitter.UserID = p.UserID
+		actorRole = p.Role
 		if submitter.Contact == "" {
 			submitter.Contact = p.Email
 		}
@@ -44,6 +46,7 @@ func (h *Handler) CreateSubmission(ctx context.Context, req *denglerv1.CreateSub
 		Payload:   PayloadFromProto(req.GetPayload()),
 		Submitter: submitter,
 		ClientKey: clientKey(ctx),
+		ActorRole: actorRole,
 	})
 	if err != nil {
 		if errors.Is(err, ErrRateLimited) {
@@ -51,15 +54,22 @@ func (h *Handler) CreateSubmission(ctx context.Context, req *denglerv1.CreateSub
 		}
 		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
 	}
-	// Auto-verify & publish immediately when submitted by a registered/verified user (Account, Google/Facebook, or Staff).
-	// Guest accounts go to the Approval Queue to prevent anonymous spam.
+	// Easy-first balance:
+	// - Approvers/Admins auto-approve any submission type.
+	// - Registered non-guest Users auto-publish NEW_CHECKPOINT submissions immediately.
+	// - UPDATE_CHECKPOINT and NEW_SAFETY_ZONE from regular Users always go to the Approval Queue
+	//   to prevent unauthorized edits to verified checkpoints or safety alerts.
 	if sub.Status == StatusPending {
-		if p, ok := auth.FromContext(ctx); ok && !strings.HasSuffix(p.Email, "@guest.dengler.local") {
-			approved, appErr := h.svc.Approve(ctx, sub.ID, p.UserID, nil, "Auto-verified on submit", "COMMUNITY_REPORTED")
-			if appErr != nil {
-				return nil, status.Errorf(codes.Internal, "auto-verify failed: %v", appErr)
+		if p, ok := auth.FromContext(ctx); ok {
+			isStaff := p.Role == auth.RoleAdmin || p.Role == auth.RoleApprover
+			isRegisteredNewCP := sub.Type == TypeNewCheckpoint && !strings.HasSuffix(p.Email, "@guest.dengler.local")
+			if isStaff || isRegisteredNewCP {
+				approved, appErr := h.svc.Approve(ctx, sub.ID, p.UserID, nil, "Auto-verified on submit", "COMMUNITY_REPORTED")
+				if appErr != nil {
+					return nil, status.Errorf(codes.Internal, "auto-verify failed: %v", appErr)
+				}
+				sub = approved
 			}
-			sub = approved
 		}
 	}
 	return &denglerv1.CreateSubmissionResponse{Submission: sub.ToProto()}, nil
@@ -154,13 +164,14 @@ func (h *Handler) RejectSubmission(ctx context.Context, req *denglerv1.RejectSub
 }
 
 func clientKey(ctx context.Context) string {
+	var peerAddr, xff string
+	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
+		peerAddr = p.Addr.String()
+	}
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if vals := md.Get("x-forwarded-for"); len(vals) > 0 && vals[0] != "" {
-			return vals[0]
+		if vals := md.Get("x-forwarded-for"); len(vals) > 0 {
+			xff = vals[0]
 		}
 	}
-	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
-		return p.Addr.String()
-	}
-	return "local"
+	return auth.ExtractClientIP(peerAddr, xff)
 }

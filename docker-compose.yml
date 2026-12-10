@@ -4,7 +4,7 @@ services:
     container_name: dengler-mongo
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -24,7 +24,7 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
-      - "50051:50051"
+      - "127.0.0.1:50051:50051"
     environment:
       MONGO_URI: mongodb://mongo:27017
       MONGO_DB: dengler
@@ -33,9 +33,11 @@ services:
       JWT_SECRET: ${JWT_SECRET:-dev-secret-change-in-production-min-32-chars}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       FIREBASE_CREDENTIALS_FILE: /secrets/firebase-admin.json
+      FIREBASE_STORAGE_BUCKET: ${FIREBASE_STORAGE_BUCKET:-}
       ADMIN_ORIGIN: ${ADMIN_ORIGIN:-http://localhost:5173}
       MEDIA_DIR: /data/media
       SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-}
     volumes:
       - media_data:/data/media
       - ./backend/secrets:/secrets:ro

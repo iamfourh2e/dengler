@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,7 +27,10 @@ func init() {
 	_ = mime.AddExtensionType(".mp4", "video/mp4")
 }
 
-const MaxUploadBytes = 30 << 20 // 30 MB (supports photos, short videos, and full MP3 tracks)
+const (
+	MaxUploadBytes       = 30 << 20 // 30 MB (staff uploads: photos, short videos, and full MP3 tracks)
+	MaxPublicUploadBytes = 15 << 20 // 15 MB (public community submissions & feedback)
+)
 
 var allowedMIMEs = map[string]string{
 	"image/jpeg":      ".jpg",
@@ -145,7 +147,7 @@ func detectAllowedMedia(data []byte, headerType string, filename string) (string
 		return "video/mp4", ".mp4", true
 	}
 
-	if sniffed == "application/octet-stream" || sniffed == "text/plain" {
+	if sniffed == "application/octet-stream" {
 		if ext, ok := allowedMIMEs[ht]; ok {
 			return canonicalMIME(ht, ext), ext, true
 		}
@@ -188,16 +190,21 @@ func (l *LocalStorage) Save(_ context.Context, filename string, data []byte) (st
 func (l *LocalStorage) FileServer() http.Handler {
 	fs := http.StripPrefix("/media/", http.FileServer(http.Dir(l.dir)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(r.URL.Path, "/media/")
+		if rel == "" || strings.HasSuffix(r.URL.Path, "/") || strings.Contains(rel, "/") {
+			http.NotFound(w, r)
+			return
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		fs.ServeHTTP(w, r)
 	})
 }
 
-func handleMultipartUpload(w http.ResponseWriter, r *http.Request, storage MediaStorage, prefix string) {
-	r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes+(1<<20))
-	if err := r.ParseMultipartForm(MaxUploadBytes); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid multipart upload or file exceeds 30 MB")
+func handleMultipartUpload(w http.ResponseWriter, r *http.Request, storage MediaStorage, prefix string, maxBytes int64) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
+	if err := r.ParseMultipartForm(maxBytes); err != nil {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("invalid multipart upload or file exceeds %d MB", maxBytes>>20))
 		return
 	}
 
@@ -208,13 +215,13 @@ func handleMultipartUpload(w http.ResponseWriter, r *http.Request, storage Media
 	}
 	defer file.Close()
 
-	data, err := io.ReadAll(io.LimitReader(file, MaxUploadBytes+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "failed to read uploaded file")
 		return
 	}
-	if len(data) == 0 || len(data) > MaxUploadBytes {
-		writeJSONError(w, http.StatusBadRequest, "file must be between 1 byte and 30 MB")
+	if len(data) == 0 || int64(len(data)) > maxBytes {
+		writeJSONError(w, http.StatusBadRequest, fmt.Sprintf("file must be between 1 byte and %d MB", maxBytes>>20))
 		return
 	}
 
@@ -257,7 +264,7 @@ func UploadHandler(authSvc *auth.Service, storage MediaStorage) http.HandlerFunc
 			return
 		}
 
-		handleMultipartUpload(w, r, storage, "")
+		handleMultipartUpload(w, r, storage, "", MaxUploadBytes)
 	}
 }
 
@@ -269,20 +276,13 @@ func PublicUploadHandler(storage MediaStorage) http.HandlerFunc {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		ip := r.Header.Get("X-Forwarded-For")
-		if ip == "" {
-			if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-				ip = host
-			} else {
-				ip = r.RemoteAddr
-			}
-		}
+		ip := auth.ExtractClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"))
 		if !limiter.Allow(ip) {
 			writeJSONError(w, http.StatusTooManyRequests, "media upload rate limit exceeded (max 30/hour)")
 			return
 		}
 
-		handleMultipartUpload(w, r, storage, "sub-")
+		handleMultipartUpload(w, r, storage, "sub-", MaxPublicUploadBytes)
 	}
 }
 
