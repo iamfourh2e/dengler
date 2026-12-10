@@ -130,14 +130,20 @@ jobs:
           ADMIN_ORIGIN: ${{ secrets.ADMIN_ORIGIN || '' }}
           FIREBASE_ADMIN_JSON: ${{ secrets.FIREBASE_ADMIN_JSON || '' }}
         run: |
-          # If FIREBASE_ADMIN_JSON secret is set, upload it securely to Linode
+          # If FIREBASE_ADMIN_JSON secret is set, upload it securely to Linode (using sudo tee so chown 10001 doesn't block re-deploys)
           if [ -n "$FIREBASE_ADMIN_JSON" ]; then
             printf '%s\n' "$FIREBASE_ADMIN_JSON" | ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
-              "cat > '${LINODE_APP_DIR}/backend/secrets/firebase-admin.json'"
+              "SUDO=''; [ \"\$(id -u)\" -ne 0 ] && SUDO='sudo'; \$SUDO mkdir -p '${LINODE_APP_DIR}/backend/secrets' && \$SUDO tee '${LINODE_APP_DIR}/backend/secrets/firebase-admin.json' >/dev/null && \$SUDO chown 10001:10001 '${LINODE_APP_DIR}/backend/secrets/firebase-admin.json' && \$SUDO chmod 600 '${LINODE_APP_DIR}/backend/secrets/firebase-admin.json'"
           fi
 
+          CLEAN_EMAIL="$(printf '%s' "$CERTBOT_EMAIL" | tr -d '\r\n ')"
+          CLEAN_MONGO_URI="$(printf '%s' "$MONGO_URI" | tr -d '\r\n')"
+          CLEAN_MONGO_DB="$(printf '%s' "$MONGO_DB" | tr -d '\r\n ')"
+          CLEAN_FB_BUCKET="$(printf '%s' "$FIREBASE_STORAGE_BUCKET" | tr -d '\r\n ')"
+          CLEAN_ADMIN_ORIGIN="$(printf '%s' "$ADMIN_ORIGIN" | tr -d '\r\n ')"
+
           ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
-            bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CERTBOT_EMAIL" "$MONGO_URI" "$MONGO_DB" "$FIREBASE_STORAGE_BUCKET" "$ADMIN_ORIGIN" <<'EOF'
+            bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CLEAN_EMAIL" "$CLEAN_MONGO_URI" "$CLEAN_MONGO_DB" "$CLEAN_FB_BUCKET" "$CLEAN_ADMIN_ORIGIN" <<'EOF'
           set -euo pipefail
           APP_DIR="$1"
           DOMAIN="$2"
@@ -175,7 +181,8 @@ jobs:
               return
             fi
             if grep -q "^${key}=" .env; then
-              grep -v "^${key}=" .env > .env.tmp && mv .env.tmp .env
+              grep -v "^${key}=" .env > .env.tmp || true
+              mv .env.tmp .env
             fi
             printf '%s=%s\n' "$key" "$val" >> .env
           }
