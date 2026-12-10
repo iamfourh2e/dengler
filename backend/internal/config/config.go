@@ -32,7 +32,7 @@ func Load() Config {
 	originsRaw := envOrDefault("ADMIN_ORIGIN", "http://localhost:5173,http://127.0.0.1:5173")
 	var origins []string
 	for _, o := range strings.Split(originsRaw, ",") {
-		if trimmed := strings.TrimSpace(o); trimmed != "" {
+		if trimmed := strings.TrimRight(strings.TrimSpace(o), "/"); trimmed != "" {
 			origins = append(origins, trimmed)
 		}
 	}

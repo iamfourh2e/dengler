@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"log/slog"
 	"os"
 	"time"
@@ -14,9 +15,13 @@ import (
 	"github.com/dengler/backend/internal/domain"
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/submission"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func main() {
+	reset := flag.Bool("reset", false, "Clear existing checkpoints, safety_zones, submissions, comments, and engagement before seeding (preserves users)")
+	flag.Parse()
+
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	cfg := config.Load()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -32,6 +37,18 @@ func main() {
 	if err := db.EnsureIndexes(ctx, database); err != nil {
 		logger.Error("ensure indexes failed", "err", err)
 		os.Exit(1)
+	}
+
+	if *reset || os.Getenv("SEED_RESET") == "true" {
+		collections := []string{"checkpoints", "safety_zones", "submissions", "comments", "checkpoint_comments", "checkpoint_engagement"}
+		for _, col := range collections {
+			res, err := database.Collection(col).DeleteMany(ctx, bson.M{})
+			if err != nil {
+				logger.Error("reset collection failed", "collection", col, "err", err)
+				os.Exit(1)
+			}
+			logger.Info("cleared collection", "collection", col, "deleted", res.DeletedCount)
+		}
 	}
 
 	// 1. Seed ADMIN and APPROVER accounts.
@@ -61,8 +78,8 @@ func main() {
 			EntryFee:      &domain.EntryFee{LocalKHR: 2000, ForeignerUSD: 2, Note: domain.LocalizedText{EN: "Bokor National Park entry", KM: "សំបុត្រចូលឧទ្យានជាតិបូកគោ"}},
 			SignalCoverage: domain.SignalCoverage{Smart: "GOOD", Cellcard: "WEAK", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Bokor Park Ranger", KM: "ឧទ្យានុរក្សបូកគោ"}, Phone: "+855-12-811-117", Type: "RANGER"},
-				{Label: domain.LocalizedText{EN: "Kampot Tourist Police", KM: "ប៉ូលិសទេសចរណ៍កំពត"}, Phone: "+855-12-942-484", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "Kampot Tourist Police", KM: "ប៉ូលិសទេសចរណ៍កំពត"}, Phone: "+855-97-778-0010", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "Sonja Kill Memorial Hospital", KM: "មន្ទីរពេទ្យសុនយ៉ាគីល"}, Phone: "+855-78-265-782", Type: "MEDICAL"},
 			},
 			IsPublished: true, VerifiedBy: adminUser.ID,
 		},
@@ -77,7 +94,8 @@ func main() {
 			Facilities:    []string{"PARKING", "DRINKING_WATER"},
 			SignalCoverage: domain.SignalCoverage{Smart: "WEAK", Cellcard: "WEAK", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Kampot Referral Hospital", KM: "មន្ទីរពេទ្យបង្អែកកំពត"}, Phone: "+855-33-932-808", Type: "MEDICAL"},
+				{Label: domain.LocalizedText{EN: "Kampot Referral Hospital", KM: "មន្ទីរពេទ្យបង្អែកកំពត"}, Phone: "+855-33-210-162", Type: "MEDICAL"},
+				{Label: domain.LocalizedText{EN: "National Emergency Ambulance", KM: "រថយន្តសង្គ្រោះបន្ទាន់ជាតិ"}, Phone: "119", Type: "MEDICAL"},
 			},
 			IsPublished: true, VerifiedBy: approverUser.ID,
 		},
@@ -93,7 +111,8 @@ func main() {
 			EntryFee:      &domain.EntryFee{LocalKHR: 5000, ForeignerUSD: 3},
 			SignalCoverage: domain.SignalCoverage{Smart: "GOOD", Cellcard: "WEAK", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Mondulkiri Ranger Post", KM: "ប៉ុស្តិ៍ឧទ្យានុរក្សមណ្ឌលគិរី"}, Phone: "+855-97-777-8119", Type: "RANGER"},
+				{Label: domain.LocalizedText{EN: "National Tourist Police", KM: "នគរបាលទេសចរណ៍ជាតិ"}, Phone: "+855-16-654-736", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "National Police Hotline", KM: "ប៉ូលិសជាតិ"}, Phone: "117", Type: "POLICE_TOURIST"},
 			},
 			IsPublished: true, VerifiedBy: adminUser.ID,
 		},
@@ -108,7 +127,8 @@ func main() {
 			Facilities:    []string{"CAMPING_ALLOWED", "PARKING"},
 			SignalCoverage: domain.SignalCoverage{Smart: "WEAK", Cellcard: "NONE", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Mondulkiri Provincial Hospital", KM: "មន្ទីរពេទ្យខេត្តមណ្ឌលគិរី"}, Phone: "+855-73-965-119", Type: "MEDICAL"},
+				{Label: domain.LocalizedText{EN: "National Emergency Ambulance", KM: "រថយន្តសង្គ្រោះបន្ទាន់ជាតិ"}, Phone: "119", Type: "MEDICAL"},
+				{Label: domain.LocalizedText{EN: "National Police Hotline", KM: "ប៉ូលិសជាតិ"}, Phone: "117", Type: "POLICE_TOURIST"},
 			},
 			IsPublished: true, VerifiedBy: approverUser.ID,
 		},
@@ -124,7 +144,8 @@ func main() {
 			EntryFee:      &domain.EntryFee{LocalKHR: 5000, ForeignerUSD: 20},
 			SignalCoverage: domain.SignalCoverage{Smart: "GOOD", Cellcard: "GOOD", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Siem Reap Tourist Police", KM: "ប៉ូលិសទេសចរណ៍សៀមរាប"}, Phone: "+855-12-969-991", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "Siem Reap Tourist Police", KM: "ប៉ូលិសទេសចរណ៍សៀមរាប"}, Phone: "+855-12-402-424", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "Royal Angkor International Hospital", KM: "មន្ទីរពេទ្យរ៉ូយ៉ាល់អង្គរ"}, Phone: "+855-63-761-888", Type: "MEDICAL"},
 			},
 			IsPublished: true, VerifiedBy: adminUser.ID,
 		},
@@ -140,6 +161,7 @@ func main() {
 			SignalCoverage: domain.SignalCoverage{Smart: "GOOD", Cellcard: "GOOD", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
 				{Label: domain.LocalizedText{EN: "Angkor Tourist Police", KM: "ប៉ូលិសទេសចរណ៍អង្គរ"}, Phone: "+855-12-402-424", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "Siem Reap Tourist Police Hotline", KM: "ទូរស័ព្ទទាន់ហេតុការណ៍សៀមរាប"}, Phone: "+855-97-778-0013", Type: "POLICE_TOURIST"},
 			},
 			IsPublished: true, VerifiedBy: adminUser.ID,
 		},
@@ -154,7 +176,8 @@ func main() {
 			Facilities:    []string{"DRINKING_WATER", "FOOD_STALL", "GUIDE_REQUIRED", "RESTROOM"},
 			SignalCoverage: domain.SignalCoverage{Smart: "WEAK", Cellcard: "NONE", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Chi Phat CBET Desk", KM: "ការិយាល័យសហគមន៍ជីផាត"}, Phone: "+855-97-888-2311", Type: "RANGER"},
+				{Label: domain.LocalizedText{EN: "National Tourist Police", KM: "នគរបាលទេសចរណ៍ជាតិ"}, Phone: "+855-16-654-736", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "National Emergency Ambulance", KM: "រថយន្តសង្គ្រោះបន្ទាន់ជាតិ"}, Phone: "119", Type: "MEDICAL"},
 			},
 			IsPublished: true, VerifiedBy: approverUser.ID,
 		},
@@ -181,7 +204,8 @@ func main() {
 			Facilities:    []string{"FOOD_STALL", "RESTROOM", "DRINKING_WATER"},
 			SignalCoverage: domain.SignalCoverage{Smart: "GOOD", Cellcard: "GOOD", Metfone: "GOOD"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Koh Rong Clinic", KM: "មណ្ឌលសុខភាពកោះរ៉ុង"}, Phone: "+855-16-555-911", Type: "MEDICAL"},
+				{Label: domain.LocalizedText{EN: "Sihanoukville Tourist Police", KM: "ប៉ូលិសទេសចរណ៍ព្រះសីហនុ"}, Phone: "+855-97-778-0008", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "Sihanoukville International Polyclinic", KM: "គ្លីនិកអន្តរជាតិព្រះសីហនុ"}, Phone: "+855-92-911-911", Type: "MEDICAL"},
 			},
 			IsPublished: true, VerifiedBy: adminUser.ID,
 		},
@@ -222,7 +246,8 @@ func main() {
 			Facilities:    []string{"GUIDE_REQUIRED", "CAMPING_ALLOWED", "PARKING"},
 			SignalCoverage: domain.SignalCoverage{Smart: "NONE", Cellcard: "NONE", Metfone: "WEAK"},
 			EmergencyContacts: []domain.EmergencyContact{
-				{Label: domain.LocalizedText{EN: "Taing Bampong Community Ranger", KM: "សហគមន៍តាំងបំពង់"}, Phone: "+855-97-612-0044", Type: "RANGER"},
+				{Label: domain.LocalizedText{EN: "National Tourist Police", KM: "នគរបាលទេសចរណ៍ជាតិ"}, Phone: "+855-16-654-736", Type: "POLICE_TOURIST"},
+				{Label: domain.LocalizedText{EN: "National Emergency Ambulance", KM: "រថយន្តសង្គ្រោះបន្ទាន់ជាតិ"}, Phone: "119", Type: "MEDICAL"},
 			},
 			IsPublished: true, VerifiedBy: approverUser.ID,
 		},
@@ -301,51 +326,53 @@ func main() {
 		}
 	}
 
-	// 4. Seed 2 Pending Community Submissions for immediate Approval Queue testing.
-	subRepo := submission.NewMongoRepository(database)
-	subSvc := submission.NewService(subRepo, cpSvc, szSvc)
-	existingSubs, _, _, _ := subRepo.List(ctx, submission.ListFilter{})
-	if len(existingSubs) == 0 {
-		pt1 := domain.NewGeoJSONPoint(104.265, 10.631)
-		_, _ = subSvc.Create(ctx, submission.CreateInput{
-			Type:      submission.TypeNewCheckpoint,
-			Province:  "KAMPOT",
-			ClientKey: "seed-1",
-			Payload: submission.Payload{
-				Name:          domain.LocalizedText{EN: "Secret Lake (Brak Teuk Chhou) Viewpoint", KM: "ទំនប់ប្រឡាយទឹកឈូ"},
-				Notes:         domain.LocalizedText{EN: "Quiet lakeside stop en route to Kep pepper farms. Great sunset view.", KM: ""},
-				Category:      "ATTRACTION",
-				Location:      &pt1,
-				SafetyLevel:   "CAUTION",
-				SafetySummary: domain.LocalizedText{EN: "Red dirt road gets muddy after heavy afternoon rain.", KM: ""},
-				AccessTypes:   []string{"MOTORBIKE", "CAR"},
-				Facilities:    []string{"PARKING", "FOOD_STALL"},
-			},
-			Submitter: submission.SubmitterInfo{
-				Name:    "Sokha (Local Guide)",
-				Contact: "+855-12-345-678",
-				Note:    "Visited yesterday, road is passable by motorbike.",
-			},
-		})
+	// 4. Optional demo pending submissions (only when SEED_DEMO_SUBMISSIONS=true).
+	if os.Getenv("SEED_DEMO_SUBMISSIONS") == "true" {
+		subRepo := submission.NewMongoRepository(database)
+		subSvc := submission.NewService(subRepo, cpSvc, szSvc)
+		existingSubs, _, _, _ := subRepo.List(ctx, submission.ListFilter{})
+		if len(existingSubs) == 0 {
+			pt1 := domain.NewGeoJSONPoint(104.265, 10.631)
+			_, _ = subSvc.Create(ctx, submission.CreateInput{
+				Type:      submission.TypeNewCheckpoint,
+				Province:  "KAMPOT",
+				ClientKey: "seed-1",
+				Payload: submission.Payload{
+					Name:          domain.LocalizedText{EN: "Secret Lake (Brak Teuk Chhou) Viewpoint", KM: "ទំនប់ប្រឡាយទឹកឈូ"},
+					Notes:         domain.LocalizedText{EN: "Quiet lakeside stop en route to Kep pepper farms. Great sunset view.", KM: ""},
+					Category:      "ATTRACTION",
+					Location:      &pt1,
+					SafetyLevel:   "CAUTION",
+					SafetySummary: domain.LocalizedText{EN: "Red dirt road gets muddy after heavy afternoon rain.", KM: ""},
+					AccessTypes:   []string{"MOTORBIKE", "CAR"},
+					Facilities:    []string{"PARKING", "FOOD_STALL"},
+				},
+				Submitter: submission.SubmitterInfo{
+					Name:    "Sokha (Local Guide)",
+					Contact: "community@dengler.app",
+					Note:    "Visited yesterday, road is passable by motorbike.",
+				},
+			})
 
-		pt2 := domain.NewGeoJSONPoint(107.291, 12.512)
-		_, _ = subSvc.Create(ctx, submission.CreateInput{
-			Type:      submission.TypeNewSafetyZone,
-			Province:  "MONDULKIRI",
-			ClientKey: "seed-2",
-			Payload: submission.Payload{
-				Name:          domain.LocalizedText{EN: "Dak Dam Clay Washout Stretch", KM: "ផ្លូវដីរអិលដាក់ដាំ"},
-				Location:      &pt2,
-				RadiusM:       1800,
-				SafetyLevel:   "CAUTION",
-				SafetySummary: domain.LocalizedText{EN: "Deep mud ruts after overnight rain; 4x4 or knobby tires recommended.", KM: ""},
-			},
-			Submitter: submission.SubmitterInfo{
-				Name:    "Dara Moto Club",
-				Contact: "dara@example.com",
-				Note:    "Two motorbikes slipped here this morning.",
-			},
-		})
+			pt2 := domain.NewGeoJSONPoint(107.291, 12.512)
+			_, _ = subSvc.Create(ctx, submission.CreateInput{
+				Type:      submission.TypeNewSafetyZone,
+				Province:  "MONDULKIRI",
+				ClientKey: "seed-2",
+				Payload: submission.Payload{
+					Name:          domain.LocalizedText{EN: "Dak Dam Clay Washout Stretch", KM: "ផ្លូវដីរអិលដាក់ដាំ"},
+					Location:      &pt2,
+					RadiusM:       1800,
+					SafetyLevel:   "CAUTION",
+					SafetySummary: domain.LocalizedText{EN: "Deep mud ruts after overnight rain; 4x4 or knobby tires recommended.", KM: ""},
+				},
+				Submitter: submission.SubmitterInfo{
+					Name:    "Dara Moto Club",
+					Contact: "community@dengler.app",
+					Note:    "Two motorbikes slipped here this morning.",
+				},
+			})
+		}
 	}
 
 	logger.Info("seed complete",
