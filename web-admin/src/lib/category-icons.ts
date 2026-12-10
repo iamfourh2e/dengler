@@ -155,11 +155,12 @@ export function getCategoryColor(category: string | undefined): string {
   return DEFAULT_CATEGORY_COLOR
 }
 
-export function getCategoryInnerPaths(category: string | undefined): string {
-  if (category && category in CATEGORY_SVG_PATHS) {
-    return CATEGORY_SVG_PATHS[category as CheckpointCategory]
-  }
-  return DEFAULT_ICON_SVG
+export function getCategoryInnerPaths(category: string | undefined, fillColor = "#ffffff"): string {
+  const raw =
+    category && category in CATEGORY_SVG_PATHS
+      ? CATEGORY_SVG_PATHS[category as CheckpointCategory]
+      : DEFAULT_ICON_SVG
+  return raw.replaceAll("#ffffff", fillColor)
 }
 
 export function getCategoryMapIconId(category: string | undefined): string {
@@ -179,11 +180,8 @@ function buildWhiteSvgString(innerPaths: string): string {
 }
 
 /**
- * Modern Apple Maps (iOS 18) & Google Maps hybrid POI teardrop pin:
- * - Ground contact shadow right beneath the tip so pins float off satellite & street tiles
- * - Crisp white outer rim for instant contrast on dark/light basemaps
- * - Subtle vertical specular gloss + inner bevel highlight
- * - Bold solid-white glyph centered inside the circular pin head
+ * Modern Apple Maps / Google Maps POI teardrop pin with crisp white circular plate
+ * underneath the category-colored icon for maximum contrast on satellite & street tiles.
  */
 export function buildApplePinSvg(
   innerPaths: string,
@@ -194,10 +192,11 @@ export function buildApplePinSvg(
 ): string {
   const sheenId = `pinSheen-${idSuffix}`
   const shadowId = `pinGround-${idSuffix}`
+  const coloredPaths = innerPaths.replaceAll("#ffffff", color)
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 44 54">
     <defs>
       <linearGradient id="${sheenId}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+        <stop offset="0%" stop-color="#ffffff" stop-opacity="0.26"/>
         <stop offset="45%" stop-color="#ffffff" stop-opacity="0.04"/>
         <stop offset="100%" stop-color="#000000" stop-opacity="0.18"/>
       </linearGradient>
@@ -209,14 +208,14 @@ export function buildApplePinSvg(
     </defs>
     <!-- Soft ground contact shadow anchored directly beneath pin tip -->
     <ellipse cx="22" cy="50.4" rx="8.8" ry="3.1" fill="url(#${shadowId})"/>
-    <!-- Sculpted Apple/Google teardrop pin body with crisp white border -->
+    <!-- Sculpted Apple/Google teardrop pin body with crisp white outer border -->
     <path d="M22 2.5C12.335 2.5 4.5 10.335 4.5 20c0 10.4 11.4 22.8 15.85 27.65a2.25 2.25 0 0 0 3.3 0C28.1 42.8 39.5 30.4 39.5 20 39.5 10.335 31.665 2.5 22 2.5z" fill="${color}" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/>
     <!-- Subtle specular depth sheen -->
     <path d="M22 3.8C13.05 3.8 5.8 11.05 5.8 20c0 9.8 10.9 21.75 15.25 26.5a1.3 1.3 0 0 0 1.9 0C27.3 41.75 38.2 29.8 38.2 20 38.2 11.05 30.95 3.8 22 3.8z" fill="url(#${sheenId})"/>
-    <!-- Soft inner rim highlight around pin head -->
-    <circle cx="22" cy="20" r="14.6" fill="none" stroke="#ffffff" stroke-opacity="0.22" stroke-width="0.9"/>
-    <!-- Solid white POI category glyph -->
-    <svg x="12" y="10" width="20" height="20" viewBox="0 0 24 24">${innerPaths}</svg>
+    <!-- Crisp white circular plate underneath the category icon -->
+    <circle cx="22" cy="19.6" r="12.2" fill="#ffffff"/>
+    <!-- Vibrant category-colored POI glyph centered on white plate -->
+    <svg x="13" y="10.6" width="18" height="18" viewBox="0 0 24 24">${coloredPaths}</svg>
   </svg>`
 }
 

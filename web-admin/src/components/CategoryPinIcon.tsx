@@ -26,10 +26,9 @@ export function CategoryPinIcon({
 }: CategoryPinIconProps) {
   const uid = useId().replace(/:/g, "")
   const fill = color ?? getCategoryColor(category)
-  const innerPaths = getCategoryInnerPaths(category)
+  const coloredPaths = getCategoryInnerPaths(category, fill)
 
   if (variant === "badge") {
-    const sheenId = `badge-sheen-${uid}`
     return (
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -39,22 +38,15 @@ export function CategoryPinIcon({
         className={className}
         aria-hidden="true"
       >
-        <defs>
-          <linearGradient id={sheenId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
-            <stop offset="50%" stopColor="#ffffff" stopOpacity="0.02" />
-            <stop offset="100%" stopColor="#000000" stopOpacity="0.16" />
-          </linearGradient>
-        </defs>
         <circle cx="16" cy="16" r="14.5" fill={fill} stroke="#ffffff" strokeWidth="2.2" />
-        <circle cx="16" cy="16" r="13.4" fill={`url(#${sheenId})`} />
+        <circle cx="16" cy="16" r="11.2" fill="#ffffff" />
         <svg
-          x="7.5"
-          y="7.5"
-          width="17"
-          height="17"
+          x="8.5"
+          y="8.5"
+          width="15"
+          height="15"
           viewBox="0 0 24 24"
-          dangerouslySetInnerHTML={{ __html: innerPaths }}
+          dangerouslySetInnerHTML={{ __html: coloredPaths }}
         />
       </svg>
     )
@@ -75,7 +67,7 @@ export function CategoryPinIcon({
     >
       <defs>
         <linearGradient id={sheenId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.28" />
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.26" />
           <stop offset="45%" stopColor="#ffffff" stopOpacity="0.04" />
           <stop offset="100%" stopColor="#000000" stopOpacity="0.18" />
         </linearGradient>
@@ -97,14 +89,14 @@ export function CategoryPinIcon({
         d="M22 3.8C13.05 3.8 5.8 11.05 5.8 20c0 9.8 10.9 21.75 15.25 26.5a1.3 1.3 0 0 0 1.9 0C27.3 41.75 38.2 29.8 38.2 20 38.2 11.05 30.95 3.8 22 3.8z"
         fill={`url(#${sheenId})`}
       />
-      <circle cx="22" cy="20" r="14.6" fill="none" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="0.9" />
+      <circle cx="22" cy="19.6" r="12.2" fill="#ffffff" />
       <svg
-        x="12"
-        y="10"
-        width="20"
-        height="20"
+        x="13"
+        y="10.6"
+        width="18"
+        height="18"
         viewBox="0 0 24 24"
-        dangerouslySetInnerHTML={{ __html: innerPaths }}
+        dangerouslySetInnerHTML={{ __html: coloredPaths }}
       />
     </svg>
   )

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowLeft,
-  Bookmark,
   ChevronDown,
   ChevronUp,
   Compass,
@@ -10,17 +9,15 @@ import {
   ExternalLink,
   Eye,
   Flame,
-  Heart,
   Image as ImageIcon,
   LayoutGrid,
   MapPin,
   Maximize2,
   MessageCircle,
+  Minimize2,
   Music2,
-  Navigation,
   Play,
   Send,
-  Share2,
   Volume2,
   VolumeX,
   X,
@@ -146,17 +143,18 @@ function buildSocialEmbedUrl(platform: SocialPlatform, url: string, muted: boole
     const id = extractYouTubeVideoId(url)
     if (!id) return null
     const m = muted ? 1 : 0
-    return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=${m}&playsinline=1&rel=0&loop=1&playlist=${encodeURIComponent(id)}`
+    return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=${m}&playsinline=1&fs=1&modestbranding=1&rel=0&loop=1&playlist=${encodeURIComponent(id)}`
   }
   if (platform === "tiktok") {
     const id = extractTikTokVideoId(url)
     if (!id) return null
-    return `https://www.tiktok.com/embed/v2/${encodeURIComponent(id)}?lang=en-US`
+    // TikTok Player v1 renders a true full-bleed dark video player (no white margins/card chrome like /embed/v2/)
+    return `https://www.tiktok.com/player/v1/${encodeURIComponent(id)}?autoplay=1&rel=0&controls=1&music_info=0&description=0`
   }
   // Facebook: video/reel/watch links use video.php; posts/pages use post.php
   const isVideo = /\/(reel|reels|videos|watch)\b|fb\.watch/i.test(url)
   if (isVideo) {
-    return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&autoplay=true&mute=${muted ? 1 : 0}`
+    return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&autoplay=true&mute=${muted ? 1 : 0}&t=0`
   }
   return `https://www.facebook.com/plugins/post.php?href=${encodeURIComponent(url)}&show_text=true`
 }
@@ -229,8 +227,7 @@ function parseNotesAndSocialLinks(
 interface SocialEmbedFrameProps {
   item: Extract<ReelMediaItem, { kind: SocialPlatform }>
   isActive: boolean
-  muted: boolean
-  onToggleMute?: () => void
+  cleanFullscreen?: boolean
   compact?: boolean
   locale: Locale
 }
@@ -238,8 +235,7 @@ interface SocialEmbedFrameProps {
 function SocialEmbedFrame({
   item,
   isActive,
-  muted,
-  onToggleMute,
+  cleanFullscreen = false,
   compact = false,
   locale,
 }: SocialEmbedFrameProps) {
@@ -279,46 +275,29 @@ function SocialEmbedFrame({
     )
   }
 
+  const isLandscapeYouTube =
+    !compact && !cleanFullscreen && item.kind === "youtube" && !/\/shorts\//i.test(item.url)
+
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl bg-black">
+    <div
+      className={`relative flex h-full w-full items-center justify-center overflow-hidden bg-black ${
+        cleanFullscreen ? "rounded-none" : "rounded-xl"
+      }`}
+    >
       <iframe
         key={`${item.id}-${item.embedUrl}`}
         src={item.embedUrl}
         title={`${item.label} Reel`}
-        className="h-full w-full border-0"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+        className={
+          isLandscapeYouTube
+            ? "aspect-video w-full rounded-xl border-0 bg-black shadow-2xl"
+            : "h-full w-full border-0 bg-black"
+        }
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
         allowFullScreen
         loading="lazy"
         referrerPolicy="strict-origin-when-cross-origin"
       />
-      {!compact && (
-        <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
-          {onToggleMute && (item.kind === "facebook" || item.kind === "youtube") && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onToggleMute()
-              }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/95"
-              aria-label={muted ? "Unmute video" : "Mute video"}
-            >
-              {muted ? <VolumeX className="size-3.5 text-rose-400" /> : <Volume2 className="size-3.5 text-emerald-400" />}
-              <span>{muted ? (locale === "km" ? "បើកសំឡេង" : "Unmute") : (locale === "km" ? "បិទសំឡេង" : "Mute")}</span>
-            </button>
-          )}
-          <a
-            href={item.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/95"
-          >
-            {item.label}
-            <ExternalLink className="size-3" />
-          </a>
-        </div>
-      )}
     </div>
   )
 }
@@ -327,10 +306,13 @@ interface ReelSlideProps {
   item: PopularFeedItem
   isActive: boolean
   muted: boolean
+  cleanFullscreen: boolean
+  fsControlsVisible: boolean
   locale: Locale
   isBookmarked: boolean
   likedOverride?: { liked: boolean; likeCount: number }
   onEmbedActiveChange: (active: boolean) => void
+  onRevealFsControls: () => void
   onToggleMute: () => void
   onToggleLike: (cp: Checkpoint, currentlyLiked: boolean, currentCount: number) => void
   onOpenComments: (cp: Checkpoint) => void
@@ -344,10 +326,13 @@ function ReelSlide({
   item,
   isActive,
   muted,
+  cleanFullscreen,
+  fsControlsVisible,
   locale,
   isBookmarked,
   likedOverride,
   onEmbedActiveChange,
+  onRevealFsControls,
   onToggleMute,
   onToggleLike,
   onOpenComments,
@@ -454,9 +439,13 @@ function ReelSlide({
       data-checkpoint-id={cp.id}
       className="relative flex h-[100dvh] w-full shrink-0 snap-start snap-always items-center justify-center overflow-hidden bg-zinc-950"
     >
-      {/* Centered 9:16 theatre stage on desktop, full-bleed on mobile */}
+      {/* Centered 9:16 theatre stage on desktop, full-bleed on mobile (100% edge-to-edge in cleanFullscreen) */}
       <div
-        className="relative h-full w-full overflow-hidden bg-zinc-950 md:max-w-[460px] md:rounded-2xl md:border md:border-white/10 md:shadow-2xl"
+        className={`relative h-full w-full overflow-hidden bg-zinc-950 ${
+          cleanFullscreen
+            ? "max-w-none rounded-none border-0"
+            : "md:max-w-[460px] md:rounded-2xl md:border md:border-white/10 md:shadow-2xl"
+        }`}
         onPointerDown={() => setPaused(true)}
         onPointerUp={() => setPaused(false)}
         onPointerCancel={() => setPaused(false)}
@@ -464,7 +453,9 @@ function ReelSlide({
         {/* Multi-View Split Stage (Facebook + TikTok + YouTube simultaneously) */}
         {multiView && canMultiView ? (
           <div
-            className={`relative z-20 grid h-full w-full gap-1.5 bg-black pt-20 pr-16 pb-56 pl-2 ${
+            className={`relative z-20 grid h-full w-full gap-1 bg-black ${
+              cleanFullscreen ? "p-0" : "pt-16 pr-16 pb-56 pl-2"
+            } ${
               multiViewItems.length >= 4
                 ? "grid-cols-2 grid-rows-2"
                 : multiViewItems.length === 3
@@ -489,7 +480,6 @@ function ReelSlide({
                     <SocialEmbedFrame
                       item={m}
                       isActive={isActive}
-                      muted={muted}
                       compact
                       locale={locale}
                     />
@@ -569,12 +559,15 @@ function ReelSlide({
             )}
           </>
         ) : activeMedia ? (
-          <div className="relative z-20 h-full w-full pt-20 pr-16 pb-56 pl-2">
+          <div
+            className={`relative z-20 h-full w-full ${
+              cleanFullscreen ? "p-0" : "pt-16 pr-16 pb-56 pl-2"
+            }`}
+          >
             <SocialEmbedFrame
               item={activeMedia}
               isActive={isActive}
-              muted={muted}
-              onToggleMute={onToggleMute}
+              cleanFullscreen={cleanFullscreen}
               locale={locale}
             />
           </div>
@@ -601,13 +594,17 @@ function ReelSlide({
           </div>
         )}
 
-        {/* Top, right-rail & bottom readability scrims (keeps UI crisp even over bright photos) */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-36 bg-gradient-to-b from-black/85 via-black/45 to-transparent" />
-        <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-black/55 via-black/20 to-transparent" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
+        {/* Top, right-rail & bottom readability scrims (hidden in clean fullscreen) */}
+        {!cleanFullscreen && (
+          <>
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-36 bg-gradient-to-b from-black/85 via-black/45 to-transparent" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-black/55 via-black/20 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
+          </>
+        )}
 
         {/* Multi-media Stories progress bars at very top edge (above top tabs) */}
-        {mediaItems.length > 1 && !multiView && (
+        {mediaItems.length > 1 && !multiView && !cleanFullscreen && (
           <div className="pointer-events-none absolute inset-x-3 top-[max(0.45rem,env(safe-area-inset-top))] z-30 flex gap-1.5">
             {mediaItems.map((m, idx) => (
               <div key={`${cp.id}-bar-${m.id}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/35 shadow-xs">
@@ -627,93 +624,141 @@ function ReelSlide({
           </div>
         )}
 
-        {/* Right vertical action rail (TikTok / Reels style) */}
-        <div className="absolute right-3 bottom-24 z-30 flex flex-col items-center gap-4 sm:bottom-20">
+        {/* Right vertical action rail — modern Liquid-Glass & Solid SVG design (hidden in clean fullscreen) */}
+        {!cleanFullscreen && (
+        <div className="absolute right-2.5 bottom-24 z-30 flex flex-col items-center gap-3.5 sm:bottom-20">
+          {/* Like (Sculpted Solid Heart) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
               onToggleLike(cp, isLiked, likeCount)
             }}
-            className="flex flex-col items-center gap-1 text-white transition active:scale-90"
+            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "likes")}
           >
             <span
-              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-md transition ${
-                isLiked ? "bg-rose-500 text-white shadow-lg shadow-rose-500/40" : "bg-black/45 text-white hover:bg-black/65"
+              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 ${
+                isLiked
+                  ? "bg-gradient-to-br from-rose-500 via-pink-500 to-red-600 text-white shadow-[0_6px_20px_rgba(244,63,94,0.55)] ring-1 ring-white/40"
+                  : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
               }`}
             >
-              <Heart className={`size-5 ${isLiked ? "fill-current" : ""}`} />
+              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+                />
+              </svg>
             </span>
-            <span className="text-[11px] font-semibold drop-shadow">{formatCompactCount(likeCount)}</span>
+            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {formatCompactCount(likeCount)}
+            </span>
           </button>
 
+          {/* Comments (Solid Modern Bubble with 3 Dots) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
               onOpenComments(cp)
             }}
-            className="flex flex-col items-center gap-1 text-white transition active:scale-90"
+            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "commentsTitle")}
           >
-            <span className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition hover:bg-black/65">
-              <MessageCircle className="size-5" />
+            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25">
+              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  fillRule="evenodd"
+                  d="M12 3C6.75 3 2.5 6.82 2.5 11.54c0 2.13.88 4.08 2.33 5.58-.16 1.24-.68 2.48-1.33 3.24a.5.5 0 0 0 .45.82c1.82-.24 3.55-.94 4.74-1.66 1.03.33 2.14.52 3.31.52 5.25 0 9.5-3.82 9.5-8.5C21.5 6.82 17.25 3 12 3zm-3.75 7.25a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm3.75 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm3.75 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"
+                />
+              </svg>
             </span>
-            <span className="text-[11px] font-semibold drop-shadow">{t(locale, "commentsTitle")}</span>
+            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {t(locale, "commentsTitle")}
+            </span>
           </button>
 
+          {/* Save (Solid Sculpted Bookmark Ribbon) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
               onToggleBookmark(cp.id)
             }}
-            className="flex flex-col items-center gap-1 text-white transition active:scale-90"
+            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "save")}
           >
             <span
-              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-md transition ${
-                isBookmarked ? "bg-amber-500 text-white shadow-lg shadow-amber-500/35" : "bg-black/45 text-white hover:bg-black/65"
+              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 ${
+                isBookmarked
+                  ? "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-[0_6px_20px_rgba(245,158,11,0.55)] ring-1 ring-white/40"
+                  : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
               }`}
             >
-              <Bookmark className={`size-5 ${isBookmarked ? "fill-current" : ""}`} />
+              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M6.5 3.5A2.5 2.5 0 0 1 9 1h6a2.5 2.5 0 0 1 2.5 2.5v18.1a.9.9 0 0 1-1.41.74L12 19.45l-4.09 2.89a.9.9 0 0 1-1.41-.74V3.5z"
+                />
+              </svg>
             </span>
-            <span className="text-[11px] font-semibold drop-shadow">{t(locale, "save")}</span>
+            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {t(locale, "save")}
+            </span>
           </button>
 
+          {/* Share (Modern Curved Reels Forward Arrow) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
               onShare(cp)
             }}
-            className="flex flex-col items-center gap-1 text-white transition active:scale-90"
+            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "sharePlace")}
           >
-            <span className="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition hover:bg-black/65">
-              <Share2 className="size-5" />
+            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25">
+              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M14.2 4.3a1 1 0 0 1 1.66-.75l6.6 5.8a1 1 0 0 1 0 1.5l-6.6 5.8a1 1 0 0 1-1.66-.75v-3.1c-4.7 0-8.1 1.4-10.6 4.7a.75.75 0 0 1-1.34-.56C3 11.4 6.9 7.5 14.2 7.3v-3z"
+                />
+              </svg>
             </span>
-            <span className="text-[11px] font-semibold drop-shadow">{t(locale, "sharePlace")}</span>
+            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+              {t(locale, "sharePlace")}
+            </span>
           </button>
 
+          {/* Go / Live Navigate (Glossy Emerald-Teal-Blue Gradient Orb) */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation()
               onNavigate(cp)
             }}
-            className="flex flex-col items-center gap-1 text-white transition active:scale-90"
+            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "goNow")}
           >
-            <span className="flex size-12 items-center justify-center rounded-full bg-blue-600 text-white shadow-lg shadow-blue-600/45 ring-2 ring-white/40 transition hover:bg-blue-500">
-              <Navigation className="size-5 fill-current" />
+            <span className="flex size-12 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105">
+              <svg viewBox="0 0 24 24" className="size-5.5 translate-x-[0.5px] -translate-y-[0.5px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.26L2.88 9.25a1.2 1.2 0 0 0 .06 2.25l6.73 2.25 2.25 6.73a1.2 1.2 0 0 0 2.25.06l6.93-17.28a1.2 1.2 0 0 0-.68-.68z"
+                />
+              </svg>
             </span>
-            <span className="text-[11px] font-bold drop-shadow">{t(locale, "goNow")}</span>
+            <span className="text-[11px] font-bold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+              {t(locale, "goNow")}
+            </span>
           </button>
         </div>
+        )}
 
-        {/* Bottom-left checkpoint info overlay */}
+        {/* Bottom-left checkpoint info overlay (hidden in clean fullscreen) */}
+        {!cleanFullscreen && (
         <div className="absolute right-20 bottom-6 left-4 z-30 space-y-2 pb-[env(safe-area-inset-bottom)]">
           <div className="flex flex-wrap items-center gap-1.5">
             <SafetyBadge level={cp.safety.status} isStale={cp.safety.is_stale} locale={locale} />
@@ -846,6 +891,85 @@ function ReelSlide({
             )}
           </div>
         </div>
+        )}
+
+        {/* Compact Source & Multi-View Switcher in Clean Fullscreen mode (transparent + auto-hides after 3s) */}
+        {cleanFullscreen && socialLinks.length > 0 && (
+          <div className="pointer-events-none absolute top-[max(0.65rem,env(safe-area-inset-top))] right-[5.25rem] left-2 z-40 flex items-center">
+            <div
+              onPointerEnter={onRevealFsControls}
+              onPointerDown={onRevealFsControls}
+              className={`pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/15 bg-black/30 px-1.5 py-0.5 backdrop-blur-md transition-opacity duration-500 no-scrollbar ${
+                fsControlsVisible ? "opacity-90" : "opacity-15 hover:opacity-100"
+              }`}
+            >
+              {photos.length > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMultiView(false)
+                    setMediaIdx(0)
+                    onEmbedActiveChange(false)
+                  }}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${platformBadgeClasses(
+                    "photo",
+                    !multiView && activeMedia?.kind === "photo"
+                  )}`}
+                >
+                  <ImageIcon className="size-2.5" />
+                  {locale === "km" ? "រូបភាព" : "Photos"}
+                </button>
+              )}
+              {socialLinks.map((lnk) => {
+                const targetIdx = mediaItems.findIndex(
+                  (m) => m.kind === lnk.platform && m.url === lnk.url
+                )
+                const isSelected = !multiView && activeMediaIdx === targetIdx
+                return (
+                  <button
+                    key={`${cp.id}-fs-${lnk.platform}-${lnk.url}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMultiView(false)
+                      if (targetIdx >= 0) setMediaIdx(targetIdx)
+                      onEmbedActiveChange(true)
+                    }}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${platformBadgeClasses(
+                      lnk.platform,
+                      isSelected
+                    )}`}
+                  >
+                    <Play className="size-2.5 fill-current" />
+                    {lnk.label}
+                  </button>
+                )
+              })}
+              {canMultiView && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setMultiView((prev) => {
+                      const next = !prev
+                      onEmbedActiveChange(next || (activeMedia !== null && activeMedia.kind !== "photo"))
+                      return next
+                    })
+                  }}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition ${
+                    multiView
+                      ? "border-emerald-300/80 bg-emerald-500 text-white shadow-md shadow-emerald-500/35"
+                      : "border-white/30 bg-white/15 text-white hover:bg-white/25"
+                  }`}
+                >
+                  <LayoutGrid className="size-2.5" />
+                  {locale === "km" ? "ពហុទស្សនា" : "Multi-View"}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </section>
   )
@@ -877,10 +1001,40 @@ export function PopularReelsFeed({
   const [replyTarget, setReplyTarget] = useState<{ id: string; userName: string } | null>(null)
   const [muted, setMuted] = useState(true)
   const [embedVideoActive, setEmbedVideoActive] = useState(false)
+  const [cleanFullscreen, setCleanFullscreen] = useState(false)
+  const [fsControlsVisible, setFsControlsVisible] = useState(true)
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
   const viewedIdsRef = useRef<Set<string>>(new Set())
   const audioPlayerRef = useRef<TrailerAudioPlayer | null>(null)
+  const fsHideTimerRef = useRef<number | null>(null)
+
+  const revealFsControls = useCallback(() => {
+    setFsControlsVisible(true)
+    if (fsHideTimerRef.current !== null) {
+      window.clearTimeout(fsHideTimerRef.current)
+    }
+    fsHideTimerRef.current = window.setTimeout(() => {
+      setFsControlsVisible(false)
+    }, 3000)
+  }, [])
+
+  useEffect(() => {
+    if (!cleanFullscreen) {
+      if (fsHideTimerRef.current !== null) {
+        window.clearTimeout(fsHideTimerRef.current)
+        fsHideTimerRef.current = null
+      }
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setFsControlsVisible(false)
+    }, 3000)
+    fsHideTimerRef.current = timer
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [cleanFullscreen, activeIndex])
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = usePopularFeed({
     tab,
@@ -1004,7 +1158,13 @@ export function PopularReelsFeed({
         if (e.key === "Escape") setCommentTarget(null)
         return
       }
-      if (e.key === "Escape") onClose()
+      if (e.key === "Escape") {
+        if (cleanFullscreen) {
+          setCleanFullscreen(false)
+        } else {
+          onClose()
+        }
+      }
       if (e.key === "ArrowDown" || e.key === "j") {
         e.preventDefault()
         scrollToSlide(activeIndex + 1)
@@ -1016,28 +1176,49 @@ export function PopularReelsFeed({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [activeIndex, commentTarget, onClose, open, scrollToSlide])
+  }, [activeIndex, cleanFullscreen, commentTarget, onClose, open, scrollToSlide])
 
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-50 bg-black text-white">
-      {/* Top Floating Bar (positioned cleanly below the Stories progress bar) */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 px-3 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))]">
-        <div className="flex items-center justify-between gap-2">
+    <div
+      className="fixed inset-0 z-50 bg-black text-white"
+      onPointerMove={cleanFullscreen ? revealFsControls : undefined}
+      onTouchStart={cleanFullscreen ? revealFsControls : undefined}
+    >
+      {/* Floating Exit Fullscreen Pill (glassy transparent + auto-hides after 3s) */}
+      {cleanFullscreen && (
+        <button
+          type="button"
+          onPointerEnter={revealFsControls}
+          onClick={() => setCleanFullscreen(false)}
+          className={`fixed top-[max(0.65rem,env(safe-area-inset-top))] right-2.5 z-50 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-opacity duration-500 hover:bg-black/55 ${
+            fsControlsVisible ? "opacity-90" : "opacity-15 hover:opacity-100"
+          }`}
+          aria-label={locale === "km" ? "ចាកចេញពីពេញអេក្រង់" : "Exit full screen"}
+        >
+          <Minimize2 className="size-3.5" />
+          <span>{locale === "km" ? "ចាកចេញ" : "Exit"}</span>
+        </button>
+      )}
+
+      {/* Top Floating Bar (hidden in clean fullscreen) */}
+      {!cleanFullscreen && (
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 px-2 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] sm:px-3">
+        <div className="flex items-center justify-between gap-1 sm:gap-2">
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
             onClick={onClose}
-            className="pointer-events-auto size-9 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white"
+            className="pointer-events-auto size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
             aria-label="Back to map"
           >
-            <ArrowLeft className="size-4" />
+            <ArrowLeft className="size-3.5 sm:size-4" />
           </Button>
 
           {/* Feed Tabs: Trending | Nearby | Province */}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/15 bg-black/60 p-1 backdrop-blur-md">
+          <div className="pointer-events-auto flex min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-full border border-white/15 bg-black/60 p-0.5 backdrop-blur-md no-scrollbar sm:gap-1 sm:p-1">
             {(
               [
                 { id: "trending", label: t(locale, "trendingNow"), icon: Flame },
@@ -1053,24 +1234,38 @@ export function PopularReelsFeed({
                   setActiveIndex(0)
                   scrollContainerRef.current?.scrollTo({ top: 0 })
                 }}
-                className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
                   tab === id ? "bg-white text-zinc-950 shadow" : "text-white/80 hover:text-white"
                 }`}
               >
-                <Icon className={`size-3 ${id === "trending" && tab === id ? "text-orange-500" : ""}`} />
+                <Icon className={`size-3 shrink-0 ${id === "trending" && tab === id ? "text-orange-500" : ""}`} />
                 {label}
               </button>
             ))}
           </div>
 
-          {/* Sound Toggle + PWA Add-to-Home-Screen Pill */}
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          {/* Clean Fullscreen + Sound Toggle + PWA Add-to-Home-Screen Pill */}
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              onClick={() => {
+                setFsControlsVisible(true)
+                setCleanFullscreen(true)
+              }}
+              className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
+              title={locale === "km" ? "មើលពេញអេក្រង់ (គ្មានប៊ូតុង)" : "Full screen (clean view)"}
+              aria-label="Full screen"
+            >
+              <Maximize2 className="size-3.5 sm:size-4" />
+            </Button>
             <Button
               type="button"
               size="icon-sm"
               variant="ghost"
               onClick={() => setMuted((m) => !m)}
-              className="size-9 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white"
+              className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
               aria-label={muted ? "Unmute trailer song" : "Mute trailer song"}
             >
               {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4 text-sky-400" />}
@@ -1122,8 +1317,10 @@ export function PopularReelsFeed({
           </div>
         )}
       </div>
+      )}
 
-      {/* Desktop Up / Down Quick Buttons */}
+      {/* Desktop Up / Down Quick Buttons (hidden in clean fullscreen) */}
+      {!cleanFullscreen && (
       <div className="pointer-events-none fixed right-6 top-1/2 z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex">
         <Button
           type="button"
@@ -1148,6 +1345,7 @@ export function PopularReelsFeed({
           <ChevronDown className="size-5" />
         </Button>
       </div>
+      )}
 
       {/* Vertical Snap Scroll Feed */}
       <div
@@ -1170,10 +1368,13 @@ export function PopularReelsFeed({
               item={item}
               isActive={idx === activeIndex}
               muted={muted}
+              cleanFullscreen={cleanFullscreen}
+              fsControlsVisible={fsControlsVisible}
               locale={locale}
               isBookmarked={bookmarkedIds.has(item.checkpoint.id)}
               likedOverride={likeOverrides[item.checkpoint.id]}
               onEmbedActiveChange={handleEmbedActiveChange}
+              onRevealFsControls={revealFsControls}
               onToggleMute={() => setMuted((m) => !m)}
               onToggleLike={(cp, currentlyLiked, currentCount) => {
                 if (!isSignedIn) {
