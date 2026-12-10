@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 import { api } from "./api/client"
 import { queryKeys } from "./api/queries"
+import { initAnalytics, trackPageView } from "./lib/analytics"
 import { consumeGoogleRedirectResult } from "./lib/firebase"
 import { router } from "./router"
 
@@ -16,6 +17,17 @@ const queryClient = new QueryClient({
 })
 
 export function App() {
+  useEffect(() => {
+    initAnalytics()
+    trackPageView(window.location.pathname + window.location.search)
+    const unsubscribe = router.subscribe("onResolved", (evt) => {
+      trackPageView(evt.toLocation.href)
+    })
+    return () => {
+      unsubscribe()
+    }
+  }, [])
+
   useEffect(() => {
     let active = true
     void (async () => {
