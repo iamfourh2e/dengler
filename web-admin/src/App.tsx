@@ -35,8 +35,8 @@ export function App() {
               : "/"
           await router.navigate({ to: dest })
         }
-      } catch {
-        // Silently ignore stale redirect exchange errors; user can retry sign-in
+      } catch (err) {
+        console.error("Failed to complete Google redirect sign-in with backend:", err)
       }
     })()
     return () => {
