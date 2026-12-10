@@ -39,6 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
+      - name: Checkout pro branch
+        uses: actions/checkout@v4
+
       - name: Configure SSH for Linode
         env:
           LINODE_SSH_KEY: ${{ secrets.LINODE_SSH_KEY }}
@@ -52,7 +55,37 @@ jobs:
           ssh-keyscan -p "$LINODE_PORT" -H "$LINODE_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           chmod 644 ~/.ssh/known_hosts
 
-      - name: Pull pro branch & rebuild Docker backend on Linode
+      - name: Ensure app directory exists on Linode
+        env:
+          LINODE_HOST: ${{ secrets.LINODE_HOST }}
+          LINODE_USER: ${{ secrets.LINODE_USER }}
+          LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
+          LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
+        run: |
+          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
+            "mkdir -p '${LINODE_APP_DIR}/backend/secrets'"
+
+      - name: Sync backend files to Linode
+        env:
+          LINODE_HOST: ${{ secrets.LINODE_HOST }}
+          LINODE_USER: ${{ secrets.LINODE_USER }}
+          LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
+          LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
+        run: |
+          rsync -az --delete \
+            --exclude='.git/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='web-admin/' \
+            --exclude='backend/secrets/' \
+            --exclude='backend/data/' \
+            --exclude='backend/tmp/' \
+            --exclude='backend/bin/' \
+            -e "ssh -i ~/.ssh/linode_deploy -p ${LINODE_PORT}" \
+            ./ \
+            "${LINODE_USER}@${LINODE_HOST}:${LINODE_APP_DIR}/"
+
+      - name: Rebuild & start Docker backend on Linode
         env:
           LINODE_HOST: ${{ secrets.LINODE_HOST }}
           LINODE_USER: ${{ secrets.LINODE_USER }}
@@ -63,9 +96,6 @@ jobs:
           set -euo pipefail
           APP_DIR="$1"
           cd "$APP_DIR"
-          git fetch origin pro
-          git checkout pro
-          git reset --hard origin/pro
           docker compose up -d --build --remove-orphans
           EOF
 
