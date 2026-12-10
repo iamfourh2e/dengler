@@ -1,0 +1,37 @@
+# Dengler — Cambodia Tourism & Outdoor Safety Map
+
+> Dengler (https://dengler.life) is a free bilingual (English & Khmer) outdoor safety and tourism map for Cambodia. It provides verified checkpoints, hiking trailheads, waterfalls, islands, seasonal safety zones, mobile carrier signal coverage (Smart, Cellcard, Metfone), entry fees, and official local emergency contacts.
+
+## Key Features
+- **Interactive Cambodia Map:** Verified checkpoints categorized by Attractions, Trailheads, Camping, Ranger Stations, Tourist Police, Emergency Medical, and Rest Stops.
+- **Safety Zones:** Seasonal advisories (Safe, Caution, Restricted) with fail-closed expiration so outdated alerts are clearly flagged.
+- **Carrier Signal Coverage:** Practical Smart, Cellcard, and Metfone signal indicators for remote areas like Khnong Phsar, Mondulkiri, Ratanakiri, and the Cardamom Mountains.
+- **Bilingual Support:** Full English (EN) and Khmer (KM) interface and checkpoint details.
+- **Community Reels & Feedback:** Real traveler photos, videos, Khmer audio tracks, and live condition comments.
+
+## Official Cambodia Emergency Contacts
+- **National Police:** 117
+- **Fire & Rescue:** 118
+- **Ambulance / Medical Emergency:** 119
+- **National Tourist Police Department:** +855-16-654-736
+- **Siem Reap Tourist Police:** +855-12-402-424 / +855-97-778-0013
+- **Phnom Penh Tourist Police:** +855-12-942-484
+- **Kampot Tourist Police:** +855-97-778-0010
+- **Sihanoukville Tourist Police:** +855-97-778-0008
+- **Royal Angkor International Hospital (Siem Reap):** +855-63-761-888
+- **Sonja Kill Memorial Hospital (Kampot):** +855-78-265-782
+- **Sihanoukville International Polyclinic:** +855-92-911-911
+
+## Covered Regions
+- Siem Reap (Angkor Wat, Phnom Kulen, Kampong Phluk)
+- Phnom Penh (Royal Palace, Wat Phnom, Koh Dach, Phnom Tamao)
+- Kampot & Kep (Bokor / Popokvil Waterfall, Veal Pouch, La Plantation, Kep National Park, Koh Tonsay)
+- Preah Sihanouk & Islands (Koh Rong Long Set Beach, Koh Rong Sanloem Saracen Bay, Kbal Chhay)
+- Koh Kong & Cardamom Mountains (Chi Phat CBET, Tatai Waterfall, Peam Krasaop)
+- Mondulkiri & Ratanakiri (Bousra Waterfall, Sen Monorom Pine Ridge, Sea Forest, Yeak Laom Lake, Ka Tieng)
+- Kampong Speu, Battambang, Preah Vihear & Kratie (Khnong Phsar, Kirirom, Phnom Sampeau, Bamboo Train, Preah Vihear Temple, Kampi Irrawaddy Dolphins)
+
+## Public Links & API
+- Web App: https://dengler.life/
+- Public Read-Only Map Bundle API (JSON): https://api.dengler.life/v1/map-bundle
+- Sitemap: https://dengler.life/sitemap.xml

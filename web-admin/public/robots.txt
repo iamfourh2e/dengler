@@ -1,0 +1,28 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /login
+
+# Explicitly allow AI Answer Engine crawlers for public pages
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /login
+
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /login
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /login
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /login
+
+Sitemap: https://dengler.life/sitemap.xml
+# AI / LLM summary: https://dengler.life/llms.txt
