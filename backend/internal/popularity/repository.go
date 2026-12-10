@@ -87,41 +87,52 @@ func (r *MongoRepository) incrementField(ctx context.Context, checkpointID, fiel
 
 func (r *MongoRepository) ToggleLike(ctx context.Context, checkpointID, userID string) (bool, *Engagement, error) {
 	now := time.Now().UTC()
-	var existing Engagement
-	err := r.col.FindOne(ctx, bson.M{"_id": checkpointID}).Decode(&existing)
-	if err != nil && err != mongo.ErrNoDocuments {
-		return false, nil, err
-	}
+	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
 
-	alreadyLiked := err == nil && slices.Contains(existing.LikedUserIDs, userID)
-	opts := options.FindOneAndUpdate().
-		SetUpsert(true).
-		SetReturnDocument(options.After)
-
-	var update bson.M
-	if alreadyLiked {
-		update = bson.M{
+	// Atomically unlike if the user already liked this checkpoint.
+	var updated Engagement
+	err := r.col.FindOneAndUpdate(
+		ctx,
+		bson.M{"_id": checkpointID, "liked_user_ids": userID},
+		bson.M{
 			"$pull": bson.M{"liked_user_ids": userID},
 			"$inc":  bson.M{"like_count": -1},
 			"$set":  bson.M{"updated_at": now},
+		},
+		opts,
+	).Decode(&updated)
+	if err == nil {
+		if updated.LikeCount < 0 {
+			updated.LikeCount = 0
 		}
-	} else {
-		update = bson.M{
+		return false, &updated, nil
+	}
+	if err != mongo.ErrNoDocuments {
+		return false, nil, err
+	}
+
+	// Atomically like only if userID is not already in liked_user_ids (prevents race-condition inflation).
+	err = r.col.FindOneAndUpdate(
+		ctx,
+		bson.M{"_id": checkpointID, "liked_user_ids": bson.M{"$ne": userID}},
+		bson.M{
 			"$addToSet":    bson.M{"liked_user_ids": userID},
 			"$inc":         bson.M{"like_count": 1},
 			"$set":         bson.M{"updated_at": now},
 			"$setOnInsert": bson.M{"_id": checkpointID},
+		},
+		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After),
+	).Decode(&updated)
+	if err == nil {
+		return true, &updated, nil
+	}
+	// If a concurrent like won the race on upsert (duplicate key), read current state.
+	if mongo.IsDuplicateKeyError(err) {
+		if findErr := r.col.FindOne(ctx, bson.M{"_id": checkpointID}).Decode(&updated); findErr == nil {
+			return slices.Contains(updated.LikedUserIDs, userID), &updated, nil
 		}
 	}
-
-	var updated Engagement
-	if err := r.col.FindOneAndUpdate(ctx, bson.M{"_id": checkpointID}, update, opts).Decode(&updated); err != nil {
-		return false, nil, err
-	}
-	if updated.LikeCount < 0 {
-		updated.LikeCount = 0
-	}
-	return !alreadyLiked, &updated, nil
+	return false, nil, err
 }
 
 // MemoryRepository stores checkpoint engagement in memory for tests/fallback.

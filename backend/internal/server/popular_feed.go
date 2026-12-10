@@ -224,6 +224,13 @@ func handlePopularFeedHTTP(cpSvc *checkpoint.Service, popRepo popularity.Reposit
 		checkpointID := parts[0]
 		action := parts[1]
 
+		if cpSvc != nil {
+			if _, err := cpSvc.GetByID(r.Context(), checkpointID, false); err != nil {
+				writeJSONError(w, http.StatusNotFound, "checkpoint not found")
+				return
+			}
+		}
+
 		switch action {
 		case "view":
 			eng, err := popRepo.IncrementView(r.Context(), checkpointID)

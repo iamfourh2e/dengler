@@ -349,9 +349,14 @@ type TravelMode = "driving" | "cycling" | "foot"
 function normalizeExternalUrl(raw: string): string {
   const s = raw.trim()
   if (!s) return ""
-  if (/^(javascript|data|vbscript):/i.test(s)) return ""
-  if (/^https?:\/\//i.test(s)) return s
-  return `https://${s}`
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`
+  try {
+    const u = new URL(candidate)
+    if (u.protocol !== "http:" && u.protocol !== "https:") return ""
+    return u.toString()
+  } catch {
+    return ""
+  }
 }
 
 function appendSocialLinksToNotes(notes: string, fb: string, yt: string, tt: string): string {

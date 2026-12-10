@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -101,10 +102,8 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 			if c, err := r.Cookie(auth.SessionCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
 				pairs = append(pairs, auth.MetadataSessionToken, strings.TrimSpace(c.Value))
 			}
-			if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-				pairs = append(pairs, "x-forwarded-for", xff)
-			} else if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
-				pairs = append(pairs, "x-forwarded-for", host)
+			if ip := clientHost(r); ip != "" {
+				pairs = append(pairs, "x-forwarded-for", ip)
 			}
 			return metadata.Pairs(pairs...)
 		}),
@@ -120,7 +119,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 					Path:     "/",
 					HttpOnly: true,
 					Secure:   deps.Config.SecureCookie,
-					SameSite: http.SameSiteLaxMode,
+					SameSite: effectiveSameSite(deps.Config),
 					MaxAge:   int(deps.Config.JWTExpiry.Seconds()),
 				})
 			}
@@ -131,7 +130,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 					Path:     "/",
 					HttpOnly: true,
 					Secure:   deps.Config.SecureCookie,
-					SameSite: http.SameSiteLaxMode,
+					SameSite: effectiveSameSite(deps.Config),
 					MaxAge:   -1,
 				})
 			}
@@ -217,6 +216,9 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	httpServer := &http.Server{
 		Handler:           corsMiddleware(deps.Config.AdminOrigins, !deps.Config.SecureCookie, rootMux),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	return &App{
@@ -335,23 +337,47 @@ func etagMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+const maxJSONBodyBytes = 1 << 20 // 1 MB
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	return json.NewDecoder(r.Body).Decode(dst)
+}
+
+func isSafeCommentURL(raw string, allowRelativeMedia bool) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return true
+	}
+	if allowRelativeMedia && strings.HasPrefix(s, "/media/") && !strings.Contains(s, "..") {
+		return true
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	return (scheme == "http" || scheme == "https") && u.Host != ""
+}
+
 func clientHost(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		first := strings.TrimSpace(strings.Split(xff, ",")[0])
-		if first != "" {
-			return first
-		}
-	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
-		return host
-	}
-	return "unknown"
+	return auth.ExtractClientIP(r.RemoteAddr, r.Header.Get("X-Forwarded-For"))
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg})
+}
+
+func effectiveSameSite(cfg config.Config) http.SameSite {
+	if cfg.CookieSameSite != 0 {
+		return cfg.CookieSameSite
+	}
+	if cfg.SecureCookie {
+		return http.SameSiteNoneMode
+	}
+	return http.SameSiteLaxMode
 }
 
 func writeAuthHTTP(w http.ResponseWriter, cfg config.Config, res *auth.AuthResult) {
@@ -361,7 +387,7 @@ func writeAuthHTTP(w http.ResponseWriter, cfg config.Config, res *auth.AuthResul
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   cfg.SecureCookie,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: effectiveSameSite(cfg),
 		MaxAge:   int(cfg.JWTExpiry.Seconds()),
 	})
 	payload, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&denglerv1.LoginResponse{
@@ -388,7 +414,7 @@ func handleRegisterHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {
 			Password    string `json:"password"`
 			DisplayName string `json:"display_name"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := decodeJSONBody(w, r, &body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -426,7 +452,7 @@ func handleGuestSignInHTTP(svc *auth.Service, cfg config.Config) http.HandlerFun
 			DisplayName string `json:"display_name"`
 			DeviceID    string `json:"device_id"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = decodeJSONBody(w, r, &body)
 		res, err := svc.GuestSignIn(r.Context(), body.DisplayName, body.DeviceID, clientHost(r))
 		if err != nil {
 			if errors.Is(err, auth.ErrRateLimited) {
@@ -482,7 +508,7 @@ func handleLinkSocialHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc
 		var body struct {
 			IDToken string `json:"id_token"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := decodeJSONBody(w, r, &body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -510,7 +536,7 @@ func handleComboRealAccountHTTP(svc *auth.Service, bmRepo bookmark.Repository, c
 			Password string `json:"password"`
 			IDToken  string `json:"id_token"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := decodeJSONBody(w, r, &body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -628,7 +654,7 @@ func handleUpdateUserHTTP(svc *auth.Service) http.HandlerFunc {
 			Role     string `json:"role"`
 			IsActive *bool  `json:"is_active"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if err := decodeJSONBody(w, r, &body); err != nil {
 			writeJSONError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
@@ -711,9 +737,17 @@ func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service
 			}
 			content := strings.TrimSpace(body.Content)
 			linkURL := strings.TrimSpace(body.LinkURL)
+			if linkURL != "" && !isSafeCommentURL(linkURL, false) {
+				writeJSONError(w, http.StatusBadRequest, "link_url must be a valid http or https URL")
+				return
+			}
 			var mediaURLs []string
 			for _, u := range body.MediaURLs {
 				if trimmed := strings.TrimSpace(u); trimmed != "" && len(mediaURLs) < 4 {
+					if !isSafeCommentURL(trimmed, true) {
+						writeJSONError(w, http.StatusBadRequest, "media_urls must be valid http(s) or /media/ URLs")
+						return
+					}
 					mediaURLs = append(mediaURLs, trimmed)
 				}
 			}
@@ -779,12 +813,21 @@ func handleCheckpointCommentsHTTP(repo comment.Repository, authSvc *auth.Service
 			}
 			existing.Content = strings.TrimSpace(body.Content)
 			if body.LinkURL != nil {
-				existing.LinkURL = strings.TrimSpace(*body.LinkURL)
+				trimmedLink := strings.TrimSpace(*body.LinkURL)
+				if trimmedLink != "" && !isSafeCommentURL(trimmedLink, false) {
+					writeJSONError(w, http.StatusBadRequest, "link_url must be a valid http or https URL")
+					return
+				}
+				existing.LinkURL = trimmedLink
 			}
 			if body.MediaURLs != nil {
 				var cleaned []string
 				for _, u := range body.MediaURLs {
 					if trimmed := strings.TrimSpace(u); trimmed != "" && len(cleaned) < 4 {
+						if !isSafeCommentURL(trimmed, true) {
+							writeJSONError(w, http.StatusBadRequest, "media_urls must be valid http(s) or /media/ URLs")
+							return
+						}
 						cleaned = append(cleaned, trimmed)
 					}
 				}

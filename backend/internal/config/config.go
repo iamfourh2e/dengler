@@ -1,10 +1,15 @@
 package config
 
 import (
+	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 )
+
+const DefaultDevJWTSecret = "dev-secret-change-in-production-min-32-chars"
 
 // Config holds runtime configuration loaded from environment variables.
 type Config struct {
@@ -20,6 +25,7 @@ type Config struct {
 	AdminOrigins            []string
 	MediaDir       string
 	SecureCookie   bool
+	CookieSameSite http.SameSite
 }
 
 func Load() Config {
@@ -31,20 +37,60 @@ func Load() Config {
 		}
 	}
 
+	secureCookie := strings.EqualFold(os.Getenv("SECURE_COOKIE"), "true")
+	sameSite := parseSameSite(os.Getenv("COOKIE_SAMESITE"), secureCookie)
+
 	return Config{
-		MongoURI:       envOrDefault("MONGO_URI", "mongodb://localhost:27017"),
-		MongoDB:        envOrDefault("MONGO_DB", "dengler"),
-		GRPCAddr:       envOrDefault("GRPC_ADDR", ":50051"),
-		HTTPAddr:       envOrDefault("HTTP_ADDR", ":8080"),
-		JWTSecret:               envOrDefault("JWT_SECRET", "dev-secret-change-in-production-min-32-chars"),
+		MongoURI:                envOrDefault("MONGO_URI", "mongodb://localhost:27017"),
+		MongoDB:                 envOrDefault("MONGO_DB", "dengler"),
+		GRPCAddr:                envOrDefault("GRPC_ADDR", ":50051"),
+		HTTPAddr:                envOrDefault("HTTP_ADDR", ":8080"),
+		JWTSecret:               envOrDefault("JWT_SECRET", DefaultDevJWTSecret),
 		JWTExpiry:               24 * time.Hour,
 		GoogleClientID:          os.Getenv("GOOGLE_CLIENT_ID"),
 		FirebaseCredentialsFile: firstExistingEnvOrDefault("FIREBASE_CREDENTIALS_FILE", "./secrets/firebase-admin.json", "./secret/firebase-admin.json"),
 		FirebaseStorageBucket:   strings.TrimSpace(os.Getenv("FIREBASE_STORAGE_BUCKET")),
 		AdminOrigins:            origins,
-		MediaDir:       envOrDefault("MEDIA_DIR", "./data/media"),
-		SecureCookie:   strings.EqualFold(os.Getenv("SECURE_COOKIE"), "true"),
+		MediaDir:                envOrDefault("MEDIA_DIR", "./data/media"),
+		SecureCookie:            secureCookie,
+		CookieSameSite:          sameSite,
 	}
+}
+
+func parseSameSite(raw string, secureCookie bool) http.SameSite {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "strict":
+		return http.SameSiteStrictMode
+	case "lax":
+		return http.SameSiteLaxMode
+	case "none":
+		if secureCookie {
+			return http.SameSiteNoneMode
+		}
+		return http.SameSiteLaxMode
+	default:
+		// In HTTPS production (e.g. Vercel frontend + Linode API), default to SameSite=None
+		// so cross-site session cookies work out of the box; use Lax for local HTTP dev.
+		if secureCookie {
+			return http.SameSiteNoneMode
+		}
+		return http.SameSiteLaxMode
+	}
+}
+
+// Validate checks security-critical configuration. In local dev (SECURE_COOKIE=false),
+// a default/weak JWT_SECRET logs a warning; in production (SECURE_COOKIE=true), it fails startup.
+func (c Config) Validate(logger *slog.Logger) error {
+	weakSecret := c.JWTSecret == DefaultDevJWTSecret || len(c.JWTSecret) < 32
+	if weakSecret {
+		if c.SecureCookie {
+			return fmt.Errorf("JWT_SECRET must be set to a unique random value (>= 32 chars) when SECURE_COOKIE=true")
+		}
+		if logger != nil {
+			logger.Warn("using default or short JWT_SECRET (acceptable for local dev only; set a strong >=32-char JWT_SECRET in production)")
+		}
+	}
+	return nil
 }
 
 func envOrDefault(key, fallback string) string {

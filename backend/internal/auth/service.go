@@ -223,6 +223,9 @@ func (s *Service) UpgradeGuest(ctx context.Context, currentUserID, email, passwo
 	if err != nil {
 		return nil, err
 	}
+	if !strings.HasSuffix(currentUser.Email, "@guest.dengler.local") {
+		return nil, fmt.Errorf("%w: only guest accounts can be upgraded via this endpoint", ErrInvalidInput)
+	}
 
 	hash, err := HashPassword(password)
 	if err != nil {

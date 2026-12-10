@@ -91,7 +91,7 @@ func extractSocialMeta(body string) (ogURL, title, imageURL, videoURL string) {
 				title = val
 			}
 		case "og:image":
-			if imageURL == "" {
+			if imageURL == "" && (strings.HasPrefix(val, "https://") || strings.HasPrefix(val, "http://")) {
 				imageURL = val
 			}
 		case "og:video", "og:video:secure_url":
@@ -139,7 +139,9 @@ func handleSocialResolveHTTP() http.HandlerFunc {
 		}
 		rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
 		parsed, err := url.Parse(rawURL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !isAllowedSocialHost(parsed.Hostname()) {
+		port := parsed.Port()
+		validPort := port == "" || port == "80" || port == "443"
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !validPort || !isAllowedSocialHost(parsed.Hostname()) {
 			writeJSONError(w, http.StatusBadRequest, "valid facebook or tiktok url required")
 			return
 		}
@@ -190,6 +192,22 @@ func handleSocialResolveHTTP() http.HandlerFunc {
 		}
 
 		cacheMu.Lock()
+		const maxSocialCacheEntries = 500
+		if len(cache) >= maxSocialCacheEntries {
+			now := time.Now()
+			for k, v := range cache {
+				if now.After(v.expiresAt) {
+					delete(cache, k)
+				}
+			}
+			// If still at capacity, evict an arbitrary entry to keep memory strictly bounded.
+			if len(cache) >= maxSocialCacheEntries {
+				for k := range cache {
+					delete(cache, k)
+					break
+				}
+			}
+		}
 		cache[rawURL] = result
 		cacheMu.Unlock()
 
