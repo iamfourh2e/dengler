@@ -13,6 +13,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  API_DOMAIN: dengler.cosmoscambodia.com
+
 jobs:
   test-backend:
     name: Test Go Backend
@@ -55,17 +58,46 @@ jobs:
           ssh-keyscan -p "$LINODE_PORT" -H "$LINODE_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           chmod 644 ~/.ssh/known_hosts
 
-      - name: Ensure app directory exists on Linode
+      - name: Ensure Docker, Nginx & Certbot are installed on Linode
         env:
           LINODE_HOST: ${{ secrets.LINODE_HOST }}
           LINODE_USER: ${{ secrets.LINODE_USER }}
           LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
           LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
         run: |
-          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" \
-            "mkdir -p '${LINODE_APP_DIR}/backend/secrets'"
+          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" <<'EOF'
+          set -euo pipefail
+          APP_DIR="$1"
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ]; then
+            SUDO="sudo"
+          fi
 
-      - name: Sync backend files to Linode
+          $SUDO mkdir -p "${APP_DIR}/backend/secrets"
+          if [ "$(id -u)" -ne 0 ]; then
+            $SUDO chown -R "$(id -un):$(id -gn)" "$APP_DIR"
+          fi
+
+          # Install Docker & Compose plugin if missing
+          if ! command -v docker >/dev/null 2>&1; then
+            echo "Installing Docker..."
+            curl -fsSL https://get.docker.com | $SUDO sh
+            $SUDO systemctl enable --now docker
+            if [ "$(id -u)" -ne 0 ]; then
+              $SUDO usermod -aG docker "$(id -un)" || true
+            fi
+          fi
+
+          # Install Nginx & Certbot if missing
+          if ! command -v nginx >/dev/null 2>&1 || ! command -v certbot >/dev/null 2>&1; then
+            echo "Installing Nginx and Certbot..."
+            $SUDO apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive $SUDO apt-get install -y -qq nginx certbot python3-certbot-nginx
+            $SUDO systemctl enable --now nginx
+          fi
+          EOF
+
+      - name: Sync backend & Nginx config to Linode
         env:
           LINODE_HOST: ${{ secrets.LINODE_HOST }}
           LINODE_USER: ${{ secrets.LINODE_USER }}
@@ -85,18 +117,59 @@ jobs:
             ./ \
             "${LINODE_USER}@${LINODE_HOST}:${LINODE_APP_DIR}/"
 
-      - name: Rebuild & start Docker backend on Linode
+      - name: Configure Nginx + HTTPS (Certbot) & start Docker backend
         env:
           LINODE_HOST: ${{ secrets.LINODE_HOST }}
           LINODE_USER: ${{ secrets.LINODE_USER }}
           LINODE_PORT: ${{ secrets.LINODE_PORT || '22' }}
           LINODE_APP_DIR: ${{ secrets.LINODE_APP_DIR || '/opt/dengler' }}
+          CERTBOT_EMAIL: ${{ secrets.CERTBOT_EMAIL || '' }}
         run: |
-          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" <<'EOF'
+          ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" "$API_DOMAIN" "$CERTBOT_EMAIL" <<'EOF'
           set -euo pipefail
           APP_DIR="$1"
+          DOMAIN="$2"
+          EMAIL="$3"
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ]; then
+            SUDO="sudo"
+          fi
+
           cd "$APP_DIR"
-          docker compose up -d --build --remove-orphans
+
+          # Create a default production .env on first deploy if none exists yet
+          if [ ! -f .env ]; then
+            echo "Creating initial .env with generated JWT_SECRET..."
+            RAND_SECRET="$(openssl rand -hex 32)"
+            printf 'JWT_SECRET=%s\nSECURE_COOKIE=true\nCOOKIE_SAMESITE=none\nADMIN_ORIGIN=https://%s\n' \
+              "$RAND_SECRET" "$DOMAIN" > .env
+          fi
+
+          # Start/rebuild MongoDB + Go backend
+          $SUDO docker compose up -d --build --remove-orphans
+
+          # Configure Nginx site (only overwrite if not already managed with SSL by Certbot)
+          NGINX_AVAIL="/etc/nginx/sites-available/${DOMAIN}"
+          NGINX_ENABLED="/etc/nginx/sites-enabled/${DOMAIN}"
+          if [ ! -f "$NGINX_AVAIL" ] || ! grep -q "managed by Certbot" "$NGINX_AVAIL"; then
+            $SUDO cp "${APP_DIR}/deploy/nginx/dengler-api.conf" "$NGINX_AVAIL"
+          fi
+          $SUDO ln -sf "$NGINX_AVAIL" "$NGINX_ENABLED"
+          $SUDO rm -f /etc/nginx/sites-enabled/default
+          $SUDO nginx -t
+          $SUDO systemctl reload nginx
+
+          # Provision Let's Encrypt HTTPS certificate automatically if not present yet
+          if [ ! -d "/etc/letsencrypt/live/${DOMAIN}" ]; then
+            echo "Requesting Let's Encrypt SSL certificate for ${DOMAIN}..."
+            if [ -n "$EMAIL" ]; then
+              $SUDO certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos -m "$EMAIL" --redirect || \
+                echo "WARNING: Certbot failed (check that DNS A record for ${DOMAIN} points to this Linode IP and ports 80/443 are open)."
+            else
+              $SUDO certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect || \
+                echo "WARNING: Certbot failed (check that DNS A record for ${DOMAIN} points to this Linode IP and ports 80/443 are open)."
+            fi
+          fi
           EOF
 
       - name: Verify backend readiness & prune old Docker images
@@ -109,17 +182,22 @@ jobs:
           ssh -i ~/.ssh/linode_deploy -p "$LINODE_PORT" "${LINODE_USER}@${LINODE_HOST}" bash -s -- "$LINODE_APP_DIR" <<'EOF'
           set -euo pipefail
           APP_DIR="$1"
+          SUDO=""
+          if [ "$(id -u)" -ne 0 ]; then
+            SUDO="sudo"
+          fi
+
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8080/readyz >/dev/null 2>&1; then
               echo "Backend is healthy and ready!"
-              docker image prune -f
+              $SUDO docker image prune -f
               exit 0
             fi
             echo "Waiting for backend readiness ($i/20)..."
             sleep 3
           done
           echo "ERROR: Backend failed readiness check" >&2
-          cd "$APP_DIR" && docker compose logs --tail=50 backend || true
+          cd "$APP_DIR" && $SUDO docker compose logs --tail=50 backend || true
           exit 1
           EOF
 
