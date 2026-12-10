@@ -1,5 +1,9 @@
+import { useEffect } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
+import { api } from "./api/client"
+import { queryKeys } from "./api/queries"
+import { consumeGoogleRedirectResult } from "./lib/firebase"
 import { router } from "./router"
 
 const queryClient = new QueryClient({
@@ -12,6 +16,34 @@ const queryClient = new QueryClient({
 })
 
 export function App() {
+  useEffect(() => {
+    let active = true
+    void (async () => {
+      const result = await consumeGoogleRedirectResult()
+      if (!active || !result) return
+      try {
+        const res =
+          result.intent === "link"
+            ? await api.linkSocialAccount(result.idToken)
+            : await api.googleSignIn(result.idToken)
+        if (!active) return
+        queryClient.setQueryData(queryKeys.me, res.user)
+        if (result.intent === "login") {
+          const dest =
+            res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER"
+              ? "/admin/approvals"
+              : "/"
+          await router.navigate({ to: dest })
+        }
+      } catch {
+        // Silently ignore stale redirect exchange errors; user can retry sign-in
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
+
   return (
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

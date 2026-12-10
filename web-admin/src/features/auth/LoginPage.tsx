@@ -111,7 +111,8 @@ export function LoginPage() {
     setError(null)
     setSocialLoading("google")
     try {
-      const idToken = await signInWithGooglePopup()
+      const idToken = await signInWithGooglePopup("login")
+      if (!idToken) return // Redirect flow started smoothly
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
       if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
