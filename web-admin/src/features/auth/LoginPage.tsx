@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import { Lock, Phone, ShieldCheck, Users } from "lucide-react"
-import { api } from "@/api/client"
+import { API_BASE, api } from "@/api/client"
 import { queryKeys } from "@/api/queries"
 import {
   clearPhoneRecaptcha,
@@ -60,7 +60,7 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? "Cannot reach backend server (http://localhost:8080). Run `make mongo && make server` first."
+          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
           : err instanceof Error
             ? err.message
             : "Sign in failed"
@@ -124,7 +124,7 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? "Cannot reach backend server (http://localhost:8080). Run `make mongo && make server` first."
+          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
           : err instanceof Error
             ? err.message
             : "Google Sign-In failed"
@@ -146,7 +146,7 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? "Cannot reach backend server (http://localhost:8080). Run `make mongo && make server` first."
+          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
           : err instanceof Error
             ? err.message
             : "Guest sign-in failed"
