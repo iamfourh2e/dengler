@@ -20,6 +20,7 @@ import (
 
 func main() {
 	reset := flag.Bool("reset", false, "Clear existing checkpoints, safety_zones, submissions, comments, and engagement before seeding (preserves users)")
+	clearOnly := flag.Bool("clear-only", false, "Clear existing checkpoints, safety_zones, submissions, comments, and engagement and exit without re-seeding (preserves users)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -39,7 +40,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if *reset || os.Getenv("SEED_RESET") == "true" {
+	if *reset || *clearOnly || os.Getenv("SEED_RESET") == "true" {
 		collections := []string{"checkpoints", "safety_zones", "submissions", "comments", "checkpoint_comments", "checkpoint_engagement"}
 		for _, col := range collections {
 			res, err := database.Collection(col).DeleteMany(ctx, bson.M{})
@@ -48,6 +49,10 @@ func main() {
 				os.Exit(1)
 			}
 			logger.Info("cleared collection", "collection", col, "deleted", res.DeletedCount)
+		}
+		if *clearOnly {
+			logger.Info("clear-only complete (users preserved, no sample checkpoints or safety zones re-seeded)")
+			return
 		}
 	}
 
