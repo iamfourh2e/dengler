@@ -1111,14 +1111,17 @@ export function ExplorerPage() {
   ) => {
     const dest = cp.location
     const activeMode = modeOverride ?? navMode
-    if (provider !== "web") {
+    // In-app live web routing (OSRM) is temporarily paused; redirect "web" preference to Google Maps.
+    const effectiveProvider: Exclude<DirectionProvider, "web"> =
+      provider === "web" ? "google" : provider
+    if (effectiveProvider) {
       const urlMap: Record<Exclude<DirectionProvider, "web">, string> = {
         google: `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`,
         apple: `https://maps.apple.com/?daddr=${dest.lat},${dest.lng}`,
         waze: `https://waze.com/ul?ll=${dest.lat},${dest.lng}&navigate=yes`,
         osm: `https://www.openstreetmap.org/directions?to=${dest.lat}%2C${dest.lng}`,
       }
-      window.open(urlMap[provider], "_blank", "noopener,noreferrer")
+      window.open(urlMap[effectiveProvider], "_blank", "noopener,noreferrer")
       return
     }
 
@@ -4269,6 +4272,7 @@ export function ExplorerPage() {
           </div>
 
           <div className="space-y-2">
+            {/* Temporarily disabled in-app OSRM live street routing; users redirect to Google Maps / Apple Maps / Waze / OSM
             <Button
               type="button"
               className="h-auto w-full justify-between rounded-2xl px-4 py-3 text-left"
@@ -4280,6 +4284,7 @@ export function ExplorerPage() {
               </div>
               <Navigation className="size-4 shrink-0" />
             </Button>
+            */}
 
             <div className="grid grid-cols-2 gap-2">
               <Button
