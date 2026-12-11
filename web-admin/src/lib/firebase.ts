@@ -1,5 +1,6 @@
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app"
 import {
+  connectAuthEmulator,
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
@@ -13,10 +14,42 @@ import {
   type ConfirmationResult,
 } from "firebase/auth"
 
+function resolveEmulatorUrl(raw: string | undefined): string {
+  const trimmed = raw?.trim()
+  if (!trimmed) return ""
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`
+  if (typeof window === "undefined") return withScheme
+  try {
+    const u = new URL(withScheme)
+    const isConfiguredLoopback = u.hostname === "localhost" || u.hostname === "127.0.0.1"
+    const currentHost = window.location.hostname
+    const isCurrentLoopback = currentHost === "localhost" || currentHost === "127.0.0.1"
+    if (isConfiguredLoopback && currentHost && !isCurrentLoopback) {
+      u.hostname = currentHost
+      return u.toString().replace(/\/$/, "")
+    }
+  } catch {
+    // keep normalized URL
+  }
+  return withScheme
+}
+
+const authEmulatorUrl = resolveEmulatorUrl(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_HOST as string | undefined)
+
+export const isFirebaseEmulatorEnabled = Boolean(authEmulatorUrl)
+
+const projectId =
+  (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined)?.trim() ||
+  (isFirebaseEmulatorEnabled ? "dengler-fc2a8" : undefined)
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
+  apiKey:
+    (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined)?.trim() ||
+    (isFirebaseEmulatorEnabled ? "demo-api-key" : undefined),
+  authDomain:
+    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined)?.trim() ||
+    (projectId ? `${projectId}.firebaseapp.com` : undefined),
+  projectId,
   storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined,
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined,
   appId: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
@@ -27,6 +60,7 @@ export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseCon
 
 let app: FirebaseApp | null = null
 let auth: Auth | null = null
+let emulatorConnected = false
 let activeRecaptcha: RecaptchaVerifier | null = null
 
 function getFirebaseAuth(): Auth {
@@ -38,6 +72,10 @@ function getFirebaseAuth(): Auth {
   }
   if (!auth) {
     auth = getAuth(app)
+    if (authEmulatorUrl && !emulatorConnected) {
+      connectAuthEmulator(auth, authEmulatorUrl)
+      emulatorConnected = true
+    }
   }
   return auth
 }

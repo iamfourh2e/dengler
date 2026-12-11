@@ -120,16 +120,111 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html {
+    @apply font-sans antialiased bg-background;
+    text-rendering: optimizeLegibility;
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overscroll-behavior-y: none;
+    -webkit-text-size-adjust: 100%;
   }
   body {
     @apply bg-background text-foreground leading-relaxed;
+    margin: 0;
+    padding: 0;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overscroll-behavior-y: none;
   }
-  html {
-    @apply font-sans antialiased;
-    text-rendering: optimizeLegibility;
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  #root {
+    min-height: 100dvh;
   }
   html[lang="km"] {
     line-height: 1.65;
+  }
+}
+
+.explorer-shell {
+  position: fixed;
+  inset: 0;
+}
+
+/* Fix iOS standalone PWA viewport-fit=cover bottom chin gap so map reaches physical bottom edge */
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body,
+  #root,
+  .explorer-shell {
+    height: 100vh;
+    height: 100lvh;
+    min-height: 100vh;
+    min-height: 100lvh;
+  }
+}
+
+/* Keep MapLibre built-in controls clear of iPhone safe areas */
+.maplibregl-ctrl-top-left {
+  z-index: 18;
+}
+.maplibregl-ctrl-top-right {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+.maplibregl-ctrl-bottom-left {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.maplibregl-ctrl-bottom-right {
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Only inset left MapLibre controls when the map touches the left screen edge */
+@media (max-width: 767px) {
+  .maplibregl-ctrl-top-left,
+  .maplibregl-ctrl-bottom-left {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+}
+@media (min-width: 768px) {
+  .explorer-map-full-left .maplibregl-ctrl-top-left,
+  .explorer-map-full-left .maplibregl-ctrl-bottom-left {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+  .explorer-map-full-left .explorer-map-toolbar {
+    left: calc(3.5rem + env(safe-area-inset-left, 0px));
+  }
+}
+
+/* On mobile portrait/small screens, offset main map top controls below the floating header pill */
+@media (max-width: 767px) {
+  .explorer-map-pane .maplibregl-ctrl-top-left,
+  .explorer-map-pane .maplibregl-ctrl-top-right {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 4rem);
+  }
+  .explorer-map-pane .explorer-map-toolbar {
+    top: calc(env(safe-area-inset-top, 0px) + 4.625rem);
+  }
+}
+
+/* In short phone landscape split-view, let the entire sidebar scroll so filters don't starve the list */
+@media (max-height: 520px) and (min-width: 768px) {
+  .explorer-sidebar {
+    overflow-y: auto;
+  }
+  .explorer-sidebar-tabs {
+    flex: none;
+  }
+  .explorer-sidebar-tabs [role="tabpanel"] {
+    flex: none;
+    overflow: visible;
   }
 }
 

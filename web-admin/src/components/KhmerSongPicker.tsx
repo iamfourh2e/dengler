@@ -242,7 +242,7 @@ export function KhmerSongPicker({
                   ? "ដាក់តំណ MP3 បទខ្មែរ ឬចុច Upload MP3 ខាងលើ..."
                   : "Paste Khmer MP3 URL or click Upload MP3 above..."
               }
-              className="h-8 flex-1 text-xs"
+              className="h-8 flex-1 text-base sm:text-xs"
             />
             {value && (
               <Button

@@ -55,7 +55,7 @@ func main() {
 	mediaStorage := media.NewFirebaseOrLocalStorage(ctx, cfg.FirebaseCredentialsFile, cfg.FirebaseStorageBucket, localMedia, logger)
 
 	authRepo := auth.NewMongoRepository(database)
-	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.GoogleClientID, logger)
+	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.FirebaseProjectID, cfg.GoogleClientID, logger)
 	authSvc := auth.NewService(authRepo, cfg.JWTSecret, cfg.JWTExpiry, verifier)
 
 	cpSvc := checkpoint.NewService(checkpoint.NewMongoRepository(database))

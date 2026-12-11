@@ -29,6 +29,24 @@ func NewFirebaseTokenVerifier(ctx context.Context, credentialsFile string) (*Fir
 	return &FirebaseTokenVerifier{client: client}, nil
 }
 
+// NewFirebaseEmulatorVerifier initializes Firebase Auth Admin SDK targeting the local
+// Firebase Auth Emulator (requires FIREBASE_AUTH_EMULATOR_HOST to be set, e.g. 127.0.0.1:9099).
+func NewFirebaseEmulatorVerifier(ctx context.Context, projectID string) (*FirebaseTokenVerifier, error) {
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		projectID = "dengler-fc2a8"
+	}
+	app, err := firebase.NewApp(ctx, &firebase.Config{ProjectID: projectID}, option.WithoutAuthentication())
+	if err != nil {
+		return nil, fmt.Errorf("init firebase emulator app: %w", err)
+	}
+	client, err := app.Auth(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("init firebase emulator auth client: %w", err)
+	}
+	return &FirebaseTokenVerifier{client: client}, nil
+}
+
 func (v *FirebaseTokenVerifier) Verify(ctx context.Context, rawToken string) (*GoogleIdentity, error) {
 	tok, err := v.client.VerifyIDToken(ctx, rawToken)
 	if err != nil {
@@ -84,9 +102,22 @@ func (v *FirebaseTokenVerifier) Verify(ctx context.Context, rawToken string) (*G
 	}, nil
 }
 
-// NewFirebaseOrGoogleVerifier prefers Firebase Admin SDK when credentialsFile exists,
+// NewFirebaseOrGoogleVerifier prefers the Firebase Auth Emulator when FIREBASE_AUTH_EMULATOR_HOST is set,
+// otherwise prefers Firebase Admin SDK when credentialsFile exists,
 // and falls back to direct Google OAuth ID token verification otherwise.
-func NewFirebaseOrGoogleVerifier(ctx context.Context, credentialsFile, googleClientID string, logger *slog.Logger) GoogleTokenVerifier {
+func NewFirebaseOrGoogleVerifier(ctx context.Context, credentialsFile, projectID, googleClientID string, logger *slog.Logger) GoogleTokenVerifier {
+	if emulatorHost := strings.TrimSpace(os.Getenv("FIREBASE_AUTH_EMULATOR_HOST")); emulatorHost != "" {
+		fb, err := NewFirebaseEmulatorVerifier(ctx, projectID)
+		if err == nil {
+			if logger != nil {
+				logger.Info("firebase auth emulator verifier enabled", "emulator_host", emulatorHost, "project_id", projectID)
+			}
+			return fb
+		}
+		if logger != nil {
+			logger.Warn("failed to initialize firebase auth emulator verifier", "emulator_host", emulatorHost, "err", err)
+		}
+	}
 	if credentialsFile != "" {
 		if _, err := os.Stat(credentialsFile); err == nil {
 			fb, err := NewFirebaseTokenVerifier(ctx, credentialsFile)

@@ -1,15 +1,19 @@
 package server
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	denglerv1 "github.com/dengler/backend/gen/go/dengler/v1"
@@ -214,7 +218,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	}
 
 	httpServer := &http.Server{
-		Handler:           corsMiddleware(deps.Config.AdminOrigins, !deps.Config.SecureCookie, rootMux),
+		Handler:           corsMiddleware(deps.Config.AdminOrigins, !deps.Config.SecureCookie, gzipMiddleware(rootMux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -272,8 +276,7 @@ func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.H
 		origin := r.Header.Get("Origin")
 		if origin != "" {
 			_, ok := allowed[origin]
-			if !ok && allowLocalhostDev &&
-				(strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
+			if !ok && allowLocalhostDev && isLocalDevOrigin(origin) {
 				ok = true
 			}
 			if ok {
@@ -289,6 +292,86 @@ func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.H
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// isLocalDevOrigin permits HTTP origins from localhost, loopback, private RFC1918 LAN IPs,
+// or mDNS .local hostnames during local development (when SECURE_COOKIE=false).
+func isLocalDevOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.IsLoopback() || addr.IsPrivate()
+	}
+	return false
+}
+
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	wroteHeader bool
+	skip        bool
+}
+
+func (w *gzipResponseWriter) WriteHeader(code int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || w.Header().Get("Content-Encoding") != "" {
+		w.skip = true
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	w.Header().Del("Content-Length")
+	w.Header().Set("Content-Encoding", "gzip")
+	w.Header().Add("Vary", "Accept-Encoding")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.skip {
+		return w.ResponseWriter.Write(p)
+	}
+	return w.gz.Write(p)
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Skip media downloads (already compressed + Range streaming) and non-gzip clients.
+		if strings.HasPrefix(r.URL.Path, "/media/") ||
+			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+			r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gz := gzipWriterPool.Get().(*gzip.Writer)
+		gz.Reset(w)
+		grw := &gzipResponseWriter{ResponseWriter: w, gz: gz}
+		defer func() {
+			if !grw.skip && grw.wroteHeader {
+				_ = gz.Close()
+			}
+			gz.Reset(io.Discard)
+			gzipWriterPool.Put(gz)
+		}()
+		next.ServeHTTP(grw, r)
 	})
 }
 

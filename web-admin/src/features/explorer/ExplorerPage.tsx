@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -10,6 +10,7 @@ import {
   CornerUpLeft,
   CornerUpRight,
   Crosshair,
+  Download,
   ExternalLink,
   Flag,
   Flame,
@@ -25,6 +26,8 @@ import {
   MessageSquare,
   Music2,
   Navigation,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Phone,
   Play,
@@ -32,6 +35,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   ThumbsUp,
@@ -56,7 +60,9 @@ import {
   usePopularFeed,
   useUpdateCheckpointComment,
 } from "@/api/queries"
-import { PopularReelsFeed } from "./PopularReelsFeed"
+const PopularReelsFeed = lazy(() =>
+  import("./PopularReelsFeed").then((m) => ({ default: m.PopularReelsFeed }))
+)
 import {
   clearPhoneRecaptcha,
   confirmPhoneOtp,
@@ -756,12 +762,13 @@ export function ExplorerPage() {
     })
   }
   const [search, setSearch] = useState("")
-  const [provinceFilter, setProvinceFilter] = useState<string>("ALL")
-  const [safetyFilter, setSafetyFilter] = useState<string>("ALL")
-  const [categoryFilter, setCategoryFilter] = useState<string>("ALL")
+  const [provinceFilters, setProvinceFilters] = useState<string[]>([])
+  const [safetyFilters, setSafetyFilters] = useState<string[]>([])
+  const [categoryFilters, setCategoryFilters] = useState<string[]>([])
   const [cpListLimit, setCpListLimit] = useState<number>(LIST_PAGE_STEP)
   const [zoneListLimit, setZoneListLimit] = useState<number>(LIST_PAGE_STEP)
   const [mobileView, setMobileView] = useState<"map" | "list">("map")
+  const [sidebarOpen, setSidebarOpen] = useState(true)
   const [directionsDialogOpen, setDirectionsDialogOpen] = useState(false)
   const [directionsAlways, setDirectionsAlways] = useState(false)
   const [savedDirectionPref, setSavedDirectionPref] = useState<DirectionProvider | null>(() =>
@@ -998,14 +1005,156 @@ export function ExplorerPage() {
     [bundle?.checkpoints, selectedCheckpoint]
   )
   const [detailSongPlaying, setDetailSongPlaying] = useState(false)
-  const [detailSheetExpanded, setDetailSheetExpanded] = useState(false)
-  const sheetTouchStartYRef = useRef<number | null>(null)
+  type DetailSheetDetent = "peek" | "half" | "full"
+  const [detailSheetDetent, setDetailSheetDetent] = useState<DetailSheetDetent>(() => {
+    try {
+      const saved = localStorage.getItem("dengler_detail_sheet_detent")
+      if (saved === "peek" || saved === "half" || saved === "full") return saved
+    } catch {
+      // ignore storage errors
+    }
+    return "half"
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem("dengler_detail_sheet_detent", detailSheetDetent)
+    } catch {
+      // ignore storage errors
+    }
+  }, [detailSheetDetent])
+  const [sheetDragHeightPx, setSheetDragHeightPx] = useState<number | null>(null)
+  const detailSheetRef = useRef<HTMLDivElement | null>(null)
+  const detailBodyScrollRef = useRef<HTMLDivElement | null>(null)
+  const suppressHandleClickRef = useRef(false)
+  const sheetDragStateRef = useRef<{
+    startY: number
+    startHeight: number
+    currentHeight: number
+    didDrag: boolean
+    fromBody: boolean
+  } | null>(null)
   const detailAudioPlayerRef = useRef<TrailerAudioPlayer | null>(null)
   useEffect(() => {
     detailAudioPlayerRef.current?.stop()
     setDetailSongPlaying(false)
-    setDetailSheetExpanded(false)
+    setSheetDragHeightPx(null)
+    sheetDragStateRef.current = null
+    if (detailBodyScrollRef.current) {
+      detailBodyScrollRef.current.scrollTop = 0
+    }
   }, [activeCheckpoint?.id])
+
+  const getDetailDetentHeights = () => {
+    const parentH =
+      detailSheetRef.current?.parentElement?.clientHeight ||
+      (typeof window !== "undefined" ? window.innerHeight : 800)
+    const peekH = 164
+    const halfH = Math.round(parentH * 0.52)
+    const fullH = Math.min(Math.round(parentH * 0.84), Math.max(halfH + 80, parentH - 92))
+    return { peekH, halfH, fullH }
+  }
+
+  const handleDetailSheetTouchStart = (fromBody: boolean, e: React.TouchEvent) => {
+    if (typeof window !== "undefined" && window.innerWidth >= 640) return
+    const sheetEl = detailSheetRef.current
+    const touch = e.touches[0]
+    if (!sheetEl || !touch) return
+    if (fromBody && detailSheetDetent === "full") {
+      const currentScrollTop = detailBodyScrollRef.current?.scrollTop ?? 0
+      if (currentScrollTop > 2) {
+        sheetDragStateRef.current = null
+        return
+      }
+    }
+    const h = sheetEl.getBoundingClientRect().height
+    sheetDragStateRef.current = {
+      startY: touch.clientY,
+      startHeight: h,
+      currentHeight: h,
+      didDrag: false,
+      fromBody,
+    }
+  }
+
+  const handleDetailSheetTouchMove = (e: React.TouchEvent) => {
+    const st = sheetDragStateRef.current
+    const touch = e.touches[0]
+    if (!st || !touch) return
+    const deltaY = touch.clientY - st.startY
+    const target = e.target as HTMLElement | null
+    const startedOnInteractive = Boolean(target?.closest("button, a, input, select, textarea"))
+    const threshold = startedOnInteractive ? 12 : 6
+    if (!st.didDrag && Math.abs(deltaY) < threshold) return
+
+    if (st.fromBody && detailSheetDetent === "full") {
+      const currentScrollTop = detailBodyScrollRef.current?.scrollTop ?? 0
+      if (deltaY < 0 || currentScrollTop > 2) {
+        if (!st.didDrag) {
+          sheetDragStateRef.current = null
+        }
+        return
+      }
+    }
+
+    st.didDrag = true
+    const { fullH } = getDetailDetentHeights()
+    const nextH = Math.max(96, Math.min(fullH + 18, st.startHeight - deltaY))
+    st.currentHeight = nextH
+    setSheetDragHeightPx(Math.round(nextH))
+  }
+
+  const handleDetailSheetTouchEnd = (e: React.TouchEvent) => {
+    const st = sheetDragStateRef.current
+    sheetDragStateRef.current = null
+    setSheetDragHeightPx(null)
+    if (!st || !st.didDrag) return
+
+    suppressHandleClickRef.current = true
+    window.setTimeout(() => {
+      suppressHandleClickRef.current = false
+    }, 60)
+
+    const endY = e.changedTouches[0]?.clientY ?? st.startY
+    const deltaY = endY - st.startY
+    const { peekH, halfH, fullH } = getDetailDetentHeights()
+    const finalH = st.currentHeight
+
+    if (detailSheetDetent === "peek" && deltaY > 65) {
+      setSelectedCheckpoint(null)
+      return
+    }
+    if (finalH < 120 && deltaY > 95) {
+      setSelectedCheckpoint(null)
+      return
+    }
+
+    let next: DetailSheetDetent
+    if (deltaY < -35) {
+      if (detailSheetDetent === "peek") {
+        next = finalH > (halfH + fullH) / 2 ? "full" : "half"
+      } else {
+        next = "full"
+      }
+    } else if (deltaY > 35) {
+      if (detailSheetDetent === "full") {
+        next = finalH < (peekH + halfH) / 2 ? "peek" : "half"
+      } else {
+        next = "peek"
+      }
+    } else {
+      const distances: Array<[DetailSheetDetent, number]> = [
+        ["peek", Math.abs(finalH - peekH)],
+        ["half", Math.abs(finalH - halfH)],
+        ["full", Math.abs(finalH - fullH)],
+      ]
+      distances.sort((a, b) => a[1] - b[1])
+      next = distances[0][0]
+    }
+    if (next !== "full" && detailBodyScrollRef.current) {
+      detailBodyScrollRef.current.scrollTop = 0
+    }
+    setDetailSheetDetent(next)
+  }
   useEffect(() => {
     return () => {
       detailAudioPlayerRef.current?.dispose()
@@ -1021,25 +1170,59 @@ export function ExplorerPage() {
   const mainMapViewRef = useRef<MapViewInfo | null>(null)
   const [mapBounds, setMapBounds] = useState<MapViewInfo["bounds"] | null>(null)
   const [inMapViewOnly, setInMapViewOnly] = useState(true)
+  const [mapSearchOpen, setMapSearchOpen] = useState(false)
+  const [mapFilterOpen, setMapFilterOpen] = useState(false)
+  const mapSearchContainerRef = useRef<HTMLDivElement | null>(null)
+  const mapFilterContainerRef = useRef<HTMLDivElement | null>(null)
+  const mapSearchInputRef = useRef<HTMLInputElement | null>(null)
   const [directPublishBusy, setDirectPublishBusy] = useState(false)
   const subLookupAbortRef = useRef<AbortController | null>(null)
   const [reelsOpen, setReelsOpen] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const mq = window.matchMedia("(max-width: 767px)")
+    const syncRootChrome = () => {
+      if (reelsOpen) return
+      const isMobileMap = mq.matches && mobileView === "map"
+      document.documentElement.style.backgroundColor = isMobileMap ? "transparent" : ""
+      document.body.style.backgroundColor = isMobileMap ? "transparent" : ""
+      document.documentElement.style.overflow = isMobileMap ? "hidden" : ""
+      document.body.style.overflow = isMobileMap ? "hidden" : ""
+    }
+    syncRootChrome()
+    mq.addEventListener("change", syncRootChrome)
+    return () => {
+      mq.removeEventListener("change", syncRootChrome)
+      if (!reelsOpen) {
+        document.documentElement.style.backgroundColor = ""
+        document.body.style.backgroundColor = ""
+        document.documentElement.style.overflow = ""
+        document.body.style.overflow = ""
+      }
+    }
+  }, [mobileView, reelsOpen])
   const [reelsInitialId, setReelsInitialId] = useState<string | null>(null)
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
     prompt: () => Promise<void>
     userChoice: Promise<{ outcome: "accepted" | "dismissed" }>
   } | null>(null)
 
-  const isStandalone =
+  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
     typeof window !== "undefined" &&
     (window.matchMedia("(display-mode: standalone)").matches ||
       ("standalone" in window.navigator &&
         (window.navigator as Navigator & { standalone?: boolean }).standalone === true))
+  )
+  const [installHintVisible, setInstallHintVisible] = useState(false)
+
   const isIosSafari =
     typeof navigator !== "undefined" &&
     /iphone|ipad|ipod/i.test(navigator.userAgent) &&
     !/crios|fxios|edgios/i.test(navigator.userAgent) &&
-    !isStandalone
+    !isInstalled
+  const canInstallPwa = Boolean(deferredInstallPrompt) && !isInstalled
+  const showHomeInstallButton = !isInstalled && (canInstallPwa || isIosSafari)
 
   useEffect(() => {
     const onBeforeInstall = (e: Event) => {
@@ -1051,9 +1234,28 @@ export function ExplorerPage() {
         }
       )
     }
+    const onAppInstalled = () => {
+      setIsInstalled(true)
+      setDeferredInstallPrompt(null)
+      setInstallHintVisible(false)
+    }
     window.addEventListener("beforeinstallprompt", onBeforeInstall)
-    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall)
+    window.addEventListener("appinstalled", onAppInstalled)
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall)
+      window.removeEventListener("appinstalled", onAppInstalled)
+    }
   }, [])
+
+  const handleInstallAppClick = () => {
+    if (deferredInstallPrompt) {
+      void deferredInstallPrompt.prompt().then(() => {
+        setDeferredInstallPrompt(null)
+      })
+    } else if (isIosSafari) {
+      setInstallHintVisible((v) => !v)
+    }
+  }
 
   const { data: trendingShelfData } = usePopularFeed({
     tab: "trending",
@@ -1466,9 +1668,9 @@ export function ExplorerPage() {
     const list = bundle?.checkpoints ?? []
     const q = search.trim().toLowerCase()
     return list.filter((cp) => {
-      if (provinceFilter !== "ALL" && cp.province !== provinceFilter) return false
-      if (safetyFilter !== "ALL" && cp.safety.status !== safetyFilter) return false
-      if (categoryFilter !== "ALL" && cp.category !== categoryFilter) return false
+      if (provinceFilters.length > 0 && !provinceFilters.includes(cp.province)) return false
+      if (safetyFilters.length > 0 && !safetyFilters.includes(cp.safety.status)) return false
+      if (categoryFilters.length > 0 && !categoryFilters.includes(cp.category)) return false
       if (savedOnly && !bookmarks.includes(cp.id)) return false
       if (q) {
         const hay = `${cp.name.en} ${cp.name.km ?? ""} ${cp.notes?.en ?? ""}`.toLowerCase()
@@ -1476,16 +1678,16 @@ export function ExplorerPage() {
       }
       return true
     })
-  }, [bundle?.checkpoints, provinceFilter, safetyFilter, categoryFilter, savedOnly, bookmarks, search])
+  }, [bundle?.checkpoints, provinceFilters, safetyFilters, categoryFilters, savedOnly, bookmarks, search])
 
   const filteredZones = useMemo(() => {
     const list = bundle?.safety_zones ?? []
     return list.filter((z) => {
-      if (provinceFilter !== "ALL" && z.province !== provinceFilter) return false
-      if (safetyFilter !== "ALL" && z.level !== safetyFilter) return false
+      if (provinceFilters.length > 0 && !provinceFilters.includes(z.province)) return false
+      if (safetyFilters.length > 0 && !safetyFilters.includes(z.level)) return false
       return true
     })
-  }, [bundle?.safety_zones, provinceFilter, safetyFilter])
+  }, [bundle?.safety_zones, provinceFilters, safetyFilters])
 
   const visibleCheckpoints = useMemo(() => {
     if (!inMapViewOnly || !mapBounds || search.trim()) return filteredCheckpoints
@@ -1516,7 +1718,70 @@ export function ExplorerPage() {
   useEffect(() => {
     setCpListLimit(LIST_PAGE_STEP)
     setZoneListLimit(LIST_PAGE_STEP)
-  }, [search, provinceFilter, safetyFilter, categoryFilter, savedOnly, inMapViewOnly])
+  }, [search, provinceFilters, safetyFilters, categoryFilters, savedOnly, inMapViewOnly])
+
+  useEffect(() => {
+    if (!mapSearchOpen && !mapFilterOpen) return
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node
+      if (mapSearchOpen && mapSearchContainerRef.current && !mapSearchContainerRef.current.contains(target)) {
+        setMapSearchOpen(false)
+      }
+      if (mapFilterOpen && mapFilterContainerRef.current && !mapFilterContainerRef.current.contains(target)) {
+        setMapFilterOpen(false)
+      }
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    document.addEventListener("touchstart", onPointerDown)
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      document.removeEventListener("touchstart", onPointerDown)
+    }
+  }, [mapSearchOpen, mapFilterOpen])
+
+  const activeFilterCount =
+    provinceFilters.length +
+    safetyFilters.length +
+    categoryFilters.length +
+    (savedOnly ? 1 : 0)
+
+  const toggleMultiFilter = (list: string[], value: string): string[] =>
+    list.includes(value) ? list.filter((item) => item !== value) : [...list, value]
+
+  const mapSearchResults = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const allCps = bundle?.checkpoints ?? []
+    if (!q) {
+      return {
+        provinces: [] as typeof PROVINCES,
+        checkpoints: allCps.slice(0, 6),
+      }
+    }
+    const matchingProvinces = PROVINCES.filter(
+      (p) => p.label.toLowerCase().includes(q) || p.km.toLowerCase().includes(q)
+    ).slice(0, 3)
+
+    const scored: Array<{ cp: Checkpoint; score: number }> = []
+    for (const cp of allCps) {
+      const en = cp.name.en.toLowerCase()
+      const km = (cp.name.km ?? "").toLowerCase()
+      const pMeta = PROVINCES.find((p) => p.value === cp.province)
+      const cMeta = CATEGORIES.find((c) => c.value === cp.category)
+      const metaHay = `${pMeta?.label ?? ""} ${pMeta?.km ?? ""} ${cMeta?.label ?? ""} ${cMeta?.km ?? ""} ${cp.notes?.en ?? ""}`.toLowerCase()
+      if (en.startsWith(q) || km.startsWith(q)) {
+        scored.push({ cp, score: 0 })
+      } else if (en.includes(q) || km.includes(q)) {
+        scored.push({ cp, score: 1 })
+      } else if (metaHay.includes(q)) {
+        scored.push({ cp, score: 2 })
+      }
+    }
+    scored.sort((a, b) => a.score - b.score)
+    return {
+      provinces: matchingProvinces,
+      checkpoints: scored.slice(0, 8).map((x) => x.cp),
+    }
+  }, [bundle?.checkpoints, search])
 
   const renderedCheckpoints = useMemo(
     () => visibleCheckpoints.slice(0, cpListLimit),
@@ -1703,35 +1968,81 @@ export function ExplorerPage() {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
-      {/* Top Bar */}
-      <header className="flex min-h-14 shrink-0 items-center justify-between gap-1.5 border-b border-border/70 bg-background/95 px-2.5 py-1.5 backdrop-blur-md sm:gap-3 sm:px-4">
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-          <img
-            src="/icons/icon-192.png"
-            alt="Dengler"
-            className="size-8 shrink-0 rounded-xl shadow-sm sm:size-9"
-          />
-          <div className="flex items-center gap-2">
+    <div
+      className={`explorer-shell flex flex-col overflow-hidden text-foreground ${
+        mobileView === "map" ? "bg-transparent md:bg-background" : "bg-background"
+      }`}
+    >
+      {/* Top Bar: full-bleed map underneath + floating pill below safe-area on mobile (< md); docked bar on desktop */}
+      <div
+        role="banner"
+        className="absolute top-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] right-[max(0.5rem,env(safe-area-inset-right))] left-[max(0.5rem,env(safe-area-inset-left))] z-30 flex shrink-0 items-center justify-between gap-1.5 rounded-full border border-border/60 bg-background/95 px-2.5 py-1.5 shadow-lg ring-1 ring-black/5 backdrop-blur-sm dark:ring-white/10 md:static md:inset-auto md:z-10 md:gap-2 md:rounded-none md:border-x-0 md:border-t-0 md:border-b md:border-border/70 md:bg-background md:py-2 md:pl-[max(1rem,env(safe-area-inset-left))] md:pr-[max(1rem,env(safe-area-inset-right))] md:shadow-none md:ring-0 md:backdrop-blur-none lg:gap-3"
+      >
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="hidden size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:inline-flex"
+            onClick={() => setSidebarOpen((v) => !v)}
+            title={
+              sidebarOpen
+                ? locale === "km"
+                  ? "លាក់ផ្ទាំងខាងឆ្វេង"
+                  : "Hide sidebar"
+                : locale === "km"
+                  ? "បង្ហាញផ្ទាំងខាងឆ្វេង"
+                  : "Show sidebar"
+            }
+            aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+          >
+            {sidebarOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+          </Button>
+          <Link
+            to="/admin/approvals"
+            title={t(locale, "adminPortal")}
+            aria-label={t(locale, "adminPortal")}
+            className="flex shrink-0 items-center gap-1.5 rounded-xl transition hover:opacity-85 active:scale-95 sm:gap-2"
+          >
+            <img
+              src="/icons/icon-192.png"
+              alt="Dengler"
+              className="size-8 shrink-0 rounded-xl shadow-sm sm:size-9"
+            />
             <h1 className="whitespace-nowrap text-sm font-bold tracking-tight sm:text-base">Dengler</h1>
-            <Badge variant="secondary" className="hidden rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex">
+          </Link>
+          <div className="hidden items-center gap-2 xl:flex">
+            <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px] font-medium">
               {t(locale, "badgeRegion")}
             </Badge>
-            <span className="hidden text-xs text-muted-foreground xl:inline">
+            <span className="hidden text-xs text-muted-foreground 2xl:inline">
               · {t(locale, "appSubtitle")}
             </span>
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <Button variant="ghost" size="sm" className="h-8 rounded-full px-2 text-xs sm:h-9 sm:px-3" onClick={toggleLocale}>
-            <Globe className="size-3.5 sm:mr-1.5" />
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto no-scrollbar sm:gap-1.5 lg:gap-2">
+          <Button variant="ghost" size="sm" className="h-8 shrink-0 rounded-full px-2 text-xs sm:h-9 sm:px-2.5 lg:px-3" onClick={toggleLocale}>
+            <Globe className="size-3.5 sm:mr-1" />
             <span className="ml-1 sm:ml-0">{locale === "en" ? "ខ្មែរ" : "EN"}</span>
           </Button>
+          {showHomeInstallButton && (
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 shrink-0 rounded-full bg-blue-600 px-2.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-500 sm:h-9 lg:px-3"
+              onClick={handleInstallAppClick}
+              title={t(locale, "installApp")}
+              aria-label={t(locale, "installApp")}
+            >
+              <Download className="size-3.5 lg:mr-1.5" />
+              <span className="hidden lg:inline">{t(locale, "installApp")}</span>
+            </Button>
+          )}
           <Button
             size="sm"
             variant="secondary"
-            className="hidden h-9 rounded-full bg-gradient-to-r from-orange-500/15 to-rose-500/15 px-3.5 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 dark:text-orange-400 sm:inline-flex"
+            className="hidden h-9 shrink-0 rounded-full bg-gradient-to-r from-orange-500/15 to-rose-500/15 px-3 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 dark:text-orange-400 sm:inline-flex lg:px-3.5"
             onClick={() => {
               setReelsInitialId(null)
               setReelsOpen(true)
@@ -1743,18 +2054,18 @@ export function ExplorerPage() {
           </Button>
           <Button
             size="sm"
-            className="h-8 rounded-full px-2.5 text-xs shadow-sm sm:h-9 sm:px-3.5"
+            className="h-8 shrink-0 rounded-full px-2.5 text-xs shadow-sm sm:h-9 lg:px-3.5"
             onClick={openSuggestFromCurrentView}
             title={t(locale, "suggestSpot")}
           >
-            <MapPinPlus className="size-3.5 sm:mr-1.5" />
-            <span className="hidden sm:inline">{t(locale, "suggestSpot")}</span>
+            <MapPinPlus className="size-3.5 lg:mr-1.5" />
+            <span className="hidden lg:inline">{t(locale, "suggestSpot")}</span>
           </Button>
           {me ? (
             <Button
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 rounded-full pl-1.5 pr-2.5 sm:h-9"
+              className="h-8 shrink-0 gap-1.5 rounded-full pl-1.5 pr-2.5 sm:h-9"
               disabled={authBusy}
               onClick={() => {
                 setAuthError(null)
@@ -1775,47 +2086,65 @@ export function ExplorerPage() {
               )}
               <span className="max-w-[78px] truncate text-xs sm:max-w-[110px] sm:text-sm">{me.display_name}</span>
               {me.email.endsWith("@guest.dengler.local") && (
-                <Badge variant="secondary" className="hidden h-4 px-1.5 text-[10px] md:inline-flex">
+                <Badge variant="secondary" className="hidden h-4 px-1.5 text-[10px] xl:inline-flex">
                   {t(locale, "guest")}
                 </Badge>
               )}
             </Button>
           ) : (
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <Button variant="outline" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3" disabled={authBusy} onClick={handleGuestSignIn} title={t(locale, "guest")}>
-                <Users className="size-3.5 sm:mr-1.5" />
-                <span className="hidden sm:inline">{authBusy ? t(locale, "signingIn") : t(locale, "guest")}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3"
-                disabled={authBusy}
-                title={t(locale, "account")}
-                onClick={() => {
-                  setAuthError(null)
-                  setAuthMode("register")
-                  setAuthDialogOpen(true)
-                }}
-              >
-                <UserPlus className="size-3.5 sm:mr-1.5" />
-                <span className="hidden sm:inline">{t(locale, "account")}</span>
-              </Button>
-            </div>
-          )}
-          <Link to="/admin/approvals" title={t(locale, "adminPortal")}>
-            <Button variant="secondary" size="sm" className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3">
-              <ShieldCheck className="size-3.5 md:mr-1.5" />
-              <span className="hidden md:inline">{t(locale, "adminPortal")}</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0 rounded-full px-2.5 text-xs sm:h-9 lg:px-3"
+              disabled={authBusy}
+              title={t(locale, "account")}
+              onClick={() => {
+                setAuthError(null)
+                setAuthMode("register")
+                setAuthDialogOpen(true)
+              }}
+            >
+              <UserPlus className="size-3.5 lg:mr-1.5" />
+              <span className="hidden lg:inline">{t(locale, "account")}</span>
             </Button>
-          </Link>
+          )}
         </div>
-      </header>
+      </div>
+
+      {/* iOS Safari Add-to-Home-Screen Hint Banner */}
+      {installHintVisible && !isInstalled && (
+        <div className="absolute top-[calc(env(safe-area-inset-top)+4.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] z-30 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-blue-500/30 bg-background/95 px-3 py-2 text-xs text-blue-900 shadow-lg backdrop-blur-md dark:text-blue-100 md:static md:inset-auto md:rounded-none md:border-x-0 md:border-t-0 md:border-blue-500/20 md:bg-blue-600/10 md:px-4 md:shadow-none">
+          <div className="flex items-center gap-2">
+            <Download className="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span>{t(locale, "installAppIosHint")}</span>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="size-6 shrink-0 rounded-full"
+            onClick={() => setInstallHintVisible(false)}
+            aria-label="Close install hint"
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+      )}
 
       {/* Main Split View */}
-      <div className="relative grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[320px_1fr] lg:grid-cols-[380px_1fr]">
+      <div
+        className={`relative grid min-h-0 flex-1 grid-cols-1 ${
+          sidebarOpen
+            ? "md:grid-cols-[calc(290px+env(safe-area-inset-left))_1fr] lg:grid-cols-[calc(360px+env(safe-area-inset-left))_1fr]"
+            : "md:grid-cols-1"
+        }`}
+      >
         {/* Left Sidebar */}
-        <aside className={`${mobileView === "list" ? "flex" : "hidden"} min-h-0 flex-col border-r border-border/70 bg-background md:flex`}>
+        <aside
+          className={`explorer-sidebar ${mobileView === "list" ? "flex" : "hidden"} ${
+            sidebarOpen ? "md:flex" : "md:hidden"
+          } min-h-0 flex-col border-r border-border/70 bg-background pt-[calc(env(safe-area-inset-top)+4.5rem)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:pt-0 md:pr-0`}
+        >
           <div className="space-y-2.5 border-b border-border/60 p-3.5">
             {authError && (
               <Alert variant="destructive" className="rounded-2xl py-2.5">
@@ -1837,7 +2166,7 @@ export function ExplorerPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t(locale, "searchPlaceholder")}
-                className="h-9 rounded-full bg-muted/50 pr-8 pl-9 text-sm shadow-none focus-visible:bg-background"
+                className="h-9 rounded-full bg-muted/50 pr-8 pl-9 text-base shadow-none focus-visible:bg-background md:text-sm"
               />
               {search && (
                 <button
@@ -1853,26 +2182,35 @@ export function ExplorerPage() {
 
             <div className="grid grid-cols-2 gap-1.5">
               <Select
-                value={provinceFilter}
-                onValueChange={(v) => {
-                  const next = v ?? "ALL"
-                  setProvinceFilter(next)
-                  if (next === "ALL") {
+                multiple
+                value={provinceFilters}
+                onValueChange={(vals) => {
+                  const hadAll = !provinceFilters.includes("ALL") && vals.includes("ALL")
+                  if (hadAll) {
+                    setProvinceFilters([])
                     setFocusTarget({ lng: 104.9, lat: 12.1, zoom: 6.4 })
-                  } else {
-                    const center = getProvinceCenter(next as Province)
+                    return
+                  }
+                  const cleaned = vals.filter((x) => x !== "ALL")
+                  setProvinceFilters(cleaned)
+                  if (cleaned.length === 1 && provinceFilters.length === 0) {
+                    const center = getProvinceCenter(cleaned[0] as Province)
                     if (center) setFocusTarget(center)
                   }
                 }}
               >
                 <SelectTrigger className="h-8.5 w-full text-xs">
                   <SelectValue>
-                    {provinceFilter === "ALL"
+                    {provinceFilters.length === 0
                       ? t(locale, "allProvinces")
-                      : (() => {
-                          const found = PROVINCES.find((p) => p.value === provinceFilter)
-                          return found ? (locale === "km" ? found.km : found.label) : provinceFilter
-                        })()}
+                      : provinceFilters.length === 1
+                        ? (() => {
+                            const found = PROVINCES.find((p) => p.value === provinceFilters[0])
+                            return found ? (locale === "km" ? found.km : found.label) : provinceFilters[0]
+                          })()
+                        : locale === "km"
+                          ? `ខេត្ត (${provinceFilters.length})`
+                          : `${provinceFilters.length} provinces`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -1885,16 +2223,30 @@ export function ExplorerPage() {
                 </SelectContent>
               </Select>
 
-              <Select value={safetyFilter} onValueChange={(v) => setSafetyFilter(v ?? "ALL")}>
+              <Select
+                multiple
+                value={safetyFilters}
+                onValueChange={(vals) => {
+                  if (!safetyFilters.includes("ALL") && vals.includes("ALL")) {
+                    setSafetyFilters([])
+                    return
+                  }
+                  setSafetyFilters(vals.filter((x) => x !== "ALL"))
+                }}
+              >
                 <SelectTrigger className="h-8.5 w-full text-xs">
                   <SelectValue>
-                    {safetyFilter === "ALL"
+                    {safetyFilters.length === 0
                       ? t(locale, "allSafety")
-                      : safetyFilter === "SAFETY_LEVEL_SAFE"
-                        ? t(locale, "safe")
-                        : safetyFilter === "SAFETY_LEVEL_CAUTION"
-                          ? t(locale, "caution")
-                          : t(locale, "restricted")}
+                      : safetyFilters.length === 1
+                        ? safetyFilters[0] === "SAFETY_LEVEL_SAFE"
+                          ? t(locale, "safe")
+                          : safetyFilters[0] === "SAFETY_LEVEL_CAUTION"
+                            ? t(locale, "caution")
+                            : t(locale, "restricted")
+                        : locale === "km"
+                          ? `សុវត្ថិភាព (${safetyFilters.length})`
+                          : `${safetyFilters.length} levels`}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -1906,18 +2258,34 @@ export function ExplorerPage() {
               </Select>
             </div>
 
-            <Select value={categoryFilter} onValueChange={(v) => setCategoryFilter(v ?? "ALL")}>
+            <Select
+              multiple
+              value={categoryFilters}
+              onValueChange={(vals) => {
+                if (!categoryFilters.includes("ALL") && vals.includes("ALL")) {
+                  setCategoryFilters([])
+                  return
+                }
+                setCategoryFilters(vals.filter((x) => x !== "ALL"))
+              }}
+            >
               <SelectTrigger className="h-8.5 w-full text-xs">
                 <SelectValue>
-                  {categoryFilter === "ALL" ? (
+                  {categoryFilters.length === 0 ? (
                     t(locale, "allCategories")
-                  ) : (
+                  ) : categoryFilters.length === 1 ? (
                     <span className="inline-flex items-center gap-2">
-                      <CategoryPinIcon category={categoryFilter} size={16} />
+                      <CategoryPinIcon category={categoryFilters[0]} size={16} />
                       {(() => {
-                        const found = CATEGORIES.find((c) => c.value === categoryFilter)
-                        return found ? (locale === "km" ? found.km : found.label) : categoryFilter
+                        const found = CATEGORIES.find((c) => c.value === categoryFilters[0])
+                        return found ? (locale === "km" ? found.km : found.label) : categoryFilters[0]
                       })()}
+                    </span>
+                  ) : (
+                    <span>
+                      {locale === "km"
+                        ? `ប្រភេទ (${categoryFilters.length})`
+                        : `${categoryFilters.length} categories`}
                     </span>
                   )}
                 </SelectValue>
@@ -1935,8 +2303,8 @@ export function ExplorerPage() {
               </SelectContent>
             </Select>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="whitespace-nowrap text-xs text-muted-foreground">
                 {isLoading
                   ? t(locale, "loading")
                   : `${visibleCheckpoints.length} ${t(locale, "checkpoints")} · ${visibleZones.length} ${t(locale, "zones")}`}
@@ -1964,7 +2332,7 @@ export function ExplorerPage() {
             </div>
           </div>
 
-          <Tabs defaultValue="checkpoints" className="flex min-h-0 flex-1 flex-col">
+          <Tabs defaultValue="checkpoints" className="explorer-sidebar-tabs flex min-h-0 flex-1 flex-col">
             <div className="shrink-0 border-b border-border/60 bg-background/95 px-3.5 pt-2.5 pb-2.5">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="checkpoints" className="text-xs sm:text-sm">
@@ -1976,7 +2344,7 @@ export function ExplorerPage() {
               </TabsList>
             </div>
 
-            <TabsContent value="checkpoints" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
+            <TabsContent value="checkpoints" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 pt-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-4">
               {trendingShelfItems.length > 0 && (
                 <div className="mb-3 space-y-2">
                   <div className="flex items-center justify-between">
@@ -2080,7 +2448,7 @@ export function ExplorerPage() {
               )}
             </TabsContent>
 
-            <TabsContent value="zones" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 py-3">
+            <TabsContent value="zones" className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3.5 pt-3 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-4">
               {renderedZones.map((zone) => (
                 <SafetyZoneAlert
                   key={zone.id}
@@ -2117,7 +2485,11 @@ export function ExplorerPage() {
         </aside>
 
         {/* Interactive MapLibre Map */}
-        <main className={`${mobileView === "map" ? "relative" : "hidden"} h-full min-h-0 md:relative md:block`}>
+        <main
+          className={`explorer-map-pane ${!sidebarOpen ? "explorer-map-full-left " : ""}${
+            mobileView === "map" ? "relative" : "hidden"
+          } h-full min-h-0 md:relative md:block`}
+        >
           <CambodiaMap
             defaultStyle="google_hybrid"
             locale={locale}
@@ -2129,8 +2501,382 @@ export function ExplorerPage() {
             navVehicle={navVehicle}
             navBearing={navBearing}
             navigationCamera={navigationCamera}
+            selectedCheckpoint={activeCheckpoint && !navActive ? activeCheckpoint : null}
             focusTarget={focusTarget}
             bottomSheetOpen={Boolean(activeCheckpoint && !navActive)}
+            bottomSheetDetent={detailSheetDetent}
+            topToolbarSlot={
+              !navActive ? (
+                <div className="flex w-full items-center gap-1.5 sm:w-auto">
+                  <div ref={mapFilterContainerRef} className="relative shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapFilterOpen((o) => !o)
+                        setMapSearchOpen(false)
+                      }}
+                      className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-2xl px-2.5 text-[11px] font-medium shadow-md ring-1 backdrop-blur-md transition sm:h-[32px] sm:px-3 sm:text-xs ${
+                        activeFilterCount > 0 || mapFilterOpen
+                          ? "bg-primary text-primary-foreground ring-primary"
+                          : "bg-card/90 text-foreground ring-border hover:bg-card"
+                      }`}
+                      title={locale === "km" ? "ច្រោះទីតាំង" : "Filter places"}
+                      aria-expanded={mapFilterOpen}
+                    >
+                      <SlidersHorizontal className="size-3.5 shrink-0" />
+                      <span>{locale === "km" ? "ច្រោះ" : "Filter"}</span>
+                      {activeFilterCount > 0 && (
+                        <span
+                          className={`inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold leading-4 ${
+                            activeFilterCount > 0 || mapFilterOpen
+                              ? "bg-primary-foreground/20 text-primary-foreground"
+                              : "bg-primary text-primary-foreground"
+                          }`}
+                        >
+                          {activeFilterCount}
+                        </span>
+                      )}
+                    </button>
+
+                    {mapFilterOpen && (
+                      <div className="absolute top-full left-0 mt-1.5 max-h-[65dvh] w-[min(320px,calc(100vw-4rem))] space-y-3 overflow-y-auto rounded-2xl border border-border/70 bg-background p-3 shadow-xl ring-1 ring-black/5 dark:ring-white/10">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground">
+                            {locale === "km" ? "តម្រងផែនទី" : "Map Filters"}
+                          </span>
+                          {activeFilterCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProvinceFilters([])
+                                setSafetyFilters([])
+                                setCategoryFilters([])
+                                setSavedOnly(false)
+                                setFocusTarget({ lng: 104.9, lat: 12.1, zoom: 6.4 })
+                              }}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                            >
+                              <RotateCcw className="size-3" />
+                              {locale === "km" ? "សម្អាត" : "Reset"}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Safety Status (multi-select) */}
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            {t(locale, "allSafety")}
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSafetyFilters([])}
+                              className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                                safetyFilters.length === 0
+                                  ? "border-primary bg-primary/10 font-semibold text-primary"
+                                  : "border-border/70 bg-card text-foreground hover:bg-muted"
+                              }`}
+                            >
+                              <span className="size-2 shrink-0 rounded-full bg-slate-400" />
+                              <span className="truncate">{t(locale, "allSafety")}</span>
+                            </button>
+                            {(
+                              [
+                                { value: "SAFETY_LEVEL_SAFE", label: t(locale, "safe"), dot: "bg-emerald-500" },
+                                { value: "SAFETY_LEVEL_CAUTION", label: t(locale, "caution"), dot: "bg-amber-500" },
+                                { value: "SAFETY_LEVEL_RESTRICTED", label: t(locale, "restricted"), dot: "bg-red-500" },
+                              ] as const
+                            ).map((opt) => {
+                              const selected = safetyFilters.includes(opt.value)
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  onClick={() => setSafetyFilters((prev) => toggleMultiFilter(prev, opt.value))}
+                                  className={`flex cursor-pointer items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] font-medium transition ${
+                                    selected
+                                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                                      : "border-border/70 bg-card text-foreground hover:bg-muted"
+                                  }`}
+                                >
+                                  <span className={`size-2 shrink-0 rounded-full ${opt.dot}`} />
+                                  <span className="truncate">{opt.label}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Province (multi-select) */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            <Compass className="size-3" />
+                            <span>
+                              {t(locale, "allProvinces")}
+                              {provinceFilters.length > 0 ? ` (${provinceFilters.length})` : ""}
+                            </span>
+                          </div>
+                          <div className="flex max-h-28 flex-wrap gap-1 overflow-y-auto pr-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProvinceFilters([])
+                                setFocusTarget({ lng: 104.9, lat: 12.1, zoom: 6.4 })
+                              }}
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition ${
+                                provinceFilters.length === 0
+                                  ? "border-primary bg-primary/10 font-semibold text-primary"
+                                  : "border-border/70 bg-card text-foreground hover:bg-muted"
+                              }`}
+                            >
+                              {t(locale, "allProvinces")}
+                            </button>
+                            {PROVINCES.map((p) => {
+                              const selected = provinceFilters.includes(p.value)
+                              return (
+                                <button
+                                  key={p.value}
+                                  type="button"
+                                  onClick={() => {
+                                    const adding = !selected
+                                    const next = toggleMultiFilter(provinceFilters, p.value)
+                                    setProvinceFilters(next)
+                                    if (adding) {
+                                      const center = getProvinceCenter(p.value as Province)
+                                      if (center) setFocusTarget(center)
+                                    } else if (next.length === 0) {
+                                      setFocusTarget({ lng: 104.9, lat: 12.1, zoom: 6.4 })
+                                    }
+                                  }}
+                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition ${
+                                    selected
+                                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                                      : "border-border/70 bg-card text-foreground hover:bg-muted"
+                                  }`}
+                                >
+                                  <span>{locale === "km" ? p.km : p.label}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Category with icons (multi-select) */}
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            {t(locale, "allCategories")}
+                            {categoryFilters.length > 0 ? ` (${categoryFilters.length})` : ""}
+                          </div>
+                          <div className="flex max-h-36 flex-wrap gap-1 overflow-y-auto pr-0.5">
+                            <button
+                              type="button"
+                              onClick={() => setCategoryFilters([])}
+                              className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition ${
+                                categoryFilters.length === 0
+                                  ? "border-primary bg-primary/10 font-semibold text-primary"
+                                  : "border-border/70 bg-card text-foreground hover:bg-muted"
+                              }`}
+                            >
+                              {t(locale, "allCategories")}
+                            </button>
+                            {CATEGORIES.map((c) => {
+                              const selected = categoryFilters.includes(c.value)
+                              return (
+                                <button
+                                  key={c.value}
+                                  type="button"
+                                  onClick={() => setCategoryFilters((prev) => toggleMultiFilter(prev, c.value))}
+                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition ${
+                                    selected
+                                      ? "border-primary bg-primary/10 font-semibold text-primary"
+                                      : "border-border/70 bg-card text-foreground hover:bg-muted"
+                                  }`}
+                                >
+                                  <CategoryPinIcon category={c.value} size={14} />
+                                  <span>{locale === "km" ? c.km : c.label}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Saved toggle */}
+                        <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => setSavedOnly((v) => !v)}
+                            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                              savedOnly
+                                ? "border-primary bg-primary/10 font-semibold text-primary"
+                                : "border-border/70 bg-card text-foreground hover:bg-muted"
+                            }`}
+                          >
+                            <Bookmark className={`size-3 ${savedOnly ? "fill-current" : ""}`} />
+                            {t(locale, "saved")} ({bookmarks.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMapFilterOpen(false)}
+                            className="cursor-pointer rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground"
+                          >
+                            {locale === "km" ? "រួចរាល់" : "Done"}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div ref={mapSearchContainerRef} className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
+                    <div className="flex h-[30px] items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 shadow-md ring-1 ring-border backdrop-blur-md transition focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/50 sm:h-[32px]">
+                      <Search className="size-3.5 shrink-0 text-muted-foreground" />
+                      <input
+                        ref={mapSearchInputRef}
+                        type="text"
+                        inputMode="search"
+                        enterKeyHint="search"
+                        value={search}
+                        onFocus={() => {
+                          setMapSearchOpen(true)
+                          setMapFilterOpen(false)
+                        }}
+                        onChange={(e) => {
+                          setSearch(e.target.value)
+                          setMapSearchOpen(true)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setMapSearchOpen(false)
+                            mapSearchInputRef.current?.blur()
+                            return
+                          }
+                          if (e.key === "Enter") {
+                            const firstCp = mapSearchResults.checkpoints[0]
+                            if (firstCp) {
+                              setSelectedCheckpoint(firstCp)
+                              setFocusTarget({
+                                lng: firstCp.location.lng,
+                                lat: firstCp.location.lat,
+                                zoom: 18,
+                              })
+                              setMapSearchOpen(false)
+                              mapSearchInputRef.current?.blur()
+                              return
+                            }
+                            const firstProv = mapSearchResults.provinces[0]
+                            if (firstProv) {
+                              const center = getProvinceCenter(firstProv.value)
+                              if (center) setFocusTarget(center)
+                              setSearch("")
+                              setMapSearchOpen(false)
+                              mapSearchInputRef.current?.blur()
+                            }
+                          }
+                        }}
+                        placeholder={locale === "km" ? "ស្វែងរកទីតាំង..." : "Search places..."}
+                        aria-label={locale === "km" ? "ស្វែងរកទីតាំងលើផែនទី" : "Search places on map"}
+                        className="min-w-0 flex-1 bg-transparent text-base leading-none text-foreground outline-none placeholder:text-muted-foreground sm:text-xs"
+                      />
+                      {search && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSearch("")
+                            mapSearchInputRef.current?.focus()
+                          }}
+                          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                          title={t(locale, "clearSearch")}
+                          aria-label={t(locale, "clearSearch")}
+                        >
+                          <X className="size-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    {mapSearchOpen && (
+                      <div className="absolute top-full right-0 left-auto mt-1.5 max-h-[52dvh] w-[min(320px,calc(100vw-4rem))] overflow-y-auto rounded-2xl border border-border/70 bg-background p-1.5 shadow-xl ring-1 ring-black/5 dark:ring-white/10 sm:right-auto sm:left-0">
+                        {mapSearchResults.provinces.map((prov) => (
+                          <button
+                            key={prov.value}
+                            type="button"
+                            onClick={() => {
+                              const center = getProvinceCenter(prov.value)
+                              if (center) setFocusTarget(center)
+                              setSearch("")
+                              setMapSearchOpen(false)
+                              mapSearchInputRef.current?.blur()
+                            }}
+                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted"
+                          >
+                            <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                              <Compass className="size-3.5" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-semibold text-foreground">
+                                {locale === "km" ? prov.km : prov.label}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {locale === "km" ? "ខេត្ត / រាជធានី" : "Province / Region"}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+
+                        {mapSearchResults.checkpoints.map((cp) => {
+                          const pMeta = PROVINCES.find((x) => x.value === cp.province)
+                          const cMeta = CATEGORIES.find((x) => x.value === cp.category)
+                          const pLabel = pMeta ? (locale === "km" ? pMeta.km : pMeta.label) : formatEnumLabel(cp.province)
+                          const cLabel = cMeta ? (locale === "km" ? cMeta.km : cMeta.label) : formatEnumLabel(cp.category)
+                          const dotClass =
+                            cp.safety.status === "SAFETY_LEVEL_RESTRICTED"
+                              ? "bg-red-500"
+                              : cp.safety.status === "SAFETY_LEVEL_CAUTION"
+                                ? "bg-amber-500"
+                                : "bg-emerald-500"
+                          return (
+                            <button
+                              key={cp.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCheckpoint(cp)
+                                setFocusTarget({
+                                  lng: cp.location.lng,
+                                  lat: cp.location.lat,
+                                  zoom: 18,
+                                })
+                                setMobileView("map")
+                                setMapSearchOpen(false)
+                                mapSearchInputRef.current?.blur()
+                              }}
+                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted"
+                            >
+                              <div className="shrink-0">
+                                <CategoryPinIcon category={cp.category} size={22} />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-xs font-semibold text-foreground">
+                                  {localize(cp.name, locale)}
+                                </div>
+                                <div className="truncate text-[10px] text-muted-foreground">
+                                  {pLabel} · {cLabel}
+                                </div>
+                              </div>
+                              <span className={`size-2 shrink-0 rounded-full ${dotClass}`} />
+                            </button>
+                          )
+                        })}
+
+                        {mapSearchResults.provinces.length === 0 &&
+                          mapSearchResults.checkpoints.length === 0 && (
+                            <div className="px-3 py-4 text-center text-xs text-muted-foreground">
+                              {t(locale, "noCheckpoints")}
+                            </div>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null
+            }
             onStyleChange={setMainMapStyle}
             onViewChange={(v) => {
               mainMapViewRef.current = v
@@ -2145,7 +2891,9 @@ export function ExplorerPage() {
           {/* In-App Route Preview Pill (with Travel Mode, SVG Vehicle & Start button) */}
           {(routeBusy || (activeRoute && !navActive)) && (
             <div
-              className={`absolute bottom-13 left-3 z-20 flex flex-col gap-2 rounded-2xl border border-border/70 bg-background/95 px-3 py-2.5 text-xs shadow-xl backdrop-blur-md sm:bottom-14 sm:left-4 ${
+              className={`absolute bottom-[calc(3.25rem+env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-20 flex flex-col gap-2 rounded-2xl border border-border/70 bg-background/95 px-3 py-2.5 text-xs shadow-xl backdrop-blur-md sm:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:left-[max(1rem,env(safe-area-inset-left))] ${
+                sidebarOpen ? "md:left-4" : "md:left-[max(1rem,env(safe-area-inset-left))]"
+              } ${
                 activeCheckpoint
                   ? "max-w-[calc(100%-1.5rem)] sm:max-w-[calc(100%-27rem)]"
                   : "max-w-[calc(100%-1.5rem)]"
@@ -2289,7 +3037,7 @@ export function ExplorerPage() {
 
             return (
               <>
-                <div className="absolute top-13 right-3 left-13 z-20 mx-auto flex max-w-md items-center gap-3 rounded-3xl border border-emerald-500/40 bg-emerald-700/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:left-14">
+                <div className="absolute top-[calc(env(safe-area-inset-top)+7.5rem)] right-3 left-13 z-20 mx-auto flex max-w-md items-center gap-3 rounded-3xl border border-emerald-500/40 bg-emerald-700/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:left-14 md:top-13">
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-white/15 sm:size-10">
                     <TurnIcon className="size-5" />
                   </div>
@@ -2301,7 +3049,7 @@ export function ExplorerPage() {
                   </div>
                 </div>
 
-                <div className="absolute bottom-3 left-1/2 z-20 flex w-[min(420px,calc(100%-1.5rem))] -translate-x-1/2 items-center justify-between gap-2 rounded-3xl border border-border/70 bg-background/95 px-4 py-2.5 shadow-2xl backdrop-blur-md sm:bottom-4">
+                <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-20 flex w-[min(420px,calc(100%-max(1.5rem,env(safe-area-inset-left)+env(safe-area-inset-right)+1rem)))] -translate-x-1/2 items-center justify-between gap-2 rounded-3xl border border-border/70 bg-background/95 px-4 py-2.5 shadow-2xl backdrop-blur-md sm:bottom-[max(1rem,env(safe-area-inset-bottom))]">
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
                       {activeRoute.durationMin} min · {activeRoute.distanceKm.toFixed(1)} km
@@ -2389,7 +3137,9 @@ export function ExplorerPage() {
           {/* Map Legend */}
           {!navActive && (
             <div
-              className={`pointer-events-auto absolute bottom-3 left-3 max-w-[calc(100vw-162px)] items-center gap-2 overflow-x-auto whitespace-nowrap rounded-full border border-border/50 bg-background/85 px-2.5 py-1.5 text-[10.5px] font-medium shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10 sm:pointer-events-none sm:bottom-4 sm:left-4 sm:max-w-none sm:gap-2.5 sm:px-3.5 sm:text-xs ${
+              className={`pointer-events-auto absolute bottom-[max(0.875rem,env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] max-w-[calc(100vw-162px-env(safe-area-inset-left)-env(safe-area-inset-right))] items-center gap-2 overflow-x-auto whitespace-nowrap rounded-full border border-border/50 bg-background/90 px-2.5 py-1.5 text-[10.5px] font-medium shadow-xl ring-1 ring-black/5 backdrop-blur-sm dark:ring-white/10 sm:pointer-events-none sm:bottom-[max(1rem,env(safe-area-inset-bottom))] sm:left-[max(1rem,env(safe-area-inset-left))] sm:max-w-none sm:gap-2.5 sm:px-3.5 sm:text-xs ${
+                sidebarOpen ? "md:left-4" : "md:left-[max(1rem,env(safe-area-inset-left))]"
+              } ${
                 activeCheckpoint ? "hidden sm:flex" : "flex"
               }`}
             >
@@ -2408,98 +3158,123 @@ export function ExplorerPage() {
             </div>
           )}
 
-          {/* Floating Checkpoint Detail Panel (Half-screen bottom sheet on mobile, right panel on desktop) */}
+          {/* Floating Checkpoint Detail Panel (3-detent draggable sheet on mobile, right panel on desktop) */}
           {activeCheckpoint && !navActive && (
             <div
-              className={`absolute inset-x-2 bottom-2 top-auto z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background/95 shadow-2xl backdrop-blur-xl transition-[height] duration-200 ease-out sm:inset-auto sm:top-14 sm:right-3 sm:bottom-3 sm:h-auto sm:w-[min(390px,calc(100%-4.25rem))] xl:top-3 ${
-                detailSheetExpanded ? "h-[88%]" : "h-[52%]"
+              ref={detailSheetRef}
+              style={sheetDragHeightPx !== null ? { height: `${sheetDragHeightPx}px` } : undefined}
+              className={`absolute right-[max(0.5rem,env(safe-area-inset-right))] bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-[max(0.5rem,env(safe-area-inset-left))] top-auto z-20 flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-background shadow-2xl sm:inset-auto sm:top-16 sm:right-[max(0.75rem,env(safe-area-inset-right))] sm:bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:h-auto sm:max-h-none sm:w-[min(390px,calc(100%-4.25rem))] md:top-3 ${
+                sheetDragHeightPx !== null ? "transition-none" : "transition-[height] duration-200 ease-out"
+              } ${
+                detailSheetDetent === "full"
+                  ? "h-[84%] max-h-[calc(100%-env(safe-area-inset-top)-4.25rem)]"
+                  : detailSheetDetent === "half"
+                    ? "h-[52%]"
+                    : "h-[164px]"
               }`}
             >
-              {/* Mobile Sheet Drag Handle (tap or swipe to expand/collapse) */}
+              {/* Mobile Drag Zone (Handle + Header) */}
               <div
-                role="button"
-                tabIndex={0}
-                aria-label={
-                  detailSheetExpanded
-                    ? locale === "km"
-                      ? "បង្រួមព័ត៌មានមកពាក់កណ្តាលអេក្រង់"
-                      : "Collapse details to half screen"
-                    : locale === "km"
-                      ? "ពង្រីកព័ត៌មានពេញអេក្រង់"
-                      : "Expand details"
-                }
-                onClick={() => setDetailSheetExpanded((v) => !v)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault()
-                    setDetailSheetExpanded((v) => !v)
-                  }
-                }}
-                onTouchStart={(e) => {
-                  sheetTouchStartYRef.current = e.touches[0]?.clientY ?? null
-                }}
-                onTouchEnd={(e) => {
-                  const startY = sheetTouchStartYRef.current
-                  sheetTouchStartYRef.current = null
-                  const endY = e.changedTouches[0]?.clientY
-                  if (startY === null || endY === undefined) return
-                  const deltaY = endY - startY
-                  if (deltaY < -35) {
-                    setDetailSheetExpanded(true)
-                  } else if (deltaY > 90 && !detailSheetExpanded) {
-                    setSelectedCheckpoint(null)
-                  } else if (deltaY > 35 && detailSheetExpanded) {
-                    setDetailSheetExpanded(false)
-                  }
-                }}
-                className="flex shrink-0 cursor-pointer items-center justify-center pt-2 pb-1 sm:hidden"
+                onTouchStart={(e) => handleDetailSheetTouchStart(false, e)}
+                onTouchMove={handleDetailSheetTouchMove}
+                onTouchEnd={handleDetailSheetTouchEnd}
+                onTouchCancel={handleDetailSheetTouchEnd}
+                className="shrink-0 touch-none sm:touch-auto"
               >
-                <span className="h-1.5 w-11 rounded-full bg-muted-foreground/30" />
+                {/* Drag Handle */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-label={
+                    detailSheetDetent === "full"
+                      ? locale === "km"
+                        ? "បង្រួមព័ត៌មានមកពាក់កណ្តាលអេក្រង់"
+                        : "Collapse details to half screen"
+                      : locale === "km"
+                        ? "ពង្រីកព័ត៌មានពេញអេក្រង់"
+                        : "Expand details"
+                  }
+                  onClick={() => {
+                    if (suppressHandleClickRef.current) {
+                      suppressHandleClickRef.current = false
+                      return
+                    }
+                    setDetailSheetDetent((v) => {
+                      const next = v === "peek" ? "half" : v === "half" ? "full" : "half"
+                      if (next !== "full" && detailBodyScrollRef.current) {
+                        detailBodyScrollRef.current.scrollTop = 0
+                      }
+                      return next
+                    })
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault()
+                      setDetailSheetDetent((v) => (v === "peek" ? "half" : v === "half" ? "full" : "half"))
+                    }
+                  }}
+                  className="flex cursor-pointer items-center justify-center pt-2 pb-1 sm:hidden"
+                >
+                  <span className="h-1.5 w-11 rounded-full bg-muted-foreground/30" />
+                </div>
+
+                <div className="flex items-start justify-between gap-2 border-b border-border/60 px-4 py-2 sm:px-5 sm:py-4">
+                  <div className="min-w-0">
+                    <h2 className="truncate py-0.5 text-lg leading-snug font-semibold tracking-tight">
+                      {localize(activeCheckpoint.name, locale)}
+                    </h2>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <CategoryPinIcon category={activeCheckpoint.category} size={17} />
+                      <span className="truncate">
+                        {(() => {
+                          const p = PROVINCES.find((x) => x.value === activeCheckpoint.province)
+                          const c = CATEGORIES.find((x) => x.value === activeCheckpoint.category)
+                          const pLabel = p ? (locale === "km" ? p.km : p.label) : formatEnumLabel(activeCheckpoint.province)
+                          const cLabel = c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(activeCheckpoint.category)
+                          return `${pLabel} · ${cLabel}`
+                        })()}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant={bookmarks.includes(activeCheckpoint.id) ? "default" : "outline"}
+                      className="rounded-full"
+                      onClick={() => toggleBookmark(activeCheckpoint.id)}
+                    >
+                      <Bookmark
+                        className={`mr-1.5 size-3.5 ${bookmarks.includes(activeCheckpoint.id) ? "fill-current" : ""}`}
+                      />
+                      {bookmarks.includes(activeCheckpoint.id) ? t(locale, "saved") : t(locale, "save")}
+                    </Button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className="rounded-full"
+                      onClick={() => setSelectedCheckpoint(null)}
+                      title={t(locale, "closeDetails")}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                </div>
               </div>
 
-              <div className="flex items-start justify-between gap-2 border-b border-border/60 px-4 py-2.5 sm:px-5 sm:py-4">
-                <div className="min-w-0">
-                  <h2 className="truncate py-0.5 text-lg leading-snug font-semibold tracking-tight">
-                    {localize(activeCheckpoint.name, locale)}
-                  </h2>
-                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <CategoryPinIcon category={activeCheckpoint.category} size={17} />
-                    <span className="truncate">
-                      {(() => {
-                        const p = PROVINCES.find((x) => x.value === activeCheckpoint.province)
-                        const c = CATEGORIES.find((x) => x.value === activeCheckpoint.category)
-                        const pLabel = p ? (locale === "km" ? p.km : p.label) : formatEnumLabel(activeCheckpoint.province)
-                        const cLabel = c ? (locale === "km" ? c.km : c.label) : formatEnumLabel(activeCheckpoint.category)
-                        return `${pLabel} · ${cLabel}`
-                      })()}
-                    </span>
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant={bookmarks.includes(activeCheckpoint.id) ? "default" : "outline"}
-                    className="rounded-full"
-                    onClick={() => toggleBookmark(activeCheckpoint.id)}
-                  >
-                    <Bookmark
-                      className={`mr-1.5 size-3.5 ${bookmarks.includes(activeCheckpoint.id) ? "fill-current" : ""}`}
-                    />
-                    {bookmarks.includes(activeCheckpoint.id) ? t(locale, "saved") : t(locale, "save")}
-                  </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    className="rounded-full"
-                    onClick={() => setSelectedCheckpoint(null)}
-                    title={t(locale, "closeDetails")}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+              <div
+                ref={detailBodyScrollRef}
+                onTouchStart={(e) => handleDetailSheetTouchStart(true, e)}
+                onTouchMove={handleDetailSheetTouchMove}
+                onTouchEnd={handleDetailSheetTouchEnd}
+                onTouchCancel={handleDetailSheetTouchEnd}
+                className={`min-h-0 flex-1 space-y-4 sm:overflow-y-auto sm:p-5 sm:touch-auto ${
+                  detailSheetDetent === "full"
+                    ? "overflow-y-auto overscroll-contain p-4 touch-pan-y"
+                    : detailSheetDetent === "half"
+                      ? "overflow-hidden p-4 touch-none"
+                      : "overflow-hidden p-0 touch-none"
+                }`}
+              >
                 <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-3.5 shadow-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -2862,7 +3637,7 @@ export function ExplorerPage() {
                           value={commentLinkUrl}
                           onChange={(e) => setCommentLinkUrl(e.target.value)}
                           placeholder="https://youtube.com/... or facebook.com/... or tiktok.com/..."
-                          className="h-8 rounded-full text-xs"
+                          className="h-8 rounded-full text-base sm:text-xs"
                         />
                       )}
 
@@ -2973,14 +3748,14 @@ export function ExplorerPage() {
                                         onChange={(e) => setEditingCommentText(e.target.value)}
                                         placeholder={t(locale, "editCommentPlaceholder")}
                                         maxLength={500}
-                                        className="h-8 rounded-xl text-xs"
+                                        className="h-8 rounded-xl text-base sm:text-xs"
                                         autoFocus
                                       />
                                       <Input
                                         value={editingCommentLink}
                                         onChange={(e) => setEditingCommentLink(e.target.value)}
                                         placeholder={t(locale, "linkOptionalPlaceholder")}
-                                        className="h-8 rounded-xl text-xs"
+                                        className="h-8 rounded-xl text-base sm:text-xs"
                                       />
                                       <div className="flex gap-1.5">
                                         <Button
@@ -3115,7 +3890,7 @@ export function ExplorerPage() {
                                               value={editingCommentText}
                                               onChange={(e) => setEditingCommentText(e.target.value)}
                                               maxLength={500}
-                                              className="h-7 rounded-xl text-xs"
+                                              className="h-7 rounded-xl text-base sm:text-xs"
                                               autoFocus
                                             />
                                             <div className="flex gap-1.5">
@@ -3210,7 +3985,7 @@ export function ExplorerPage() {
                                     onChange={(e) => setReplyText(e.target.value)}
                                     placeholder={`${t(locale, "replyToPlaceholder")} ${c.user_name}...`}
                                     maxLength={500}
-                                    className="h-8 rounded-full text-xs"
+                                    className="h-8 rounded-full text-base sm:text-xs"
                                     autoFocus
                                   />
                                   <Button
@@ -3318,7 +4093,7 @@ export function ExplorerPage() {
 
         {/* Mobile Portrait / Landscape Unified Bottom-Right Action Capsule (Reels + Map <-> List) */}
         {!navActive && !(mobileView === "map" && activeCheckpoint) && (
-          <div className="fixed right-3 bottom-3 z-30 flex items-center gap-1 rounded-full border border-border/50 bg-background/85 p-1 shadow-xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10 md:hidden">
+          <div className="absolute right-[max(0.75rem,env(safe-area-inset-right))] bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-30 flex items-center gap-1 rounded-full border border-border/50 bg-background/90 p-1 shadow-xl ring-1 ring-black/5 backdrop-blur-sm dark:ring-white/10 md:hidden">
             {mobileView === "map" && (
               <Button
                 type="button"
@@ -3359,7 +4134,7 @@ export function ExplorerPage() {
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
       <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
-        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-0.75rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
+        <DialogContent className="flex max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)+env(safe-area-inset-bottom)+1rem))] w-[calc(100%-0.75rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
           <DialogHeader className="shrink-0 border-b border-border/70 bg-background/95 px-4 py-3 pr-12 backdrop-blur-md sm:px-6">
             <DialogTitle className="text-[15px] leading-snug sm:text-lg">{t(locale, "suggestTitle")}</DialogTitle>
             <DialogDescription className="text-[11.5px] leading-relaxed sm:text-xs">
@@ -3416,11 +4191,11 @@ export function ExplorerPage() {
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <div className="min-w-0 space-y-1">
                   <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "placeNameEn")}</Label>
-                  <Input className="text-xs sm:text-sm" value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder={t(locale, "placeNameEnPlaceholder")} />
+                  <Input className="text-base sm:text-sm" value={subNameEn} onChange={(e) => setSubNameEn(e.target.value)} placeholder={t(locale, "placeNameEnPlaceholder")} />
                 </div>
                 <div className="min-w-0 space-y-1">
                   <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "placeNameKm")}</Label>
-                  <Input className="text-xs sm:text-sm" value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder={t(locale, "placeNameKmPlaceholder")} />
+                  <Input className="text-base sm:text-sm" value={subNameKm} onChange={(e) => setSubNameKm(e.target.value)} placeholder={t(locale, "placeNameKmPlaceholder")} />
                 </div>
               </div>
 
@@ -3489,7 +4264,7 @@ export function ExplorerPage() {
                 <div className="space-y-1">
                   <Label className="text-xs font-medium">{t(locale, "safetySummaryLabel")}</Label>
                   <Textarea
-                    className="text-xs sm:text-sm"
+                    className="text-base sm:text-sm"
                     value={subSummary}
                     onChange={(e) => setSubSummary(e.target.value)}
                     placeholder={t(locale, "safetySummaryPlaceholder")}
@@ -3501,7 +4276,7 @@ export function ExplorerPage() {
                     {locale === "km" ? "ព័ត៌មានលម្អិត / ការណែនាំបន្ថែម" : "Field Notes / Travel Tips"}
                   </Label>
                   <Textarea
-                    className="text-xs sm:text-sm"
+                    className="text-base sm:text-sm"
                     value={subNotes}
                     onChange={(e) => setSubNotes(e.target.value)}
                     placeholder={
@@ -3669,19 +4444,19 @@ export function ExplorerPage() {
                     value={subFacebookUrl}
                     onChange={(e) => setSubFacebookUrl(e.target.value)}
                     placeholder={t(locale, "facebookLinkPlaceholder")}
-                    className="h-8 text-xs"
+                    className="h-8 text-base sm:text-xs"
                   />
                   <Input
                     value={subYoutubeUrl}
                     onChange={(e) => setSubYoutubeUrl(e.target.value)}
                     placeholder={t(locale, "youtubeLinkPlaceholder")}
-                    className="h-8 text-xs"
+                    className="h-8 text-base sm:text-xs"
                   />
                   <Input
                     value={subTiktokUrl}
                     onChange={(e) => setSubTiktokUrl(e.target.value)}
                     placeholder={t(locale, "tiktokLinkPlaceholder")}
-                    className="h-8 text-xs"
+                    className="h-8 text-base sm:text-xs"
                   />
                 </div>
                 <div className="pt-1">
@@ -3698,11 +4473,11 @@ export function ExplorerPage() {
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
                   <div className="min-w-0 space-y-1">
                     <Label className="text-xs font-medium leading-normal">{t(locale, "yourNameOptional")}</Label>
-                    <Input className="text-xs sm:text-sm" value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
+                    <Input className="text-base sm:text-sm" value={subSubmitterName} onChange={(e) => setSubSubmitterName(e.target.value)} placeholder="Sokha" />
                   </div>
                   <div className="min-w-0 space-y-1">
                     <Label className="text-xs font-medium leading-normal">{t(locale, "phoneEmailOptional")}</Label>
-                    <Input className="text-xs sm:text-sm" value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="012 345 678 / +855..." />
+                    <Input className="text-base sm:text-sm" value={subSubmitterContact} onChange={(e) => setSubSubmitterContact(e.target.value)} placeholder="012 345 678 / +855..." />
                   </div>
                 </div>
                 {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
@@ -4328,39 +5103,35 @@ export function ExplorerPage() {
         </DialogContent>
       </Dialog>
 
-      <PopularReelsFeed
-        open={reelsOpen}
-        initialCheckpointId={reelsInitialId}
-        locale={locale}
-        userCoords={activeRoute?.origin ?? null}
-        bookmarkedIds={new Set(bookmarks)}
-        isSignedIn={Boolean(me)}
-        canInstallPwa={Boolean(deferredInstallPrompt) && !isStandalone}
-        isIosSafari={isIosSafari}
-        onInstallPwa={() => {
-          if (!deferredInstallPrompt) return
-          void deferredInstallPrompt.prompt().then(() => {
-            setDeferredInstallPrompt(null)
-          })
-        }}
-        onClose={() => setReelsOpen(false)}
-        onSelectOnMap={(cp) => {
-          setSelectedCheckpoint(cp)
-          setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
-          setMobileView("map")
-        }}
-        onNavigateToPlace={(cp) => {
-          setSelectedCheckpoint(cp)
-          setMobileView("map")
-          void runDirections("web", cp)
-        }}
-        onToggleBookmark={toggleBookmark}
-        onRequireAuth={() => {
-          setAuthError(null)
-          setAuthMode("login")
-          setAuthDialogOpen(true)
-        }}
-      />
+      {reelsOpen && (
+        <Suspense fallback={null}>
+          <PopularReelsFeed
+            open={reelsOpen}
+            initialCheckpointId={reelsInitialId}
+            locale={locale}
+            userCoords={activeRoute?.origin ?? null}
+            bookmarkedIds={new Set(bookmarks)}
+            isSignedIn={Boolean(me)}
+            onClose={() => setReelsOpen(false)}
+            onSelectOnMap={(cp) => {
+              setSelectedCheckpoint(cp)
+              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+              setMobileView("map")
+            }}
+            onNavigateToPlace={(cp) => {
+              setSelectedCheckpoint(cp)
+              setMobileView("map")
+              void runDirections("web", cp)
+            }}
+            onToggleBookmark={toggleBookmark}
+            onRequireAuth={() => {
+              setAuthError(null)
+              setAuthMode("login")
+              setAuthDialogOpen(true)
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   )
 }

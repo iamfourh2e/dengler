@@ -5,7 +5,6 @@ import {
   ChevronUp,
   Compass,
   CornerDownRight,
-  Download,
   ExternalLink,
   Eye,
   Flame,
@@ -58,9 +57,6 @@ interface PopularReelsFeedProps {
   userCoords: { lng: number; lat: number } | null
   bookmarkedIds: Set<string>
   isSignedIn: boolean
-  canInstallPwa: boolean
-  isIosSafari: boolean
-  onInstallPwa: () => void
   onClose: () => void
   onSelectOnMap: (cp: Checkpoint) => void
   onNavigateToPlace: (cp: Checkpoint) => void
@@ -454,7 +450,9 @@ function ReelSlide({
         {multiView && canMultiView ? (
           <div
             className={`relative z-20 grid h-full w-full gap-1 bg-black ${
-              cleanFullscreen ? "p-0" : "pt-16 pr-16 pb-56 pl-2"
+              cleanFullscreen
+                ? "p-0"
+                : "pt-[calc(env(safe-area-inset-top)+4rem)] pr-[calc(env(safe-area-inset-right)+4rem)] pb-[calc(env(safe-area-inset-bottom)+14rem)] pl-[calc(env(safe-area-inset-left)+0.5rem)]"
             } ${
               multiViewItems.length >= 4
                 ? "grid-cols-2 grid-rows-2"
@@ -561,7 +559,9 @@ function ReelSlide({
         ) : activeMedia ? (
           <div
             className={`relative z-20 h-full w-full ${
-              cleanFullscreen ? "p-0" : "pt-16 pr-16 pb-56 pl-2"
+              cleanFullscreen
+                ? "p-0"
+                : "pt-[calc(env(safe-area-inset-top)+4rem)] pr-[calc(env(safe-area-inset-right)+4rem)] pb-[calc(env(safe-area-inset-bottom)+14rem)] pl-[calc(env(safe-area-inset-left)+0.5rem)]"
             }`}
           >
             <SocialEmbedFrame
@@ -605,7 +605,7 @@ function ReelSlide({
 
         {/* Multi-media Stories progress bars at very top edge (above top tabs) */}
         {mediaItems.length > 1 && !multiView && !cleanFullscreen && (
-          <div className="pointer-events-none absolute inset-x-3 top-[max(0.45rem,env(safe-area-inset-top))] z-30 flex gap-1.5">
+          <div className="pointer-events-none absolute inset-x-3 top-[max(0.65rem,calc(env(safe-area-inset-top)+0.25rem))] z-30 flex gap-1.5">
             {mediaItems.map((m, idx) => (
               <div key={`${cp.id}-bar-${m.id}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/35 shadow-xs">
                 <div
@@ -626,7 +626,7 @@ function ReelSlide({
 
         {/* Right vertical action rail — modern Liquid-Glass & Solid SVG design (hidden in clean fullscreen) */}
         {!cleanFullscreen && (
-        <div className="absolute right-2.5 bottom-24 z-30 flex flex-col items-center gap-3.5 sm:bottom-20">
+        <div className="absolute right-[max(0.625rem,env(safe-area-inset-right))] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-3.5 sm:bottom-[calc(5rem+env(safe-area-inset-bottom))] [@media(max-height:520px)]:bottom-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:520px)]:gap-1.5">
           {/* Like (Sculpted Solid Heart) */}
           <button
             type="button"
@@ -638,7 +638,7 @@ function ReelSlide({
             aria-label={t(locale, "likes")}
           >
             <span
-              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 ${
+              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
                 isLiked
                   ? "bg-gradient-to-br from-rose-500 via-pink-500 to-red-600 text-white shadow-[0_6px_20px_rgba(244,63,94,0.55)] ring-1 ring-white/40"
                   : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
@@ -666,7 +666,7 @@ function ReelSlide({
             className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "commentsTitle")}
           >
-            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25">
+            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25 [@media(max-height:520px)]:size-9">
               <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
                 <path
                   fill="currentColor"
@@ -691,7 +691,7 @@ function ReelSlide({
             aria-label={t(locale, "save")}
           >
             <span
-              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 ${
+              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
                 isBookmarked
                   ? "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-[0_6px_20px_rgba(245,158,11,0.55)] ring-1 ring-white/40"
                   : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
@@ -719,7 +719,7 @@ function ReelSlide({
             className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "sharePlace")}
           >
-            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25">
+            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25 [@media(max-height:520px)]:size-9">
               <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
                 <path
                   fill="currentColor"
@@ -742,7 +742,7 @@ function ReelSlide({
             className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
             aria-label={t(locale, "goNow")}
           >
-            <span className="flex size-12 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105">
+            <span className="flex size-12 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-10">
               <svg viewBox="0 0 24 24" className="size-5.5 translate-x-[0.5px] -translate-y-[0.5px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]" aria-hidden="true">
                 <path
                   fill="currentColor"
@@ -759,7 +759,7 @@ function ReelSlide({
 
         {/* Bottom-left checkpoint info overlay (hidden in clean fullscreen) */}
         {!cleanFullscreen && (
-        <div className="absolute right-20 bottom-6 left-4 z-30 space-y-2 pb-[env(safe-area-inset-bottom)]">
+        <div className="absolute right-[calc(5rem+env(safe-area-inset-right))] bottom-[max(1.5rem,calc(env(safe-area-inset-bottom)+0.75rem))] left-[max(1rem,env(safe-area-inset-left))] z-30 space-y-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <SafetyBadge level={cp.safety.status} isStale={cp.safety.is_stale} locale={locale} />
             {distLabel && (
@@ -982,9 +982,6 @@ export function PopularReelsFeed({
   userCoords,
   bookmarkedIds,
   isSignedIn,
-  canInstallPwa,
-  isIosSafari,
-  onInstallPwa,
   onClose,
   onSelectOnMap,
   onNavigateToPlace,
@@ -1178,6 +1175,18 @@ export function PopularReelsFeed({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [activeIndex, cleanFullscreen, commentTarget, onClose, open, scrollToSlide])
 
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return
+    const prevHtmlBg = document.documentElement.style.backgroundColor
+    const prevBodyBg = document.body.style.backgroundColor
+    document.documentElement.style.backgroundColor = "#000000"
+    document.body.style.backgroundColor = "#000000"
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg
+      document.body.style.backgroundColor = prevBodyBg
+    }
+  }, [open])
+
   if (!open) return null
 
   return (
@@ -1192,7 +1201,7 @@ export function PopularReelsFeed({
           type="button"
           onPointerEnter={revealFsControls}
           onClick={() => setCleanFullscreen(false)}
-          className={`fixed top-[max(0.65rem,env(safe-area-inset-top))] right-2.5 z-50 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-opacity duration-500 hover:bg-black/55 ${
+          className={`fixed top-[max(0.65rem,env(safe-area-inset-top))] right-[max(0.625rem,env(safe-area-inset-right))] z-50 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-opacity duration-500 hover:bg-black/55 ${
             fsControlsVisible ? "opacity-90" : "opacity-15 hover:opacity-100"
           }`}
           aria-label={locale === "km" ? "ចាកចេញពីពេញអេក្រង់" : "Exit full screen"}
@@ -1204,7 +1213,7 @@ export function PopularReelsFeed({
 
       {/* Top Floating Bar (hidden in clean fullscreen) */}
       {!cleanFullscreen && (
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 px-2 pt-[max(1.25rem,calc(env(safe-area-inset-top)+0.65rem))] sm:px-3">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.85rem))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:pl-[max(0.75rem,env(safe-area-inset-left))] sm:pr-[max(0.75rem,env(safe-area-inset-right))]">
         <div className="flex items-center justify-between gap-1 sm:gap-2">
           <Button
             type="button"
@@ -1244,7 +1253,7 @@ export function PopularReelsFeed({
             ))}
           </div>
 
-          {/* Clean Fullscreen + Sound Toggle + PWA Add-to-Home-Screen Pill */}
+          {/* Clean Fullscreen + Sound Toggle */}
           <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
             <Button
               type="button"
@@ -1270,23 +1279,6 @@ export function PopularReelsFeed({
             >
               {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4 text-sky-400" />}
             </Button>
-            {(canInstallPwa || isIosSafari) && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  if (canInstallPwa) {
-                    onInstallPwa()
-                  } else {
-                    showToast(t(locale, "installAppIosHint"))
-                  }
-                }}
-                className="h-8 rounded-full bg-blue-600 px-2.5 text-[11px] font-semibold text-white hover:bg-blue-500"
-              >
-                <Download className="mr-1 size-3" />
-                <span className="hidden sm:inline">{t(locale, "installApp")}</span>
-              </Button>
-            )}
           </div>
         </div>
 
@@ -1321,7 +1313,7 @@ export function PopularReelsFeed({
 
       {/* Desktop Up / Down Quick Buttons (hidden in clean fullscreen) */}
       {!cleanFullscreen && (
-      <div className="pointer-events-none fixed right-6 top-1/2 z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex">
+      <div className="pointer-events-none fixed top-1/2 right-[max(1.5rem,env(safe-area-inset-right))] z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex [@media(max-height:520px)]:hidden">
         <Button
           type="button"
           size="icon"
@@ -1443,7 +1435,7 @@ export function PopularReelsFeed({
           }}
         >
           <div
-            className="flex max-h-[78dvh] w-full flex-col rounded-t-3xl bg-background text-foreground shadow-2xl md:max-w-[460px]"
+            className="flex max-h-[calc(100%-env(safe-area-inset-top)-1rem)] w-full flex-col rounded-t-3xl bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground shadow-2xl md:max-w-[460px] md:px-0"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag Handle */}
@@ -1614,7 +1606,7 @@ export function PopularReelsFeed({
                     ? `${t(locale, "reply")} @${replyTarget.userName}...`
                     : t(locale, "commentPlaceholder")
                 }
-                className="h-10 flex-1 rounded-full border border-border/70 bg-muted/50 px-4 text-xs outline-none transition focus:border-blue-500 focus:bg-background focus:ring-2 focus:ring-blue-500/20"
+                className="h-10 flex-1 rounded-full border border-border/70 bg-muted/50 px-4 text-base outline-none transition focus:border-blue-500 focus:bg-background focus:ring-2 focus:ring-blue-500/20 sm:text-xs"
               />
               <Button
                 type="submit"
@@ -1631,7 +1623,7 @@ export function PopularReelsFeed({
 
       {/* Floating Toast */}
       {toastMsg && (
-        <div className="pointer-events-none fixed top-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-zinc-900/95 px-4 py-2 text-xs font-medium text-white shadow-lg ring-1 ring-white/15">
+        <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+4.5rem)] left-1/2 z-50 -translate-x-1/2 rounded-full bg-zinc-900/95 px-4 py-2 text-xs font-medium text-white shadow-lg ring-1 ring-white/15">
           {toastMsg}
         </div>
       )}
