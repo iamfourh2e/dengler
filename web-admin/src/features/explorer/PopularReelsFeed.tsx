@@ -14,7 +14,6 @@ import {
   Maximize2,
   MessageCircle,
   Minimize2,
-  Music2,
   Play,
   Send,
   Volume2,
@@ -39,6 +38,7 @@ import {
   type PopularFeedTab,
   type Province,
 } from "@/api/types"
+import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { Button } from "@/components/ui/button"
@@ -277,7 +277,7 @@ function SocialEmbedFrame({
   return (
     <div
       className={`relative flex h-full w-full items-center justify-center overflow-hidden bg-black ${
-        cleanFullscreen ? "rounded-none" : "rounded-xl"
+        cleanFullscreen ? "rounded-none" : "rounded-2xl"
       }`}
     >
       <iframe
@@ -286,7 +286,9 @@ function SocialEmbedFrame({
         title={`${item.label} Reel`}
         className={
           isLandscapeYouTube
-            ? "aspect-video w-full rounded-xl border-0 bg-black shadow-2xl"
+            ? `aspect-video max-h-full w-full border-0 bg-black shadow-2xl ${
+                cleanFullscreen ? "rounded-none" : "rounded-2xl"
+              }`
             : "h-full w-full border-0 bg-black"
         }
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
@@ -303,6 +305,7 @@ interface ReelSlideProps {
   isActive: boolean
   muted: boolean
   cleanFullscreen: boolean
+  hasProvinceBar: boolean
   fsControlsVisible: boolean
   locale: Locale
   isBookmarked: boolean
@@ -323,6 +326,7 @@ function ReelSlide({
   isActive,
   muted,
   cleanFullscreen,
+  hasProvinceBar,
   fsControlsVisible,
   locale,
   isBookmarked,
@@ -430,6 +434,20 @@ function ReelSlide({
   const distLabel = formatDistanceLabel(stats.distance_m)
   const songLabel = getTrailerSongLabel(trailerSong, locale)
 
+  const stageTopPad = hasProvinceBar
+    ? "pt-[calc(env(safe-area-inset-top)+6.5rem)]"
+    : "pt-[calc(env(safe-area-inset-top)+4.25rem)]"
+  const stageBottomPad =
+    socialLinks.length > 0
+      ? "pb-[calc(env(safe-area-inset-bottom)+13.5rem)]"
+      : "pb-[calc(env(safe-area-inset-bottom)+11rem)]"
+  const photoStagePadding = cleanFullscreen
+    ? "p-0"
+    : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]`
+  const embedStagePadding = cleanFullscreen
+    ? "p-0"
+    : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[calc(env(safe-area-inset-right)+3.75rem)]`
+
   return (
     <section
       data-checkpoint-id={cp.id}
@@ -449,24 +467,20 @@ function ReelSlide({
         {/* Multi-View Split Stage (Facebook + TikTok + YouTube simultaneously) */}
         {multiView && canMultiView ? (
           <div
-            className={`relative z-20 grid h-full w-full gap-1 bg-black ${
-              cleanFullscreen
-                ? "p-0"
-                : "pt-[calc(env(safe-area-inset-top)+4rem)] pr-[calc(env(safe-area-inset-right)+4rem)] pb-[calc(env(safe-area-inset-bottom)+14rem)] pl-[calc(env(safe-area-inset-left)+0.5rem)]"
-            } ${
-              multiViewItems.length >= 4
+            className={`relative z-20 grid h-full w-full gap-1.5 bg-black ${embedStagePadding} ${
+              multiViewItems.length >= 3
                 ? "grid-cols-2 grid-rows-2"
-                : multiViewItems.length === 3
-                  ? "grid-cols-1 grid-rows-3"
-                  : "grid-cols-1 grid-rows-2"
+                : "grid-cols-1 grid-rows-2"
             }`}
           >
-            {multiViewItems.map((m) => {
+            {multiViewItems.map((m, mvIdx) => {
               const targetIdx = mediaItems.findIndex((x) => x.id === m.id)
               return (
                 <div
                   key={`${cp.id}-mv-${m.id}`}
-                  className="relative h-full w-full overflow-hidden rounded-xl border border-white/15 bg-zinc-950"
+                  className={`relative h-full w-full overflow-hidden border border-white/15 bg-zinc-950 ${
+                    cleanFullscreen ? "rounded-none" : "rounded-2xl"
+                  } ${multiViewItems.length === 3 && mvIdx === 2 ? "col-span-2" : ""}`}
                 >
                   {m.kind === "photo" ? (
                     <img
@@ -521,49 +535,49 @@ function ReelSlide({
             })}
           </div>
         ) : activeMedia?.kind === "photo" ? (
-          <>
-            <img
-              key={`${cp.id}-${activeMedia.id}`}
-              src={activeMedia.url}
-              alt={localize(cp.name, locale)}
-              className={`h-full w-full object-cover transition-transform duration-[4200ms] ease-out ${
-                isActive && !paused ? "scale-105" : "scale-100"
+          <div className={`relative z-10 h-full w-full ${photoStagePadding}`}>
+            <div
+              className={`relative h-full w-full overflow-hidden bg-zinc-950 ${
+                cleanFullscreen ? "rounded-none" : "rounded-2xl ring-1 ring-white/10"
               }`}
-              loading="eager"
-            />
-            {/* Tap left/right zones for prev/next media item */}
-            {mediaItems.length > 1 && (
-              <div className="absolute inset-0 z-10 flex">
-                <button
-                  type="button"
-                  aria-label="Previous media"
-                  className="h-full w-1/3 cursor-pointer bg-transparent"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setMediaIdx((prev) => (prev - 1 + mediaItems.length) % mediaItems.length)
-                  }}
-                />
-                <div className="h-full w-1/3" />
-                <button
-                  type="button"
-                  aria-label="Next media"
-                  className="h-full w-1/3 cursor-pointer bg-transparent"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setMediaIdx((prev) => (prev + 1) % mediaItems.length)
-                  }}
-                />
-              </div>
-            )}
-          </>
+            >
+              <img
+                key={`${cp.id}-${activeMedia.id}`}
+                src={activeMedia.url}
+                alt={localize(cp.name, locale)}
+                className={`h-full w-full object-cover transition-transform duration-[4200ms] ease-out ${
+                  isActive && !paused ? "scale-105" : "scale-100"
+                }`}
+                loading="eager"
+              />
+              {/* Tap left/right zones for prev/next media item */}
+              {mediaItems.length > 1 && (
+                <div className="absolute inset-0 z-10 flex">
+                  <button
+                    type="button"
+                    aria-label="Previous media"
+                    className="h-full w-1/3 cursor-pointer bg-transparent"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMediaIdx((prev) => (prev - 1 + mediaItems.length) % mediaItems.length)
+                    }}
+                  />
+                  <div className="h-full w-1/3" />
+                  <button
+                    type="button"
+                    aria-label="Next media"
+                    className="h-full w-1/3 cursor-pointer bg-transparent"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMediaIdx((prev) => (prev + 1) % mediaItems.length)
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
         ) : activeMedia ? (
-          <div
-            className={`relative z-20 h-full w-full ${
-              cleanFullscreen
-                ? "p-0"
-                : "pt-[calc(env(safe-area-inset-top)+4rem)] pr-[calc(env(safe-area-inset-right)+4rem)] pb-[calc(env(safe-area-inset-bottom)+14rem)] pl-[calc(env(safe-area-inset-left)+0.5rem)]"
-            }`}
-          >
+          <div className={`relative z-20 h-full w-full ${embedStagePadding}`}>
             <SocialEmbedFrame
               item={activeMedia}
               isActive={isActive}
@@ -885,7 +899,10 @@ function ReelSlide({
                 }}
                 className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
               >
-                <Music2 className={`size-3.5 shrink-0 text-sky-400 ${isActive && !muted ? "animate-spin" : ""}`} />
+                <AudioEqualizerIcon
+                  playing={isActive && !muted}
+                  className="size-3.5 shrink-0 text-sky-400"
+                />
                 <span className="truncate">{songLabel}</span>
               </button>
             )}
@@ -1361,6 +1378,7 @@ export function PopularReelsFeed({
               isActive={idx === activeIndex}
               muted={muted}
               cleanFullscreen={cleanFullscreen}
+              hasProvinceBar={tab === "province"}
               fsControlsVisible={fsControlsVisible}
               locale={locale}
               isBookmarked={bookmarkedIds.has(item.checkpoint.id)}

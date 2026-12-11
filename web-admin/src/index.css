@@ -253,3 +253,22 @@
 .dark .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(1) hue-rotate(180deg) brightness(1.15);
 }
+
+@keyframes dengler-eq-bar {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.dengler-eq-bar-1 {
+  animation: dengler-eq-bar 0.75s ease-in-out infinite;
+}
+.dengler-eq-bar-2 {
+  animation: dengler-eq-bar 0.75s ease-in-out 0.2s infinite;
+}
+.dengler-eq-bar-3 {
+  animation: dengler-eq-bar 0.75s ease-in-out 0.4s infinite;
+}

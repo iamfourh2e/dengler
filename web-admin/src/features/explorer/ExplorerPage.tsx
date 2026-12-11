@@ -2,10 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  AlertTriangle,
   ArrowUp,
   Bike,
   Bookmark,
   Car,
+  Check,
+  CloudOff,
   Compass,
   CornerUpLeft,
   CornerUpRight,
@@ -16,6 +19,7 @@ import {
   Flame,
   Footprints,
   Globe,
+  HardDriveDownload,
   ImagePlus,
   Link2,
   List,
@@ -24,13 +28,13 @@ import {
   Map as MapIcon,
   MapPinPlus,
   MessageSquare,
-  Music2,
   Navigation,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Phone,
   Play,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -45,6 +49,8 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
 } from "lucide-react"
 import { API_BASE, api } from "@/api/client"
@@ -74,6 +80,31 @@ import {
   type ConfirmationResult,
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
+import {
+  findContainingSafetyZones,
+  formatRelativeSyncTime,
+  haversineKm,
+} from "@/lib/geo"
+import { hasDirtyBookmarks, markBookmarksDirty } from "@/lib/offline-map-store"
+import { MAP_STYLES } from "@/lib/map-styles"
+import {
+  buildPackTileCoords,
+  clearOfflineTileCache,
+  downloadOfflinePack,
+  estimatePackBytes,
+  getOfflineTileStats,
+  loadSavedOfflinePacks,
+  type OfflinePackScope,
+  type OfflineSavedPack,
+  type OfflineTileProgress,
+  type OfflineTileStats,
+} from "@/lib/offline-tiles"
+import {
+  getSocialLinkExample,
+  validateSocialLinkSync,
+  verifySocialLinkForReels,
+  type SocialPlatform,
+} from "@/lib/social-links"
 import { type NavVehicleType } from "@/lib/category-icons"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import {
@@ -88,6 +119,7 @@ import {
   extractTrailerSongFromNotes,
   getTrailerSongLabel,
 } from "@/lib/reels-audio"
+import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import {
@@ -138,6 +170,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
 const LIST_PAGE_STEP = 20
+const SELECTED_POINT_ZOOM = 15
 
 const DEFAULT_SIGNAL_COVERAGE: SignalCoverage = {
   smart: "SIGNAL_STRENGTH_NONE",
@@ -248,18 +281,6 @@ function saveDirectionPref(pref: DirectionProvider | null): void {
   } catch {
     // ignore
   }
-}
-
-function haversineKm(a: GeoPoint, b: GeoPoint): number {
-  const R = 6371
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180
-  const sinLat = Math.sin(dLat / 2)
-  const sinLng = Math.sin(dLng / 2)
-  const h =
-    sinLat * sinLat +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * sinLng * sinLng
-  return 2 * R * Math.asin(Math.sqrt(h))
 }
 
 function computeBearing(from: GeoPoint, to: GeoPoint): number {
@@ -746,9 +767,58 @@ function loadBookmarks(): string[] {
 export function ExplorerPage() {
   const qc = useQueryClient()
   const { data: me } = useMe()
-  const { data: bundle, isLoading } = useMapBundle()
+  const { data: bundle, isLoading, isFetching, refetch: refetchBundle } = useMapBundle()
   const createSubmission = useCreateSubmission()
   const confirmCheckpoint = useConfirmCheckpoint()
+
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
+  )
+  const [userLocation, setUserLocation] = useState<GeoPoint | null>(null)
+  const [sortByNearest, setSortByNearest] = useState(false)
+  const [locatingUser, setLocatingUser] = useState(false)
+  const [offlineDialogOpen, setOfflineDialogOpen] = useState(false)
+  const [offlineScope, setOfflineScope] = useState<OfflinePackScope>("country_standard")
+  const [offlinePackProvince, setOfflinePackProvince] = useState<Province>("PROVINCE_KAMPOT")
+  const [offlinePackStyle, setOfflinePackStyle] = useState<MapStyleId>("google_hybrid")
+  const [mapZoom, setMapZoom] = useState<number>(6.4)
+  const [savedOfflinePacks, setSavedOfflinePacks] = useState<OfflineSavedPack[]>(() =>
+    loadSavedOfflinePacks()
+  )
+  const [offlineTileStats, setOfflineTileStats] = useState<OfflineTileStats>({
+    tileCount: 0,
+    glyphCount: 0,
+    approxBytes: 0,
+  })
+  const [tileDownloading, setTileDownloading] = useState(false)
+  const [tileDownloadProgress, setTileDownloadProgress] = useState<OfflineTileProgress | null>(null)
+  const [tileDownloadNotice, setTileDownloadNotice] = useState<string | null>(null)
+  const tileDownloadAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true)
+      void qc.invalidateQueries({ queryKey: ["map-bundle"] })
+    }
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener("online", handleOnline)
+    window.addEventListener("offline", handleOffline)
+    return () => {
+      window.removeEventListener("online", handleOnline)
+      window.removeEventListener("offline", handleOffline)
+    }
+  }, [qc])
+
+  const refreshOfflineStats = () => {
+    void getOfflineTileStats().then(setOfflineTileStats)
+    setSavedOfflinePacks(loadSavedOfflinePacks())
+  }
+
+  const openOfflineDialog = () => {
+    setOfflinePackStyle(mainMapStyle)
+    setOfflineDialogOpen(true)
+    refreshOfflineStats()
+  }
 
   const [locale, setLocale] = useState<Locale>(() => loadSavedLocale())
   useEffect(() => {
@@ -827,18 +897,21 @@ export function ExplorerPage() {
   const [editingCommentText, setEditingCommentText] = useState("")
   const [editingCommentLink, setEditingCommentLink] = useState("")
 
-  // When signed in, load cloud bookmarks and merge any guest bookmarks.
+  // When signed in and online, load cloud bookmarks and merge any offline/guest bookmarks.
   useEffect(() => {
-    if (!me) return
+    if (!me || !isOnline) return
     let active = true
     void (async () => {
       try {
         const local = loadBookmarks()
         const synced =
-          local.length > 0 ? await api.syncBookmarks(local) : await api.listBookmarks()
+          local.length > 0 || hasDirtyBookmarks()
+            ? await api.syncBookmarks(local)
+            : await api.listBookmarks()
         if (active) {
           setBookmarks(synced)
           localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(synced))
+          markBookmarksDirty(false)
         }
       } catch {
         // Offline / backend unavailable: keep local bookmarks
@@ -847,7 +920,7 @@ export function ExplorerPage() {
     return () => {
       active = false
     }
-  }, [me])
+  }, [me, isOnline])
 
   const handleGoogleSignIn = async () => {
     setAuthError(null)
@@ -1286,6 +1359,23 @@ export function ExplorerPage() {
   const [subFacebookUrl, setSubFacebookUrl] = useState("")
   const [subYoutubeUrl, setSubYoutubeUrl] = useState("")
   const [subTiktokUrl, setSubTiktokUrl] = useState("")
+  const [socialCheckStatus, setSocialCheckStatus] = useState<
+    Record<SocialPlatform, { state: "idle" | "checking" | "ok" | "error"; message?: string }>
+  >({
+    facebook: { state: "idle" },
+    youtube: { state: "idle" },
+    tiktok: { state: "idle" },
+  })
+  const [socialPopupAlert, setSocialPopupAlert] = useState<{
+    platform: SocialPlatform
+    reason: string
+    blockedUrl?: string
+  } | null>(null)
+  const socialVerifySeqRef = useRef<Record<SocialPlatform, number>>({
+    facebook: 0,
+    youtube: 0,
+    tiktok: 0,
+  })
   const [subTrailerSong, setSubTrailerSong] = useState("")
   const [subAccessTypes, setSubAccessTypes] = useState<AccessType[]>([])
   const [subFacilities, setSubFacilities] = useState<Facility[]>([])
@@ -1302,8 +1392,115 @@ export function ExplorerPage() {
       return next
     })
     if (me) {
-      void (removing ? api.removeBookmark(id) : api.addBookmark(id)).catch(() => {})
+      if (!isOnline) {
+        markBookmarksDirty(true)
+      } else {
+        void (removing ? api.removeBookmark(id) : api.addBookmark(id)).catch(() => {
+          markBookmarksDirty(true)
+        })
+      }
     }
+  }
+
+  const handleToggleNearestSort = () => {
+    if (sortByNearest) {
+      setSortByNearest(false)
+      return
+    }
+    if (userLocation) {
+      setSortByNearest(true)
+      return
+    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      if (mainMapViewRef.current) {
+        setUserLocation({ lng: mainMapViewRef.current.lng, lat: mainMapViewRef.current.lat })
+        setSortByNearest(true)
+      }
+      return
+    }
+    setLocatingUser(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+        setSortByNearest(true)
+        setLocatingUser(false)
+      },
+      () => {
+        if (mainMapViewRef.current) {
+          setUserLocation({ lng: mainMapViewRef.current.lng, lat: mainMapViewRef.current.lat })
+          setSortByNearest(true)
+        }
+        setLocatingUser(false)
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 60_000 }
+    )
+  }
+
+  const estimatedPackTiles = useMemo(() => {
+    if (!offlineDialogOpen) return 0
+    return buildPackTileCoords({
+      scope: offlineScope,
+      styleId: offlinePackStyle,
+      viewportBounds: mapBounds ?? undefined,
+      viewportZoom: mapZoom,
+      province: offlinePackProvince,
+      checkpoints: bundle?.checkpoints,
+    }).length
+  }, [
+    offlineDialogOpen,
+    offlineScope,
+    offlinePackStyle,
+    offlinePackProvince,
+    mapBounds,
+    mapZoom,
+    bundle?.checkpoints,
+  ])
+
+  const handleDownloadOfflineArea = async () => {
+    if (tileDownloading) return
+    const view = mainMapViewRef.current
+
+    tileDownloadAbortRef.current?.abort()
+    const controller = new AbortController()
+    tileDownloadAbortRef.current = controller
+
+    setTileDownloading(true)
+    setTileDownloadNotice(null)
+    try {
+      const result = await downloadOfflinePack({
+        scope: offlineScope,
+        styleId: offlinePackStyle,
+        viewportBounds: view?.bounds,
+        viewportZoom: view?.zoom,
+        province: offlinePackProvince,
+        checkpoints: bundle?.checkpoints,
+        signal: controller.signal,
+        onProgress: (p) => setTileDownloadProgress(p),
+      })
+      if (!controller.signal.aborted) {
+        setTileDownloadNotice(
+          `${t(locale, "offlineDownloadComplete")} (${result.fetched + result.cachedHits}/${result.total})`
+        )
+      }
+    } finally {
+      setTileDownloading(false)
+      refreshOfflineStats()
+    }
+  }
+
+  const handleCancelOfflineDownload = () => {
+    tileDownloadAbortRef.current?.abort()
+    setTileDownloading(false)
+  }
+
+  const handleClearOfflineTiles = async () => {
+    await clearOfflineTileCache()
+    setTileDownloadProgress(null)
+    setTileDownloadNotice(null)
+    refreshOfflineStats()
   }
 
   const runDirections = async (
@@ -1313,10 +1510,10 @@ export function ExplorerPage() {
   ) => {
     const dest = cp.location
     const activeMode = modeOverride ?? navMode
-    // In-app live web routing (OSRM) is temporarily paused; redirect "web" preference to Google Maps.
-    const effectiveProvider: Exclude<DirectionProvider, "web"> =
-      provider === "web" ? "google" : provider
-    if (effectiveProvider) {
+    // Online: redirect "web" preference to Google Maps; Offline: keep in-app direct compass navigation.
+    if (provider !== "web" || isOnline) {
+      const effectiveProvider: Exclude<DirectionProvider, "web"> =
+        provider === "web" ? "google" : provider
       const urlMap: Record<Exclude<DirectionProvider, "web">, string> = {
         google: `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`,
         apple: `https://maps.apple.com/?daddr=${dest.lat},${dest.lng}`,
@@ -1385,74 +1582,79 @@ export function ExplorerPage() {
       },
     ]
 
-    try {
-      const controller = new AbortController()
-      const timer = window.setTimeout(() => controller.abort(), 5000)
-      const res = await fetch(
-        `https://router.project-osrm.org/route/v1/${activeMode}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`,
-        { signal: controller.signal }
-      )
-      window.clearTimeout(timer)
-      if (res.ok) {
-        const data = (await res.json()) as {
-          routes?: Array<{
-            distance?: number
-            duration?: number
-            geometry?: { coordinates?: [number, number][] }
-            legs?: Array<{
-              steps?: Array<{
-                distance?: number
-                name?: string
-                maneuver?: {
-                  type?: string
-                  modifier?: string
-                  location?: [number, number]
-                }
+    if (!isOnline) {
+      notice = notice
+        ? `${notice} · ${t(locale, "dirOfflineDirectRoute")}`
+        : t(locale, "dirOfflineDirectRoute")
+    } else {
+      try {
+        const controller = new AbortController()
+        const timer = window.setTimeout(() => controller.abort(), 5000)
+        const res = await fetch(
+          `https://router.project-osrm.org/route/v1/${activeMode}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`,
+          { signal: controller.signal }
+        )
+        window.clearTimeout(timer)
+        if (res.ok) {
+          const data = (await res.json()) as {
+            routes?: Array<{
+              distance?: number
+              duration?: number
+              geometry?: { coordinates?: [number, number][] }
+              legs?: Array<{
+                steps?: Array<{
+                  distance?: number
+                  name?: string
+                  maneuver?: {
+                    type?: string
+                    modifier?: string
+                    location?: [number, number]
+                  }
+                }>
               }>
             }>
-          }>
+          }
+          const route = data.routes?.[0]
+          if (route?.geometry?.coordinates && route.geometry.coordinates.length >= 2) {
+            const coords = route.geometry.coordinates
+            const first = coords[0]
+            const distFromOriginM = haversineKm(origin, { lng: first[0], lat: first[1] }) * 1000
+            if (distFromOriginM <= 300) {
+              origin = { lng: first[0], lat: first[1] }
+              path = coords
+            } else {
+              path = [[origin.lng, origin.lat], ...coords]
+            }
+            if (typeof route.distance === "number") {
+              distanceKm = route.distance / 1000
+            }
+            if (typeof route.duration === "number") {
+              durationMin = Math.max(1, Math.round(route.duration / 60))
+            }
+            const rawSteps = route.legs?.[0]?.steps ?? []
+            if (rawSteps.length > 0) {
+              steps = rawSteps
+                .filter((s) => s.maneuver?.location && s.maneuver.location.length >= 2)
+                .map((s) => {
+                  const formatted = formatOsrmStep(s.maneuver?.type, s.maneuver?.modifier, s.name)
+                  const loc = s.maneuver!.location!
+                  return {
+                    instructionEn: formatted.en,
+                    instructionKm: formatted.km,
+                    modifier: s.maneuver?.modifier,
+                    type: s.maneuver?.type,
+                    distanceM: Math.round(s.distance ?? 0),
+                    location: { lng: loc[0], lat: loc[1] },
+                  }
+                })
+            }
+          }
         }
-        const route = data.routes?.[0]
-        if (route?.geometry?.coordinates && route.geometry.coordinates.length >= 2) {
-          const coords = route.geometry.coordinates
-          const first = coords[0]
-          const distFromOriginM = haversineKm(origin, { lng: first[0], lat: first[1] }) * 1000
-          if (distFromOriginM <= 300) {
-            origin = { lng: first[0], lat: first[1] }
-            path = coords
-          } else {
-            path = [[origin.lng, origin.lat], ...coords]
-          }
-          if (typeof route.distance === "number") {
-            distanceKm = route.distance / 1000
-          }
-          if (typeof route.duration === "number") {
-            durationMin = Math.max(1, Math.round(route.duration / 60))
-          }
-          const rawSteps = route.legs?.[0]?.steps ?? []
-          if (rawSteps.length > 0) {
-            steps = rawSteps
-              .filter((s) => s.maneuver?.location && s.maneuver.location.length >= 2)
-              .map((s) => {
-                const formatted = formatOsrmStep(s.maneuver?.type, s.maneuver?.modifier, s.name)
-                const loc = s.maneuver!.location!
-                return {
-                  instructionEn: formatted.en,
-                  instructionKm: formatted.km,
-                  modifier: s.maneuver?.modifier,
-                  type: s.maneuver?.type,
-                  distanceM: Math.round(s.distance ?? 0),
-                  location: { lng: loc[0], lat: loc[1] },
-                }
-              })
-          }
-        }
+      } catch {
+        // Fallback to straight-line route if OSRM is unreachable
       }
-    } catch {
-      // Fallback to straight-line route if OSRM is unreachable
-    } finally {
-      setRouteBusy(false)
     }
+    setRouteBusy(false)
 
     setNavActive(false)
     setNavArrived(false)
@@ -1690,17 +1892,32 @@ export function ExplorerPage() {
   }, [bundle?.safety_zones, provinceFilters, safetyFilters])
 
   const visibleCheckpoints = useMemo(() => {
-    if (!inMapViewOnly || !mapBounds || search.trim()) return filteredCheckpoints
-    return filteredCheckpoints.filter((cp) => {
-      const { lng, lat } = cp.location
-      return (
-        lng >= mapBounds.west &&
-        lng <= mapBounds.east &&
-        lat >= mapBounds.south &&
-        lat <= mapBounds.north
-      )
-    })
-  }, [filteredCheckpoints, inMapViewOnly, mapBounds, search])
+    const base =
+      !inMapViewOnly || !mapBounds || search.trim()
+        ? filteredCheckpoints
+        : filteredCheckpoints.filter((cp) => {
+            const { lng, lat } = cp.location
+            return (
+              lng >= mapBounds.west &&
+              lng <= mapBounds.east &&
+              lat >= mapBounds.south &&
+              lat <= mapBounds.north
+            )
+          })
+    if (!sortByNearest || !userLocation) return base
+    return [...base].sort(
+      (a, b) => haversineKm(userLocation, a.location) - haversineKm(userLocation, b.location)
+    )
+  }, [filteredCheckpoints, inMapViewOnly, mapBounds, search, sortByNearest, userLocation])
+
+  const containingHazardZones = useMemo(() => {
+    if (!userLocation) return []
+    return findContainingSafetyZones(userLocation, bundle?.safety_zones ?? []).filter(
+      (z) =>
+        z.level !== "SAFETY_LEVEL_SAFE" ||
+        z.review_state === "REVIEW_STATE_EXPIRED_PENDING_REVIEW"
+    )
+  }, [userLocation, bundle?.safety_zones])
 
   const visibleZones = useMemo(() => {
     if (!inMapViewOnly || !mapBounds || search.trim()) return filteredZones
@@ -1820,6 +2037,11 @@ export function ExplorerPage() {
     setSubFacilities([])
     setSubSignal(DEFAULT_SIGNAL_COVERAGE)
     setSubFeedback(null)
+    setSocialCheckStatus({
+      facebook: { state: "idle" },
+      youtube: { state: "idle" },
+      tiktok: { state: "idle" },
+    })
     if (mainMapViewRef.current) {
       const { lng, lat, zoom } = mainMapViewRef.current
       setSubPoint({ lng, lat })
@@ -1831,12 +2053,125 @@ export function ExplorerPage() {
     setSuggestOpen(true)
   }
 
+  const setSocialFieldValue = (platform: SocialPlatform, value: string) => {
+    if (platform === "facebook") setSubFacebookUrl(value)
+    else if (platform === "youtube") setSubYoutubeUrl(value)
+    else setSubTiktokUrl(value)
+  }
+
+  const getSocialFieldValue = (platform: SocialPlatform): string => {
+    if (platform === "facebook") return subFacebookUrl
+    if (platform === "youtube") return subYoutubeUrl
+    return subTiktokUrl
+  }
+
+  const runSocialReelsVerification = async (
+    platform: SocialPlatform,
+    rawValue: string
+  ): Promise<boolean> => {
+    const trimmed = rawValue.trim()
+    const seq = ++socialVerifySeqRef.current[platform]
+    if (!trimmed) {
+      setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "idle" } }))
+      return true
+    }
+
+    const sync = validateSocialLinkSync(platform, trimmed, locale)
+    if (sync.status === "invalid") {
+      setSocialFieldValue(platform, "")
+      setSocialCheckStatus((prev) => ({
+        ...prev,
+        [platform]: { state: "error", message: sync.reason },
+      }))
+      setSocialPopupAlert({
+        platform,
+        reason: sync.reason ?? t(locale, "socialPopupHint"),
+        blockedUrl: trimmed,
+      })
+      return false
+    }
+
+    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "checking" } }))
+    const result = await verifySocialLinkForReels(platform, trimmed, locale)
+    if (socialVerifySeqRef.current[platform] !== seq) {
+      return result.playable
+    }
+
+    if (!result.playable) {
+      const reason = result.reason ?? t(locale, "socialPopupHint")
+      setSocialFieldValue(platform, "")
+      setSocialCheckStatus((prev) => ({
+        ...prev,
+        [platform]: { state: "error", message: reason },
+      }))
+      setSocialPopupAlert({
+        platform,
+        reason,
+        blockedUrl: trimmed,
+      })
+      return false
+    }
+
+    if (result.resolvedUrl && result.resolvedUrl !== trimmed) {
+      setSocialFieldValue(platform, result.resolvedUrl)
+    }
+    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "ok" } }))
+    return true
+  }
+
+  const handleSocialPaste = (
+    platform: SocialPlatform,
+    e: React.ClipboardEvent<HTMLInputElement>
+  ) => {
+    const pasted = e.clipboardData.getData("text").trim()
+    if (!pasted) return
+    const sync = validateSocialLinkSync(platform, pasted, locale)
+    if (sync.status === "invalid") {
+      e.preventDefault()
+      setSocialCheckStatus((prev) => ({
+        ...prev,
+        [platform]: { state: "error", message: sync.reason },
+      }))
+      setSocialPopupAlert({
+        platform,
+        reason: sync.reason ?? t(locale, "socialPopupHint"),
+        blockedUrl: pasted,
+      })
+      return
+    }
+    e.preventDefault()
+    setSocialFieldValue(platform, pasted)
+    void runSocialReelsVerification(platform, pasted)
+  }
+
+  const handleSocialChange = (platform: SocialPlatform, nextVal: string) => {
+    setSocialFieldValue(platform, nextVal)
+    socialVerifySeqRef.current[platform]++
+    if (!nextVal.trim()) {
+      setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "idle" } }))
+      return
+    }
+    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "idle" } }))
+  }
+
+  const validateAllSocialLinksBeforeSave = async (): Promise<boolean> => {
+    const platforms: SocialPlatform[] = ["facebook", "youtube", "tiktok"]
+    for (const p of platforms) {
+      const val = getSocialFieldValue(p).trim()
+      if (!val) continue
+      const ok = await runSocialReelsVerification(p, val)
+      if (!ok) return false
+    }
+    return true
+  }
+
   const isPrivilegedUser =
     me?.role === "USER_ROLE_ADMIN" || me?.role === "USER_ROLE_APPROVER"
 
   const handleDirectPublish = async () => {
     if (!isPrivilegedUser || !subNameEn.trim()) return
     setSubFeedback(null)
+    if (!(await validateAllSocialLinksBeforeSave())) return
     setDirectPublishBusy(true)
     try {
       const mergedNotes = appendTrailerSongToNotes(
@@ -1881,6 +2216,7 @@ export function ExplorerPage() {
   const handleSubmitRequest = async () => {
     if (!requireAccountForAction() || !subNameEn.trim()) return
     setSubFeedback(null)
+    if (!(await validateAllSocialLinksBeforeSave())) return
     try {
       const mergedNotes = appendTrailerSongToNotes(
         appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl),
@@ -2026,6 +2362,26 @@ export function ExplorerPage() {
             <Globe className="size-3.5 sm:mr-1" />
             <span className="ml-1 sm:ml-0">{locale === "en" ? "ខ្មែរ" : "EN"}</span>
           </Button>
+          <Button
+            type="button"
+            variant={!isOnline || bundle?.is_offline_cache ? "destructive" : "outline"}
+            size="sm"
+            className="h-8 shrink-0 rounded-full px-2.5 text-xs sm:h-9 lg:px-3"
+            onClick={openOfflineDialog}
+            title={t(locale, "offlineMapButton")}
+            aria-label={t(locale, "offlineMapButton")}
+          >
+            {!isOnline || bundle?.is_offline_cache ? (
+              <WifiOff className="size-3.5 lg:mr-1.5" />
+            ) : (
+              <HardDriveDownload className="size-3.5 lg:mr-1.5" />
+            )}
+            <span className="hidden lg:inline">
+              {!isOnline || bundle?.is_offline_cache
+                ? t(locale, "offlineMode")
+                : t(locale, "offlineMapButton")}
+            </span>
+          </Button>
           {showHomeInstallButton && (
             <Button
               type="button"
@@ -2149,6 +2505,32 @@ export function ExplorerPage() {
             {authError && (
               <Alert variant="destructive" className="rounded-2xl py-2.5">
                 <AlertDescription className="text-xs">{authError}</AlertDescription>
+              </Alert>
+            )}
+            {(!isOnline || bundle?.is_offline_cache) && !bundle?.is_demo && (
+              <Alert className="rounded-2xl border-amber-500/40 bg-amber-500/10 py-2.5 text-amber-900 dark:text-amber-200">
+                <CloudOff className="size-4 text-amber-600 dark:text-amber-400" />
+                <AlertDescription className="flex items-center justify-between gap-2 text-xs">
+                  <span>
+                    {t(locale, "offlineUsingSavedMap")} · {formatRelativeSyncTime(bundle?.synced_at, locale)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openOfflineDialog}
+                    className="shrink-0 cursor-pointer font-semibold underline"
+                  >
+                    {t(locale, "offlineMapButton")}
+                  </button>
+                </AlertDescription>
+              </Alert>
+            )}
+            {containingHazardZones.length > 0 && (
+              <Alert variant="destructive" className="rounded-2xl py-2.5">
+                <AlertTriangle className="size-4" />
+                <AlertDescription className="text-xs">
+                  <span className="font-semibold">{t(locale, "zoneProximityAlert")}:</span>{" "}
+                  {localize(containingHazardZones[0].name, locale)}
+                </AlertDescription>
               </Alert>
             )}
             {bundle?.is_demo && (
@@ -2312,6 +2694,17 @@ export function ExplorerPage() {
               <div className="flex items-center gap-1.5">
                 <Button
                   size="sm"
+                  variant={sortByNearest ? "secondary" : "outline"}
+                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  disabled={locatingUser}
+                  onClick={handleToggleNearestSort}
+                  title={t(locale, "nearestSort")}
+                >
+                  <Crosshair className="mr-1 size-3" />
+                  {locatingUser ? t(locale, "nearestSorting") : t(locale, "nearestSort")}
+                </Button>
+                <Button
+                  size="sm"
                   variant={inMapViewOnly ? "secondary" : "outline"}
                   className="h-7 rounded-full px-2.5 text-[11px]"
                   onClick={() => setInMapViewOnly((v) => !v)}
@@ -2413,6 +2806,9 @@ export function ExplorerPage() {
                   key={cp.id}
                   checkpoint={cp}
                   locale={locale}
+                  distanceKm={
+                    userLocation ? haversineKm(userLocation, cp.location) : undefined
+                  }
                   isBookmarked={bookmarks.includes(cp.id)}
                   isSelected={activeCheckpoint?.id === cp.id}
                   onAction={(action) => {
@@ -2420,7 +2816,7 @@ export function ExplorerPage() {
                       toggleBookmark(cp.id)
                     } else {
                       setSelectedCheckpoint(cp)
-                      setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+                      setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: SELECTED_POINT_ZOOM })
                       setMobileView("map")
                     }
                   }}
@@ -2756,7 +3152,7 @@ export function ExplorerPage() {
                               setFocusTarget({
                                 lng: firstCp.location.lng,
                                 lat: firstCp.location.lat,
-                                zoom: 18,
+                                zoom: SELECTED_POINT_ZOOM,
                               })
                               setMapSearchOpen(false)
                               mapSearchInputRef.current?.blur()
@@ -2841,7 +3237,7 @@ export function ExplorerPage() {
                                 setFocusTarget({
                                   lng: cp.location.lng,
                                   lat: cp.location.lat,
-                                  zoom: 18,
+                                  zoom: SELECTED_POINT_ZOOM,
                                 })
                                 setMobileView("map")
                                 setMapSearchOpen(false)
@@ -2881,10 +3277,11 @@ export function ExplorerPage() {
             onViewChange={(v) => {
               mainMapViewRef.current = v
               setMapBounds(v.bounds)
+              setMapZoom(v.zoom)
             }}
             onSelectCheckpoint={(cp) => {
               setSelectedCheckpoint(cp)
-              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: SELECTED_POINT_ZOOM })
             }}
           />
 
@@ -3134,6 +3531,36 @@ export function ExplorerPage() {
             )
           })()}
 
+          {/* Offline / Hazard Proximity Floating Map Pill */}
+          {!navActive && (!isOnline || bundle?.is_offline_cache || containingHazardZones.length > 0) && (
+            <div
+              className={`pointer-events-auto absolute bottom-[calc(3.1rem+env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-[18] flex flex-wrap items-center gap-1.5 sm:bottom-[calc(3.4rem+env(safe-area-inset-bottom))] sm:left-[max(1rem,env(safe-area-inset-left))] ${
+                sidebarOpen ? "md:left-4" : "md:left-[max(1rem,env(safe-area-inset-left))]"
+              } ${activeCheckpoint ? "hidden sm:flex" : "flex"}`}
+            >
+              {(!isOnline || bundle?.is_offline_cache) && (
+                <button
+                  type="button"
+                  onClick={openOfflineDialog}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm"
+                >
+                  <WifiOff className="size-3" />
+                  <span>
+                    {t(locale, "offlineMode")} · {formatRelativeSyncTime(bundle?.synced_at, locale)}
+                  </span>
+                </button>
+              )}
+              {containingHazardZones.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-600/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
+                  <AlertTriangle className="size-3 shrink-0" />
+                  <span className="max-w-[200px] truncate">
+                    {localize(containingHazardZones[0].name, locale)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Map Legend */}
           {!navActive && (
             <div
@@ -3382,7 +3809,7 @@ export function ExplorerPage() {
                           <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-blue-500/20 bg-blue-500/5 px-3 py-2">
                             <div className="flex min-w-0 items-center gap-2">
                               <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                                <Music2 className={`size-3.5 ${detailSongPlaying ? "animate-spin" : ""}`} />
+                                <AudioEqualizerIcon playing={detailSongPlaying} className="size-3.5" />
                               </span>
                               <div className="min-w-0">
                                 <p className="text-[10.5px] font-medium text-muted-foreground">
@@ -4440,24 +4867,62 @@ export function ExplorerPage() {
               <div className="space-y-2 rounded-2xl border bg-muted/30 p-3">
                 <Label className="text-xs font-medium">{t(locale, "socialLinksOptional")}</Label>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <Input
-                    value={subFacebookUrl}
-                    onChange={(e) => setSubFacebookUrl(e.target.value)}
-                    placeholder={t(locale, "facebookLinkPlaceholder")}
-                    className="h-8 text-base sm:text-xs"
-                  />
-                  <Input
-                    value={subYoutubeUrl}
-                    onChange={(e) => setSubYoutubeUrl(e.target.value)}
-                    placeholder={t(locale, "youtubeLinkPlaceholder")}
-                    className="h-8 text-base sm:text-xs"
-                  />
-                  <Input
-                    value={subTiktokUrl}
-                    onChange={(e) => setSubTiktokUrl(e.target.value)}
-                    placeholder={t(locale, "tiktokLinkPlaceholder")}
-                    className="h-8 text-base sm:text-xs"
-                  />
+                  {(
+                    [
+                      {
+                        platform: "facebook" as const,
+                        value: subFacebookUrl,
+                        placeholder: t(locale, "facebookLinkPlaceholder"),
+                      },
+                      {
+                        platform: "youtube" as const,
+                        value: subYoutubeUrl,
+                        placeholder: t(locale, "youtubeLinkPlaceholder"),
+                      },
+                      {
+                        platform: "tiktok" as const,
+                        value: subTiktokUrl,
+                        placeholder: t(locale, "tiktokLinkPlaceholder"),
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const st = socialCheckStatus[item.platform]
+                    return (
+                      <div key={item.platform} className="min-w-0 space-y-1">
+                        <Input
+                          value={item.value}
+                          onChange={(e) => handleSocialChange(item.platform, e.target.value)}
+                          onPaste={(e) => handleSocialPaste(item.platform, e)}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() && st.state !== "ok") {
+                              void runSocialReelsVerification(item.platform, e.target.value)
+                            }
+                          }}
+                          placeholder={item.placeholder}
+                          aria-invalid={st.state === "error"}
+                          className={`h-8 text-base sm:text-xs ${
+                            st.state === "ok"
+                              ? "border-emerald-500/60 focus-visible:ring-emerald-500/30"
+                              : st.state === "error"
+                                ? "border-destructive focus-visible:ring-destructive/30"
+                                : ""
+                          }`}
+                        />
+                        {st.state === "checking" && (
+                          <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                            <RefreshCw className="size-2.5 animate-spin" />
+                            <span>{t(locale, "socialCheckingReels")}</span>
+                          </p>
+                        )}
+                        {st.state === "ok" && (
+                          <p className="flex items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                            <Check className="size-2.5" />
+                            <span>{t(locale, "socialReadyReels")}</span>
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
                 <div className="pt-1">
                   <KhmerSongPicker
@@ -5013,6 +5478,344 @@ export function ExplorerPage() {
           )}
         </DialogContent>
       </Dialog>
+      {/* Unplayable Social / Reels Link Popup */}
+      <Dialog
+        open={Boolean(socialPopupAlert)}
+        onOpenChange={(open) => {
+          if (!open) setSocialPopupAlert(null)
+        }}
+      >
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>{t(locale, "socialPopupTitle")}</span>
+            </DialogTitle>
+            <DialogDescription>{t(locale, "socialPopupHint")}</DialogDescription>
+          </DialogHeader>
+
+          {socialPopupAlert && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 font-medium text-destructive">
+                {socialPopupAlert.reason}
+              </div>
+
+              {socialPopupAlert.blockedUrl && (
+                <div className="rounded-xl border bg-muted/50 px-3 py-2 text-[11px] break-all text-muted-foreground">
+                  {socialPopupAlert.blockedUrl}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-3">
+                <p className="font-semibold text-foreground">
+                  {t(locale, "socialExampleLabel")} (
+                  {socialPopupAlert.platform === "youtube"
+                    ? "YouTube"
+                    : socialPopupAlert.platform === "tiktok"
+                      ? "TikTok"
+                      : "Facebook"}
+                  ):
+                </p>
+                <p className="mt-1 font-mono text-[11px] break-all text-muted-foreground">
+                  {getSocialLinkExample(socialPopupAlert.platform)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              className="w-full rounded-full sm:w-auto"
+              onClick={() => setSocialPopupAlert(null)}
+            >
+              {t(locale, "socialClearAndClose")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Offline Map & Data Cache Dialog */}
+      <Dialog open={offlineDialogOpen} onOpenChange={setOfflineDialogOpen}>
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {isOnline ? (
+                <Wifi className="size-4 text-emerald-600" />
+              ) : (
+                <WifiOff className="size-4 text-amber-600" />
+              )}
+              <span>{t(locale, "offlineMapTitle")}</span>
+            </DialogTitle>
+            <DialogDescription>{t(locale, "offlineMapDesc")}</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="rounded-2xl border border-border/70 bg-muted/30 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold">{t(locale, "offlineDataTitle")}</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {(bundle?.checkpoints.length ?? 0).toLocaleString()} {t(locale, "checkpoints")} ·{" "}
+                    {(bundle?.safety_zones.length ?? 0).toLocaleString()} {t(locale, "zones")}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {t(locale, "offlineSynced")}: {formatRelativeSyncTime(bundle?.synced_at, locale)}
+                    {bundle?.is_demo ? " (Demo)" : ""}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 rounded-full text-xs"
+                  disabled={!isOnline || isFetching}
+                  onClick={() => void refetchBundle()}
+                >
+                  <RefreshCw className={`mr-1.5 size-3.5 ${isFetching ? "animate-spin" : ""}`} />
+                  {isFetching ? t(locale, "offlineSyncing") : t(locale, "offlineSyncNow")}
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-2xl border border-border/70 bg-muted/30 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold">{t(locale, "offlineTilesTitle")}</p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {offlineTileStats.tileCount.toLocaleString()} {t(locale, "offlineTilesCount")} (
+                    {(offlineTileStats.approxBytes / (1024 * 1024)).toFixed(1)} MB)
+                  </p>
+                </div>
+                {offlineTileStats.tileCount > 0 && !tileDownloading && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 rounded-full px-2.5 text-[11px] text-destructive hover:text-destructive"
+                    onClick={() => void handleClearOfflineTiles()}
+                  >
+                    <Trash2 className="mr-1 size-3" />
+                    {t(locale, "offlineClearTiles")}
+                  </Button>
+                )}
+              </div>
+
+              <div className="space-y-2 border-t border-border/50 pt-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">
+                      {t(locale, "offlineScopeLabel")}
+                    </Label>
+                    <Select
+                      value={offlineScope}
+                      onValueChange={(v) => setOfflineScope(v as OfflinePackScope)}
+                      disabled={tileDownloading}
+                    >
+                      <SelectTrigger className="h-8 w-full text-xs">
+                        <SelectValue>
+                          <span className="truncate">
+                            {offlineScope === "country_standard"
+                              ? t(locale, "offlineScopeCountryStandard")
+                              : offlineScope === "country_detailed"
+                                ? t(locale, "offlineScopeCountryDetailed")
+                                : offlineScope === "province"
+                                  ? t(locale, "offlineScopeProvince")
+                                  : t(locale, "offlineScopeViewport")}
+                          </span>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="country_standard">
+                          {t(locale, "offlineScopeCountryStandard")}
+                        </SelectItem>
+                        <SelectItem value="country_detailed">
+                          {t(locale, "offlineScopeCountryDetailed")}
+                        </SelectItem>
+                        <SelectItem value="province">
+                          {t(locale, "offlineScopeProvince")}
+                        </SelectItem>
+                        <SelectItem value="viewport">
+                          {t(locale, "offlineScopeViewport")}
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">
+                      {t(locale, "offlineStyleLabel")}
+                    </Label>
+                    <Select
+                      value={offlinePackStyle}
+                      onValueChange={(v) => setOfflinePackStyle(v as MapStyleId)}
+                      disabled={tileDownloading}
+                    >
+                      <SelectTrigger className="h-8 w-full text-xs">
+                        <SelectValue>
+                          <span className="truncate">
+                            {MAP_STYLES.find((s) => s.id === offlinePackStyle)?.label ??
+                              offlinePackStyle}
+                          </span>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {MAP_STYLES.map((st) => (
+                          <SelectItem key={st.id} value={st.id}>
+                            {st.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {offlineScope === "province" && (
+                  <div className="space-y-1">
+                    <Label className="text-[11px] text-muted-foreground">
+                      {t(locale, "province")}
+                    </Label>
+                    <Select
+                      value={offlinePackProvince}
+                      onValueChange={(v) => setOfflinePackProvince(v as Province)}
+                      disabled={tileDownloading}
+                    >
+                      <SelectTrigger className="h-8 w-full text-xs">
+                        <SelectValue>
+                          <span className="truncate">
+                            {(() => {
+                              const found = PROVINCES.find((p) => p.value === offlinePackProvince)
+                              return found
+                                ? locale === "km"
+                                  ? found.km
+                                  : found.label
+                                : offlinePackProvince
+                            })()}
+                          </span>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PROVINCES.map((p) => (
+                          <SelectItem key={p.value} value={p.value}>
+                            {locale === "km" ? p.km : p.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                  <span>{t(locale, "offlineEstimatedSize")}</span>
+                  <span className="font-medium text-foreground">
+                    ~{estimatedPackTiles.toLocaleString()} {t(locale, "offlineTilesCount")} (
+                    {(estimatePackBytes(estimatedPackTiles) / (1024 * 1024)).toFixed(1)} MB)
+                  </span>
+                </div>
+
+                {(offlineScope === "country_standard" || offlineScope === "country_detailed") && (
+                  <p className="text-[10.5px] leading-snug text-muted-foreground">
+                    {t(locale, "offlineOverzoomHint")}
+                  </p>
+                )}
+              </div>
+
+              {savedOfflinePacks.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1 border-t border-border/50 pt-2">
+                  <span className="mr-1 text-[10.5px] font-medium text-muted-foreground">
+                    {t(locale, "offlineSavedPacks")}:
+                  </span>
+                  {savedOfflinePacks.slice(0, 4).map((pack) => {
+                    const stLabel =
+                      MAP_STYLES.find((s) => s.id === pack.styleId)?.label ?? pack.styleId
+                    const scopeLabel =
+                      pack.scope === "country_standard" || pack.scope === "country_detailed"
+                        ? locale === "km"
+                          ? "កម្ពុជា"
+                          : "Cambodia"
+                        : pack.scope === "province" && pack.province
+                          ? PROVINCES.find((p) => p.value === pack.province)?.label ?? pack.province
+                          : locale === "km"
+                            ? "តំបន់ផែនទី"
+                            : "Area"
+                    return (
+                      <Badge key={pack.id} variant="secondary" className="text-[10px] font-normal">
+                        {scopeLabel} · {stLabel}
+                      </Badge>
+                    )
+                  })}
+                </div>
+              )}
+
+              {tileDownloading && tileDownloadProgress && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span>{t(locale, "offlineDownloading")}</span>
+                    <span>
+                      {tileDownloadProgress.completed} / {tileDownloadProgress.total}
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full bg-primary transition-all duration-150"
+                      style={{
+                        width: `${
+                          tileDownloadProgress.total > 0
+                            ? Math.round(
+                                (tileDownloadProgress.completed / tileDownloadProgress.total) * 100
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {tileDownloadNotice && (
+                <p className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  {tileDownloadNotice}
+                </p>
+              )}
+
+              <div className="flex items-center gap-2">
+                {tileDownloading ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full rounded-full text-xs"
+                    onClick={handleCancelOfflineDownload}
+                  >
+                    {t(locale, "offlineCancelDownload")}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="w-full rounded-full text-xs"
+                    disabled={!isOnline}
+                    onClick={() => void handleDownloadOfflineArea()}
+                  >
+                    <HardDriveDownload className="mr-1.5 size-3.5" />
+                    {t(locale, "offlineDownloadArea")}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/5 p-3 text-xs">
+              <p className="font-semibold text-emerald-800 dark:text-emerald-300">
+                {t(locale, "offlineTipsTitle")}
+              </p>
+              <p className="mt-1 leading-relaxed text-muted-foreground">
+                {t(locale, "offlineTipsBody")}
+              </p>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Directions Chooser Dialog (On This Web or External Map Apps, One Time or Always) */}
       <Dialog open={directionsDialogOpen} onOpenChange={setDirectionsDialogOpen}>
         <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md">
@@ -5115,7 +5918,7 @@ export function ExplorerPage() {
             onClose={() => setReelsOpen(false)}
             onSelectOnMap={(cp) => {
               setSelectedCheckpoint(cp)
-              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: SELECTED_POINT_ZOOM })
               setMobileView("map")
             }}
             onNavigateToPlace={(cp) => {

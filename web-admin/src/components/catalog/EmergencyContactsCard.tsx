@@ -110,7 +110,7 @@ export function EmergencyContactsCard({
   locale = "en",
   onAction,
 }: EmergencyContactsCardProps) {
-  const [showAdminList, setShowAdminList] = useState(true)
+  const [showAdminList, setShowAdminList] = useState(false)
   const isKm = locale === "km"
 
   const provinceObj = province ? PROVINCES.find((p) => p.value === province) : undefined
@@ -162,43 +162,43 @@ export function EmergencyContactsCard({
       )}
 
       {/* Cambodia 24/7 Emergency & Public Administration Hotlines */}
-      <Card className="border-border/70 bg-muted/20">
-        <CardHeader className="pb-2">
+      <Card className="gap-2 border-border/70 bg-muted/20 py-2.5">
+        <CardHeader className="px-3 py-0 pb-0.5">
           <div className="flex items-center justify-between gap-2">
-            <CardTitle className="flex items-center gap-2 text-xs font-semibold tracking-wide text-foreground">
-              <PhoneCall className="size-3.5 text-red-500" />
-              <span>
+            <CardTitle className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-foreground">
+              <PhoneCall className="size-3 shrink-0 text-red-500" />
+              <span className="truncate">
                 {isKm
-                  ? "លេខទំនាក់ទំនងបន្ទាន់ និងរដ្ឋបាលចាំបាច់"
-                  : "Emergency & Public Administration Contacts"}
+                  ? "លេខបន្ទាន់ និងរដ្ឋបាលសាធារណៈ"
+                  : "Emergency & Public Admin Contacts"}
               </span>
             </CardTitle>
             {provinceLabel && (
-              <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9.5px] font-medium text-muted-foreground">
                 {provinceLabel}
               </span>
             )}
           </div>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-2 px-3 py-0">
           {/* 24/7 Emergency Quick-Dial 2x2 Grid */}
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1">
             {EMERGENCY_HOTLINES.map((item) => (
               <button
                 key={item.phone}
                 type="button"
                 onClick={() => dial(item.phone)}
-                className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-red-500/20 bg-red-500/8 px-2.5 py-2 text-left transition hover:bg-red-500/15"
+                className="flex cursor-pointer items-center justify-between gap-1.5 rounded-lg border border-red-500/20 bg-red-500/8 px-2 py-1.5 text-left transition hover:bg-red-500/15"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-foreground">
+                  <p className="truncate text-[11px] leading-tight font-semibold text-foreground">
                     {isKm ? item.km : item.en}
                   </p>
-                  <p className="truncate text-[10px] text-muted-foreground">
+                  <p className="truncate text-[9.5px] leading-tight text-muted-foreground">
                     {isKm ? item.subKm : item.subEn}
                   </p>
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white shadow-xs">
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
                   <PhoneCall className="size-2.5" />
                   {item.phone}
                 </span>
@@ -206,36 +206,38 @@ export function EmergencyContactsCard({
             ))}
           </div>
 
-          {/* Public Administration & Essential Services */}
-          <div className="space-y-1.5">
+          {/* Public Administration & Essential Services (hidden by default) */}
+          <div className="space-y-1">
             <button
               type="button"
               onClick={() => setShowAdminList((v) => !v)}
-              className="flex w-full cursor-pointer items-center justify-between rounded-lg px-1 py-0.5 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground"
+              className="flex w-full cursor-pointer items-center justify-between rounded-lg border border-border/60 bg-background/70 px-2 py-1 text-[10.5px] font-medium text-muted-foreground transition hover:text-foreground"
             >
-              <span className="flex items-center gap-1.5">
-                <Building2 className="size-3.5 text-blue-500" />
-                {isKm
-                  ? "លេខទំនាក់ទំនងការងាររដ្ឋបាល និងសេវាសាធារណៈ"
-                  : "Public Administration & Essential Services"}
+              <span className="flex min-w-0 items-center gap-1.5">
+                <Building2 className="size-3 shrink-0 text-blue-500" />
+                <span className="truncate">
+                  {isKm
+                    ? "រដ្ឋបាល និងសេវាសាធារណៈ"
+                    : "Public Administration & Services"}
+                </span>
               </span>
               <ChevronDown
-                className={`size-3.5 transition-transform ${showAdminList ? "rotate-180" : ""}`}
+                className={`size-3 shrink-0 transition-transform ${showAdminList ? "rotate-180" : ""}`}
               />
             </button>
 
             {showAdminList && (
-              <div className="space-y-1.5">
+              <div className="space-y-1 pt-0.5">
                 {ADMIN_HOTLINES.map((item) => (
                   <div
                     key={item.phone}
-                    className="flex items-center justify-between gap-2 rounded-xl bg-background/80 px-2.5 py-1.5 ring-1 ring-border/70"
+                    className="flex items-center justify-between gap-2 rounded-lg bg-background/80 px-2 py-1 ring-1 ring-border/70"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-medium text-foreground">
+                      <p className="truncate text-[11px] font-medium text-foreground">
                         {isKm ? item.km : item.en}
                       </p>
-                      <p className="truncate text-[10.5px] text-muted-foreground">
+                      <p className="truncate text-[9.5px] text-muted-foreground">
                         {isKm ? item.subKm : item.subEn}
                       </p>
                     </div>
@@ -243,10 +245,10 @@ export function EmergencyContactsCard({
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 shrink-0 rounded-full px-2.5 text-[11px] font-semibold"
+                      className="h-6 shrink-0 rounded-full px-2 text-[10.5px] font-semibold"
                       onClick={() => dial(item.phone)}
                     >
-                      <PhoneCall className="mr-1 size-3 text-emerald-500" />
+                      <PhoneCall className="mr-1 size-2.5 text-emerald-500" />
                       {item.phone.length <= 4 ? item.phone : t(locale, "call")}
                     </Button>
                   </div>

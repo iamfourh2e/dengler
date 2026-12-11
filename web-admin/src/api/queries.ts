@@ -1,4 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { getCachedMapBundleSync } from "@/lib/offline-map-store"
 import { api } from "./client"
 import { DEMO_MAP_BUNDLE } from "./demo-data"
 import type {
@@ -57,10 +58,20 @@ export function useMe() {
 }
 
 export function useMapBundle(province?: Province) {
+  const initialCached = getCachedMapBundleSync(province)
   return useQuery({
     queryKey: queryKeys.mapBundle(province),
     queryFn: () => api.getMapBundle(province),
+    initialData: initialCached
+      ? {
+          ...initialCached,
+          is_offline_cache: typeof navigator !== "undefined" && navigator.onLine === false,
+        }
+      : undefined,
+    initialDataUpdatedAt: initialCached ? 0 : undefined,
+    networkMode: "offlineFirst",
     staleTime: 30_000,
+    gcTime: 1000 * 60 * 60 * 24,
   })
 }
 

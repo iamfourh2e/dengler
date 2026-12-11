@@ -14,8 +14,9 @@ import (
 )
 
 var (
-	fbShareCanonicalRe = regexp.MustCompile(`^https?://(?:www\.|web\.|m\.)?facebook\.com/([^?#]+/videos/\d+|reel/\d+|watch/?\?v=\d+)`)
-	ttVideoIDRe        = regexp.MustCompile(`/video/(\d+)`)
+	fbShareCanonicalRe = regexp.MustCompile(`^https?://(?:www\.|web\.|m\.)?facebook\.com/([^?#]+/videos/\d+|reel/\d+|reels/\d+|watch/?\?v=\d+)`)
+	ttVideoIDRe        = regexp.MustCompile(`/(?:video|photo)/(\d{6,})`)
+	ytVideoIDRe        = regexp.MustCompile(`^[a-zA-Z0-9_-]{6,}$`)
 	ogMetaRe           = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["'](og:(?:url|title|image|video(?::secure_url)?))["'][^>]+content=["']([^"']+)["']`)
 	ogMetaRevRe        = regexp.MustCompile(`(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](og:(?:url|title|image|video(?::secure_url)?))["']`)
 	canonicalLinkRe    = regexp.MustCompile(`(?is)<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']`)
@@ -24,6 +25,8 @@ var (
 type socialResolveResult struct {
 	ResolvedURL  string `json:"resolved_url"`
 	EmbedURL     string `json:"embed_url"`
+	Playable     bool   `json:"playable"`
+	Reason       string `json:"reason,omitempty"`
 	VideoURL     string `json:"video_url,omitempty"`
 	ThumbnailURL string `json:"thumbnail_url,omitempty"`
 	Title        string `json:"title,omitempty"`
@@ -34,11 +37,52 @@ func isAllowedSocialHost(host string) bool {
 	h := strings.ToLower(strings.TrimPrefix(host, "www."))
 	switch h {
 	case "facebook.com", "web.facebook.com", "m.facebook.com", "fb.watch",
-		"tiktok.com", "m.tiktok.com", "vt.tiktok.com", "vm.tiktok.com":
+		"tiktok.com", "m.tiktok.com", "vt.tiktok.com", "vm.tiktok.com",
+		"youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com":
 		return true
 	default:
 		return false
 	}
+}
+
+func isYouTubeHost(host string) bool {
+	h := strings.ToLower(strings.TrimPrefix(host, "www."))
+	switch h {
+	case "youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com":
+		return true
+	default:
+		return false
+	}
+}
+
+func extractYouTubeID(rawURL string) string {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimPrefix(u.Hostname(), "www."))
+	if host == "youtu.be" {
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(parts) > 0 && ytVideoIDRe.MatchString(parts[0]) {
+			return parts[0]
+		}
+		return ""
+	}
+	if host == "youtube.com" || host == "m.youtube.com" || host == "youtube-nocookie.com" {
+		if v := u.Query().Get("v"); ytVideoIDRe.MatchString(v) {
+			return v
+		}
+		parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+		if len(parts) >= 2 {
+			switch parts[0] {
+			case "shorts", "embed", "live", "v":
+				if ytVideoIDRe.MatchString(parts[1]) {
+					return parts[1]
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func buildSocialEmbedURL(rawURL string) string {
@@ -47,9 +91,16 @@ func buildSocialEmbedURL(rawURL string) string {
 		return ""
 	}
 	host := strings.ToLower(strings.TrimPrefix(u.Hostname(), "www."))
+	if isYouTubeHost(host) {
+		if id := extractYouTubeID(rawURL); id != "" {
+			return "https://www.youtube.com/embed/" + url.PathEscape(id)
+		}
+		return ""
+	}
 	if host == "facebook.com" || host == "web.facebook.com" || host == "m.facebook.com" || host == "fb.watch" {
 		canonical := strings.Replace(rawURL, "web.facebook.com", "www.facebook.com", 1)
 		canonical = strings.Replace(canonical, "m.facebook.com", "www.facebook.com", 1)
+		canonical = strings.Replace(canonical, "/reels/", "/reel/", 1)
 		if parsed, pErr := url.Parse(canonical); pErr == nil {
 			v := parsed.Query().Get("v")
 			parsed.RawQuery = ""
@@ -69,7 +120,7 @@ func buildSocialEmbedURL(rawURL string) string {
 	}
 	if host == "tiktok.com" || host == "m.tiktok.com" {
 		if m := ttVideoIDRe.FindStringSubmatch(u.Path); len(m) == 2 {
-			return "https://www.tiktok.com/embed/v2/" + m[1]
+			return "https://www.tiktok.com/player/v1/" + m[1]
 		}
 	}
 	return ""
@@ -115,6 +166,52 @@ func extractSocialMeta(body string) (ogURL, title, imageURL, videoURL string) {
 	return ogURL, title, imageURL, videoURL
 }
 
+func resolveYouTubeOEmbed(client *http.Client, req *http.Request, videoID string) socialResolveResult {
+	watchURL := "https://www.youtube.com/watch?v=" + url.QueryEscape(videoID)
+	oembedURL := "https://www.youtube.com/oembed?url=" + url.QueryEscape(watchURL) + "&format=json"
+	out := socialResolveResult{
+		ResolvedURL: watchURL,
+		EmbedURL:    "https://www.youtube.com/embed/" + url.PathEscape(videoID),
+		Playable:    true,
+		expiresAt:   time.Now().Add(30 * time.Minute),
+	}
+	oReq, err := http.NewRequestWithContext(req.Context(), http.MethodGet, oembedURL, nil)
+	if err != nil {
+		return out
+	}
+	resp, doErr := client.Do(oReq)
+	if doErr != nil {
+		// Upstream unreachable: keep structural validity so offline/sandboxed devs aren't blocked.
+		return out
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var meta struct {
+			Title        string `json:"title"`
+			ThumbnailURL string `json:"thumbnail_url"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 64*1024)).Decode(&meta); err == nil {
+			out.Title = meta.Title
+			out.ThumbnailURL = meta.ThumbnailURL
+		}
+		return out
+	case http.StatusUnauthorized, http.StatusForbidden:
+		out.Playable = false
+		out.EmbedURL = ""
+		out.Reason = "Video owner disabled embedding on other websites"
+		return out
+	case http.StatusNotFound, http.StatusBadRequest:
+		out.Playable = false
+		out.EmbedURL = ""
+		out.Reason = "YouTube video is unavailable or private"
+		return out
+	default:
+		return out
+	}
+}
+
 func handleSocialResolveHTTP() http.HandlerFunc {
 	var cacheMu sync.RWMutex
 	cache := make(map[string]socialResolveResult)
@@ -139,10 +236,13 @@ func handleSocialResolveHTTP() http.HandlerFunc {
 		}
 		rawURL := strings.TrimSpace(r.URL.Query().Get("url"))
 		parsed, err := url.Parse(rawURL)
-		port := parsed.Port()
+		port := ""
+		if parsed != nil {
+			port = parsed.Port()
+		}
 		validPort := port == "" || port == "80" || port == "443"
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !validPort || !isAllowedSocialHost(parsed.Hostname()) {
-			writeJSONError(w, http.StatusBadRequest, "valid facebook or tiktok url required")
+		if err != nil || parsed == nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !validPort || !isAllowedSocialHost(parsed.Hostname()) {
+			writeJSONError(w, http.StatusBadRequest, "valid facebook, youtube, or tiktok url required")
 			return
 		}
 
@@ -155,40 +255,63 @@ func handleSocialResolveHTTP() http.HandlerFunc {
 		}
 		cacheMu.RUnlock()
 
-		target := strings.Replace(rawURL, "web.facebook.com", "www.facebook.com", 1)
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "invalid url")
-			return
-		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; DenglerBot/1.0; +https://dengler.app)")
-		req.Header.Set("Accept", "text/html,application/xhtml+xml")
-
-		finalURL := target
-		var title, imageURL, videoURL string
-		if resp, doErr := client.Do(req); doErr == nil {
-			if resp.Request != nil && resp.Request.URL != nil {
-				finalURL = resp.Request.URL.String()
-			}
-			if rawBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 256*1024)); readErr == nil {
-				ogURL, ogTitle, ogImage, ogVideo := extractSocialMeta(string(rawBody))
-				if ogURL != "" && !strings.Contains(ogURL, "/login") && fbShareCanonicalRe.MatchString(ogURL) {
-					finalURL = ogURL
+		var result socialResolveResult
+		if isYouTubeHost(parsed.Hostname()) {
+			if vid := extractYouTubeID(rawURL); vid == "" {
+				result = socialResolveResult{
+					ResolvedURL: rawURL,
+					EmbedURL:    "",
+					Playable:    false,
+					Reason:      "Not a YouTube video or Shorts link",
+					expiresAt:   time.Now().Add(10 * time.Minute),
 				}
-				title = ogTitle
-				imageURL = ogImage
-				videoURL = ogVideo
+			} else {
+				result = resolveYouTubeOEmbed(client, r, vid)
 			}
-			_ = resp.Body.Close()
-		}
+		} else {
+			target := strings.Replace(rawURL, "web.facebook.com", "www.facebook.com", 1)
+			req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, target, nil)
+			if reqErr != nil {
+				writeJSONError(w, http.StatusBadRequest, "invalid url")
+				return
+			}
+			req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; DenglerBot/1.0; +https://dengler.app)")
+			req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
-		result := socialResolveResult{
-			ResolvedURL:  finalURL,
-			EmbedURL:     buildSocialEmbedURL(finalURL),
-			VideoURL:     videoURL,
-			ThumbnailURL: imageURL,
-			Title:        title,
-			expiresAt:    time.Now().Add(30 * time.Minute),
+			finalURL := target
+			var title, imageURL, videoURL string
+			if resp, doErr := client.Do(req); doErr == nil {
+				if resp.Request != nil && resp.Request.URL != nil {
+					finalURL = resp.Request.URL.String()
+				}
+				if rawBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 256*1024)); readErr == nil {
+					ogURL, ogTitle, ogImage, ogVideo := extractSocialMeta(string(rawBody))
+					if ogURL != "" && !strings.Contains(ogURL, "/login") && fbShareCanonicalRe.MatchString(ogURL) {
+						finalURL = ogURL
+					}
+					title = ogTitle
+					imageURL = ogImage
+					videoURL = ogVideo
+				}
+				_ = resp.Body.Close()
+			}
+
+			embedURL := buildSocialEmbedURL(finalURL)
+			playable := embedURL != ""
+			reason := ""
+			if !playable {
+				reason = "Link could not be resolved to an embeddable Reels video"
+			}
+			result = socialResolveResult{
+				ResolvedURL:  finalURL,
+				EmbedURL:     embedURL,
+				Playable:     playable,
+				Reason:       reason,
+				VideoURL:     videoURL,
+				ThumbnailURL: imageURL,
+				Title:        title,
+				expiresAt:    time.Now().Add(30 * time.Minute),
+			}
 		}
 
 		cacheMu.Lock()
@@ -200,7 +323,6 @@ func handleSocialResolveHTTP() http.HandlerFunc {
 					delete(cache, k)
 				}
 			}
-			// If still at capacity, evict an arbitrary entry to keep memory strictly bounded.
 			if len(cache) >= maxSocialCacheEntries {
 				for k := range cache {
 					delete(cache, k)

@@ -285,6 +285,7 @@ func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.H
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
+				w.Header().Set("Access-Control-Expose-Headers", "ETag, Cache-Control")
 			}
 		}
 		if r.Method == http.MethodOptions {

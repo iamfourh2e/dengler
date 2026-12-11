@@ -199,6 +199,7 @@ export interface MapBundle {
   synced_at: string
   etag?: string
   is_demo?: boolean
+  is_offline_cache?: boolean
 }
 
 export interface SubmissionPayload {

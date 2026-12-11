@@ -101,6 +101,49 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
   },
 ]
 
+const SONG_NAME_HASH_PREFIX = "#name="
+
+export function stripSongTitleFragment(songValue: string): string {
+  const idx = songValue.indexOf(SONG_NAME_HASH_PREFIX)
+  return idx >= 0 ? songValue.slice(0, idx) : songValue
+}
+
+export function encodeSongWithTitle(url: string, title: string): string {
+  const base = stripSongTitleFragment(url.trim())
+  const cleanTitle = title.trim()
+  if (!base || !cleanTitle) return base
+  return `${base}${SONG_NAME_HASH_PREFIX}${encodeURIComponent(cleanTitle)}`
+}
+
+export function extractSongTitle(songValue: string | undefined): string {
+  const val = (songValue ?? "").trim()
+  if (!val) return ""
+  const hashIdx = val.indexOf(SONG_NAME_HASH_PREFIX)
+  if (hashIdx >= 0) {
+    const rawTitle = val.slice(hashIdx + SONG_NAME_HASH_PREFIX.length)
+    try {
+      const decoded = decodeURIComponent(rawTitle).trim()
+      if (decoded) return decoded
+    } catch {
+      if (rawTitle.trim()) return rawTitle.trim()
+    }
+  }
+  const cleanUrl = stripSongTitleFragment(val)
+  try {
+    const u = cleanUrl.startsWith("/")
+      ? new URL(cleanUrl, "https://dengler.local")
+      : new URL(cleanUrl)
+    const seg = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? "")
+    const leaf = seg.split("/").filter(Boolean).pop() ?? ""
+    if (leaf && !/^sub-[0-9a-f-]+\.[a-z0-9]+$/i.test(leaf)) {
+      return leaf
+    }
+  } catch {
+    // ignore non-URL
+  }
+  return ""
+}
+
 export function getTrailerSongLabel(songValue: string | undefined, locale: Locale): string {
   const val = (songValue ?? "").trim()
   if (!val) {
@@ -109,6 +152,10 @@ export function getTrailerSongLabel(songValue: string | undefined, locale: Local
   const preset = TRAILER_SONG_PRESETS.find((p) => p.id === val)
   if (preset) {
     return locale === "km" ? preset.labelKm : preset.labelEn
+  }
+  const customTitle = extractSongTitle(val)
+  if (customTitle) {
+    return customTitle
   }
   if (val.startsWith("http://") || val.startsWith("https://") || val.startsWith("/media/")) {
     return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
@@ -216,7 +263,8 @@ export class TrailerAudioPlayer {
       return
     }
     const target = (songValue ?? "").trim()
-    const resolvedTarget = !target || target === "https://" ? "khmer_roneat" : target
+    const cleanTarget = stripSongTitleFragment(target)
+    const resolvedTarget = !cleanTarget || cleanTarget === "https://" ? "khmer_roneat" : cleanTarget
     if (this.activeKey === resolvedTarget && (this.timer !== null || this.htmlAudio !== null)) {
       return
     }

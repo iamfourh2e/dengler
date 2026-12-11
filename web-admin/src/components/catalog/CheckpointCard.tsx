@@ -1,8 +1,9 @@
-import { Bookmark, Clock, ShieldCheck, ThumbsUp, Users } from "lucide-react"
+import { Bookmark, Clock, Navigation, ShieldCheck, ThumbsUp, Users } from "lucide-react"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { API_BASE } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { formatDistanceKm } from "@/lib/geo"
 import { t } from "@/lib/i18n"
 import { CATEGORIES, PROVINCES, formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
@@ -10,6 +11,7 @@ import { SafetyBadge } from "./SafetyBadge"
 export interface CheckpointCardProps {
   checkpoint: Checkpoint
   locale?: Locale
+  distanceKm?: number
   isBookmarked?: boolean
   isSelected?: boolean
   onAction?: (action: "open_checkpoint" | "toggle_bookmark", payload: { id: string }) => void
@@ -19,6 +21,7 @@ export interface CheckpointCardProps {
 export function CheckpointCard({
   checkpoint,
   locale = "en",
+  distanceKm,
   isBookmarked = false,
   isSelected = false,
   onAction,
@@ -120,6 +123,12 @@ export function CheckpointCard({
           <Clock className="size-3" />
           {verifiedDate}
         </Badge>
+        {typeof distanceKm === "number" && Number.isFinite(distanceKm) && (
+          <Badge variant="outline" className="gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+            <Navigation className="size-3" />
+            {formatDistanceKm(distanceKm, locale)}
+          </Badge>
+        )}
       </div>
 
       {checkpoint.safety.summary?.en && (
