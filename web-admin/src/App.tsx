@@ -18,6 +18,25 @@ const queryClient = new QueryClient({
 
 export function App() {
   useEffect(() => {
+    const splash = document.getElementById("app-splash")
+    if (!splash) return
+    const elapsed = typeof performance !== "undefined" ? performance.now() : 0
+    const minDisplayMs = 450
+    const delay = Math.max(0, minDisplayMs - elapsed)
+    let removeTimer: number | undefined
+    const hideTimer = window.setTimeout(() => {
+      splash.classList.add("is-leaving")
+      removeTimer = window.setTimeout(() => {
+        splash.remove()
+      }, 340)
+    }, delay)
+    return () => {
+      window.clearTimeout(hideTimer)
+      if (removeTimer !== undefined) window.clearTimeout(removeTimer)
+    }
+  }, [])
+
+  useEffect(() => {
     initAnalytics()
     trackPageView(window.location.pathname + window.location.search)
     const unsubscribe = router.subscribe("onResolved", (evt) => {

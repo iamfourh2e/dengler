@@ -228,6 +228,91 @@ function loadSvgImage(svg: string, width = 88, height = 108): Promise<HTMLImageE
   })
 }
 
+export const SELECTED_PIN_WIDTH = 62
+export const SELECTED_PIN_HEIGHT = 76
+
+export function buildSelectedCategoryPinElement(
+  category?: CheckpointCategory | string,
+  color = "#2563eb",
+  label = "",
+  isLightMapStyle = false
+): {
+  element: HTMLDivElement
+  pinBody: HTMLDivElement
+  labelEl: HTMLDivElement
+} {
+  const inner = getCategoryInnerPaths(category)
+  const suffix = (category ?? "selected").replace(/[^a-zA-Z0-9_-]/g, "")
+
+  const outer = document.createElement("div")
+  outer.style.position = "relative"
+  outer.style.width = `${SELECTED_PIN_WIDTH}px`
+  outer.style.height = `${SELECTED_PIN_HEIGHT}px`
+  outer.style.cursor = "pointer"
+  outer.style.pointerEvents = "auto"
+  outer.style.zIndex = "6"
+
+  // Soft pulsing ground ring anchored beneath pin tip
+  const pulseRing = document.createElement("div")
+  pulseRing.style.position = "absolute"
+  pulseRing.style.bottom = "2px"
+  pulseRing.style.left = "50%"
+  pulseRing.style.width = "24px"
+  pulseRing.style.height = "11px"
+  pulseRing.style.borderRadius = "9999px"
+  pulseRing.style.border = `2px solid ${color}`
+  pulseRing.style.background = `${color}33`
+  pulseRing.style.pointerEvents = "none"
+  pulseRing.style.transform = "translate(-50%, 50%) scale(0.75)"
+  pulseRing.animate?.(
+    [
+      { transform: "translate(-50%, 50%) scale(0.72)", opacity: 0.78 },
+      { transform: "translate(-50%, 50%) scale(1.95)", opacity: 0 },
+    ],
+    {
+      duration: 1600,
+      iterations: Infinity,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    }
+  )
+  outer.appendChild(pulseRing)
+
+  const pinBody = document.createElement("div")
+  pinBody.style.width = `${SELECTED_PIN_WIDTH}px`
+  pinBody.style.height = `${SELECTED_PIN_HEIGHT}px`
+  pinBody.style.transformOrigin = "50% 100%"
+  pinBody.style.willChange = "transform"
+  pinBody.style.filter = "drop-shadow(0 6px 14px rgba(0,0,0,0.42))"
+  pinBody.innerHTML = buildApplePinSvg(
+    inner,
+    color,
+    SELECTED_PIN_WIDTH,
+    SELECTED_PIN_HEIGHT,
+    `sel-${suffix}`
+  )
+  outer.appendChild(pinBody)
+
+  const labelEl = document.createElement("div")
+  labelEl.style.position = "absolute"
+  labelEl.style.top = "calc(100% + 2px)"
+  labelEl.style.left = "50%"
+  labelEl.style.transform = "translateX(-50%)"
+  labelEl.style.whiteSpace = "nowrap"
+  labelEl.style.fontSize = "14px"
+  labelEl.style.fontWeight = "700"
+  labelEl.style.lineHeight = "1.2"
+  labelEl.style.letterSpacing = "-0.01em"
+  labelEl.style.color = color
+  labelEl.style.pointerEvents = "none"
+  labelEl.style.textShadow = isLightMapStyle
+    ? "0 0 3px rgba(255,255,255,0.97), 0 0 6px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.95)"
+    : "0 0 3px rgba(15,23,42,0.96), 0 1px 4px rgba(15,23,42,0.92), 0 0 6px rgba(15,23,42,0.88)"
+  labelEl.textContent = label
+  outer.appendChild(labelEl)
+
+  return { element: outer, pinBody, labelEl }
+}
+
 export function buildCategoryPinElement(
   category?: CheckpointCategory | string,
   color = "#2563eb",

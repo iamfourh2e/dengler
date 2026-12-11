@@ -15,7 +15,25 @@ import type {
   UserProfile,
 } from "./types"
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8080"
+function resolveApiBase(): string {
+  const configured = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8080").trim()
+  if (typeof window === "undefined") return configured
+  try {
+    const u = new URL(configured)
+    const isConfiguredLoopback = u.hostname === "localhost" || u.hostname === "127.0.0.1"
+    const currentHost = window.location.hostname
+    const isCurrentLoopback = currentHost === "localhost" || currentHost === "127.0.0.1"
+    if (isConfiguredLoopback && currentHost && !isCurrentLoopback) {
+      u.hostname = currentHost
+      return u.toString().replace(/\/$/, "")
+    }
+  } catch {
+    // keep configured URL as-is
+  }
+  return configured
+}
+
+export const API_BASE = resolveApiBase()
 
 export class ApiError extends Error {
   status: number

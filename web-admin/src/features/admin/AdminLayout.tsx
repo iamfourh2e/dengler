@@ -38,7 +38,7 @@ export function AdminLayout() {
 
   if (isLoading) {
     return (
-      <div className="flex h-screen items-center justify-center text-sm text-muted-foreground">
+      <div className="flex h-dvh items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-sm text-muted-foreground">
         Checking session...
       </div>
     )
@@ -46,7 +46,7 @@ export function AdminLayout() {
 
   if (!isAuthorized) {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+      <div className="flex h-dvh flex-col items-center justify-center gap-4 p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center">
         <h2 className="text-lg font-semibold">Authorized Reviewer or Admin Required</h2>
         <p className="max-w-sm text-sm text-muted-foreground">
           Please sign in with an <code>APPROVER</code> or <code>ADMIN</code> account to access the Dengler operations console.
@@ -67,7 +67,7 @@ export function AdminLayout() {
 
   return (
     <div className="grid min-h-dvh grid-cols-1 bg-background md:grid-cols-[240px_1fr] lg:grid-cols-[260px_1fr]">
-      <aside className="flex flex-col border-b bg-card/60 p-3 md:border-r md:border-b-0 md:p-4">
+      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))] md:pr-4">
         <div className="flex items-center justify-between gap-2.5 px-1 py-1 md:px-2">
           <div className="flex items-center gap-2.5">
             <img
@@ -184,7 +184,7 @@ export function AdminLayout() {
         </div>
       </aside>
 
-      <main className="min-w-0 p-3 sm:p-4 md:p-6">
+      <main className="min-w-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pt-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:p-6 md:pt-[max(1.5rem,env(safe-area-inset-top))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pr-[max(1.5rem,env(safe-area-inset-right))]">
         <Outlet />
       </main>
     </div>
