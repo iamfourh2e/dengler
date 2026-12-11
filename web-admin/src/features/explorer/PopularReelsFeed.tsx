@@ -1013,6 +1013,8 @@ export function PopularReelsFeed({
   const [commentTarget, setCommentTarget] = useState<Checkpoint | null>(null)
   const [commentDraft, setCommentDraft] = useState("")
   const [replyTarget, setReplyTarget] = useState<{ id: string; userName: string } | null>(null)
+  const [showAllCommentsForId, setShowAllCommentsForId] = useState<string | null>(null)
+  const [expandedReplyIds, setExpandedReplyIds] = useState<Record<string, boolean>>({})
   const [muted, setMuted] = useState(true)
   const [embedVideoActive, setEmbedVideoActive] = useState(false)
   const [cleanFullscreen, setCleanFullscreen] = useState(false)
@@ -1496,11 +1498,23 @@ export function PopularReelsFeed({
                   <p className="max-w-[240px] text-xs text-muted-foreground">{t(locale, "noCommentsYet")}</p>
                 </div>
               ) : (
-                comments
-                  .filter((c) => !c.parent_id)
-                  .map((c) => {
-                    const replies = comments.filter((r) => r.parent_id === c.id)
-                    return (
+                (() => {
+                  const COMMENTS_PREVIEW_LIMIT = 4
+                  const REPLIES_PREVIEW_LIMIT = 2
+                  const topLevelComments = comments.filter((c) => !c.parent_id)
+                  const isShowingAllComments = showAllCommentsForId === commentTarget.id
+                  const visibleTopLevelComments = isShowingAllComments
+                    ? topLevelComments
+                    : topLevelComments.slice(0, COMMENTS_PREVIEW_LIMIT)
+                  return (
+                    <>
+                      {visibleTopLevelComments.map((c) => {
+                        const replies = comments.filter((r) => r.parent_id === c.id)
+                        const repliesExpanded = Boolean(expandedReplyIds[c.id])
+                        const visibleReplies = repliesExpanded
+                          ? replies
+                          : replies.slice(0, REPLIES_PREVIEW_LIMIT)
+                        return (
                       <div key={c.id} className="space-y-2.5">
                         <div className="flex items-start gap-2.5">
                           {c.user_avatar ? (
@@ -1540,7 +1554,7 @@ export function PopularReelsFeed({
 
                         {replies.length > 0 && (
                           <div className="ml-4 space-y-2.5 border-l-2 border-border/60 pl-3.5">
-                            {replies.map((r) => (
+                            {visibleReplies.map((r) => (
                               <div key={r.id} className="flex items-start gap-2">
                                 {r.user_avatar ? (
                                   <img
@@ -1565,11 +1579,47 @@ export function PopularReelsFeed({
                                 </div>
                               </div>
                             ))}
+                            {replies.length > REPLIES_PREVIEW_LIMIT && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedReplyIds((prev) => ({
+                                    ...prev,
+                                    [c.id]: !prev[c.id],
+                                  }))
+                                }
+                                className="cursor-pointer text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                              >
+                                {repliesExpanded
+                                  ? t(locale, "hideReplies")
+                                  : `${t(locale, "viewMoreReplies")} (${replies.length - REPLIES_PREVIEW_LIMIT})`}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
                     )
-                  })
+                  })}
+                      {topLevelComments.length > COMMENTS_PREVIEW_LIMIT && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 w-full rounded-full text-xs font-medium"
+                          onClick={() =>
+                            setShowAllCommentsForId((prev) =>
+                              prev === commentTarget.id ? null : commentTarget.id
+                            )
+                          }
+                        >
+                          {isShowingAllComments
+                            ? t(locale, "showLessComments")
+                            : `${t(locale, "showAllComments")} (${topLevelComments.length})`}
+                        </Button>
+                      )}
+                    </>
+                  )
+                })()
               )}
             </div>
 
@@ -1608,6 +1658,9 @@ export function PopularReelsFeed({
                   },
                   {
                     onSuccess: () => {
+                      if (replyTarget?.id) {
+                        setExpandedReplyIds((prev) => ({ ...prev, [replyTarget.id]: true }))
+                      }
                       setCommentDraft("")
                       setReplyTarget(null)
                     },

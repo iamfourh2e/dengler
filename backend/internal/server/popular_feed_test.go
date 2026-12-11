@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -97,6 +98,53 @@ func TestPopularFeedRankingAndActions(t *testing.T) {
 	}
 	if resp.Items[0].Stats.ViewCount != 3 || resp.Items[0].Stats.NavStartCount != 1 {
 		t.Fatalf("unexpected stats on cp2: %+v", resp.Items[0].Stats)
+	}
+
+	// Unauthenticated rate must fail with 401
+	unauthRateReq := httptest.NewRequest(http.MethodPost, "/v1/popular-feed/"+cp2.ID+"/rate", bytes.NewBufferString(`{"score":5}`))
+	unauthRateRec := httptest.NewRecorder()
+	handler(unauthRateRec, unauthRateReq)
+	if unauthRateRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated rate, got %d", unauthRateRec.Code)
+	}
+
+	// Authenticated user rates 4, then updates to 5
+	authRes, err := authSvc.GuestSignIn(ctx, "Tester", "dev-rate-1", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("guest sign-in: %v", err)
+	}
+	for _, wantScore := range []int{4, 5} {
+		rateReq := httptest.NewRequest(http.MethodPost, "/v1/popular-feed/"+cp2.ID+"/rate", bytes.NewBufferString(`{"score":`+string(rune('0'+wantScore))+`}`))
+		rateReq.Header.Set("Authorization", "Bearer "+authRes.AccessToken)
+		rateRec := httptest.NewRecorder()
+		handler(rateRec, rateReq)
+		if rateRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 on rate, got %d: %s", rateRec.Code, rateRec.Body.String())
+		}
+	}
+
+	if _, err := cpSvc.Confirm(ctx, cp2.ID, authRes.User.ID); err != nil {
+		t.Fatalf("confirm cp2: %v", err)
+	}
+
+	getRatingReq := httptest.NewRequest(http.MethodGet, "/v1/popular-feed/"+cp2.ID+"/rating", nil)
+	getRatingReq.Header.Set("Authorization", "Bearer "+authRes.AccessToken)
+	getRatingRec := httptest.NewRecorder()
+	handler(getRatingRec, getRatingReq)
+	if getRatingRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on get rating, got %d", getRatingRec.Code)
+	}
+	var rBody struct {
+		AverageRating float64 `json:"average_rating"`
+		RatingCount   int64   `json:"rating_count"`
+		UserRating    int     `json:"user_rating"`
+		UserConfirmed bool    `json:"user_confirmed"`
+	}
+	if err := json.NewDecoder(getRatingRec.Body).Decode(&rBody); err != nil {
+		t.Fatalf("decode rating: %v", err)
+	}
+	if rBody.AverageRating != 5 || rBody.RatingCount != 1 || rBody.UserRating != 5 || !rBody.UserConfirmed {
+		t.Fatalf("unexpected rating result: %+v", rBody)
 	}
 	_ = cp1
 }

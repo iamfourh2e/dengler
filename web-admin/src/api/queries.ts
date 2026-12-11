@@ -19,6 +19,8 @@ export const queryKeys = {
   me: ["auth", "me"] as const,
   users: ["admin", "users"] as const,
   comments: (checkpointId: string) => ["checkpoint-comments", checkpointId] as const,
+  rating: (checkpointId: string, userId?: string) =>
+    ["checkpoint-rating", checkpointId, userId ?? "anon"] as const,
   mapBundle: (province?: Province) => ["map-bundle", province ?? "ALL"] as const,
   checkpoints: (params?: { search?: string; province?: Province; pageSize?: number; pageToken?: string }) =>
     [
@@ -205,9 +207,10 @@ export function useConfirmCheckpoint() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: (id: string) => api.confirmCheckpoint(id),
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
       void qc.invalidateQueries({ queryKey: ["map-bundle"] })
       void qc.invalidateQueries({ queryKey: ["checkpoints"] })
+      void qc.invalidateQueries({ queryKey: ["checkpoint-rating", id] })
     },
   })
 }
@@ -364,6 +367,34 @@ export function useTogglePopularLike() {
   return useMutation({
     mutationFn: (checkpointId: string) => api.togglePopularLike(checkpointId),
     onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["popular-feed"] })
+    },
+  })
+}
+
+export function useCheckpointRating(checkpointId?: string, userId?: string) {
+  return useQuery({
+    queryKey: queryKeys.rating(checkpointId ?? "", userId),
+    queryFn: () => api.getCheckpointRating(checkpointId!),
+    enabled: Boolean(checkpointId),
+    staleTime: 30_000,
+  })
+}
+
+export function useRateCheckpoint() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ checkpointId, score }: { checkpointId: string; score: number }) =>
+      api.rateCheckpoint(checkpointId, score),
+    onSuccess: (data, vars) => {
+      qc.setQueriesData<import("./types").CheckpointRatingSummary>(
+        { queryKey: ["checkpoint-rating", vars.checkpointId] },
+        (prev) => ({
+          ...prev,
+          ...data,
+          user_confirmed: data.user_confirmed ?? prev?.user_confirmed,
+        })
+      )
       void qc.invalidateQueries({ queryKey: ["popular-feed"] })
     },
   })

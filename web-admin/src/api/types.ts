@@ -350,8 +350,17 @@ export interface PopularFeedStats {
   nav_start_count: number
   confirm_count: number
   is_liked: boolean
+  average_rating?: number
+  rating_count?: number
   popularity_score: number
   distance_m?: number
+}
+
+export interface CheckpointRatingSummary {
+  average_rating: number
+  rating_count: number
+  user_rating: number
+  user_confirmed?: boolean
 }
 
 export interface PopularFeedItem {

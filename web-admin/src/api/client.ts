@@ -550,6 +550,24 @@ export const api = {
     })
   },
 
+  async getCheckpointRating(checkpointId: string): Promise<import("./types").CheckpointRatingSummary> {
+    try {
+      return await request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/rating`)
+    } catch {
+      return { average_rating: 0, rating_count: 0, user_rating: 0, user_confirmed: false }
+    }
+  },
+
+  async rateCheckpoint(
+    checkpointId: string,
+    score: number
+  ): Promise<import("./types").CheckpointRatingSummary> {
+    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/rate`, {
+      method: "POST",
+      body: JSON.stringify({ score }),
+    })
+  },
+
   async getAutoApproveSetting(): Promise<{ auto_approve: boolean }> {
     return request("/v1/admin/auto-approve")
   },

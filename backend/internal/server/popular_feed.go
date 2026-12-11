@@ -22,6 +22,8 @@ type popularFeedStats struct {
 	NavStartCount   int64    `json:"nav_start_count"`
 	ConfirmCount    int32    `json:"confirm_count"`
 	IsLiked         bool     `json:"is_liked"`
+	AverageRating   float64  `json:"average_rating"`
+	RatingCount     int64    `json:"rating_count"`
 	PopularityScore float64  `json:"popularity_score"`
 	DistanceM       *float64 `json:"distance_m,omitempty"`
 }
@@ -117,12 +119,15 @@ func handlePopularFeedHTTP(cpSvc *checkpoint.Service, popRepo popularity.Reposit
 			scored := make([]scoredCheckpoint, 0, len(list))
 			for _, cp := range list {
 				eng := engMap[cp.ID]
-				var viewCount, likeCount, navCount int64
+				var viewCount, likeCount, navCount, ratingCount int64
+				var avgRating float64
 				isLiked := false
 				if eng != nil {
 					viewCount = eng.ViewCount
 					likeCount = eng.LikeCount
 					navCount = eng.NavStartCount
+					ratingCount = eng.RatingCount
+					avgRating = eng.AverageRating()
 					if currentUserID != "" {
 						isLiked = slices.Contains(eng.LikedUserIDs, currentUserID)
 					}
@@ -153,6 +158,8 @@ func handlePopularFeedHTTP(cpSvc *checkpoint.Service, popRepo popularity.Reposit
 						NavStartCount:   navCount,
 						ConfirmCount:    cp.Safety.ConfirmCount,
 						IsLiked:         isLiked,
+						AverageRating:   avgRating,
+						RatingCount:     ratingCount,
 						PopularityScore: math.Round(score*100) / 100,
 						DistanceM:       distPtr,
 					},
@@ -210,19 +217,60 @@ func handlePopularFeedHTTP(cpSvc *checkpoint.Service, popRepo popularity.Reposit
 			return
 		}
 
-		// Action endpoints: POST /v1/popular-feed/{checkpoint_id}/{view|like|nav-start}
+		// Action endpoints: GET /v1/popular-feed/{checkpoint_id}/rating, POST /v1/popular-feed/{checkpoint_id}/{view|like|nav-start|rate}
 		parts := strings.Split(rest, "/")
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			writeJSONError(w, http.StatusBadRequest, "invalid popular feed path")
 			return
 		}
+		checkpointID := parts[0]
+		action := parts[1]
+
+		if action == "rating" {
+			if r.Method != http.MethodGet {
+				writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+				return
+			}
+			var cp *checkpoint.Checkpoint
+			if cpSvc != nil {
+				loaded, err := cpSvc.GetByID(r.Context(), checkpointID, false)
+				if err != nil {
+					writeJSONError(w, http.StatusNotFound, "checkpoint not found")
+					return
+				}
+				cp = loaded
+			}
+			currentUserID := ""
+			if authSvc != nil {
+				if p, status, _ := requireAuthHTTP(r, authSvc); status == http.StatusOK && p != nil {
+					currentUserID = p.UserID
+				}
+			}
+			userConfirmed := currentUserID != "" && cp != nil && slices.Contains(cp.Safety.ConfirmedByUserIDs, currentUserID)
+			engMap, err := popRepo.GetMap(r.Context(), []string{checkpointID})
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to load rating")
+				return
+			}
+			eng := engMap[checkpointID]
+			var count int64
+			if eng != nil {
+				count = eng.RatingCount
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"average_rating": eng.AverageRating(),
+				"rating_count":   count,
+				"user_rating":    eng.UserScore(currentUserID),
+				"user_confirmed": userConfirmed,
+			})
+			return
+		}
+
 		if r.Method != http.MethodPost {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-
-		checkpointID := parts[0]
-		action := parts[1]
 
 		if cpSvc != nil {
 			if _, err := cpSvc.GetByID(r.Context(), checkpointID, false); err != nil {
@@ -255,6 +303,34 @@ func handlePopularFeedHTTP(cpSvc *checkpoint.Service, popRepo popularity.Reposit
 				"view_count":      eng.ViewCount,
 				"like_count":      eng.LikeCount,
 				"nav_start_count": eng.NavStartCount,
+			})
+		case "rate":
+			if authSvc == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "auth unavailable")
+				return
+			}
+			p, status, msg := requireAuthHTTP(r, authSvc)
+			if status != http.StatusOK {
+				writeJSONError(w, status, msg)
+				return
+			}
+			var body struct {
+				Score int `json:"score"`
+			}
+			if err := decodeJSONBody(w, r, &body); err != nil || body.Score < 1 || body.Score > 5 {
+				writeJSONError(w, http.StatusBadRequest, "score must be an integer between 1 and 5")
+				return
+			}
+			eng, err := popRepo.SetRating(r.Context(), checkpointID, p.UserID, body.Score)
+			if err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "failed to save rating")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"average_rating": eng.AverageRating(),
+				"rating_count":   eng.RatingCount,
+				"user_rating":    eng.UserScore(p.UserID),
 			})
 		case "like":
 			if authSvc == nil {

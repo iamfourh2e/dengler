@@ -116,6 +116,9 @@ export async function saveCachedMapBundle(province: Province | undefined, bundle
   }
   memoryCache.set(key, record)
   writeLocalStorageFallback(key, record)
+  if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+    void navigator.storage.persist().catch(() => {})
+  }
 
   const db = await openDB()
   if (db) {
