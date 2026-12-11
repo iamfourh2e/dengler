@@ -1,4 +1,5 @@
 import { DEMO_MAP_BUNDLE } from "./demo-data"
+import { getCachedMapBundle, saveCachedMapBundle } from "@/lib/offline-map-store"
 import type {
   Checkpoint,
   CheckpointComment,
@@ -97,21 +98,64 @@ function toFieldMaskPath(path: string): string {
 }
 
 export const api = {
-  // Public map bundle (falls back to DEMO_MAP_BUNDLE if backend is unreachable)
+  // Public map bundle (offline-first: ETag 304 + IndexedDB cache, fallback to DEMO_MAP_BUNDLE only if empty)
   async getMapBundle(province?: Province): Promise<MapBundle> {
     const qs = province ? `?province=${encodeURIComponent(province)}` : ""
-    try {
-      const data = await request<MapBundle>(`/v1/map-bundle${qs}`, {
-        cache: "no-store",
-      })
+    const cached = await getCachedMapBundle(province)
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false && cached) {
       return {
+        ...cached,
+        is_demo: false,
+        is_offline_cache: true,
+      }
+    }
+
+    try {
+      const headers: Record<string, string> = {}
+      if (cached?.etag) {
+        headers["If-None-Match"] = cached.etag
+      }
+      const res = await fetch(`${API_BASE}/v1/map-bundle${qs}`, {
+        credentials: "include",
+        cache: "no-cache",
+        headers,
+      })
+
+      if (res.status === 304 && cached) {
+        const refreshed: MapBundle = {
+          ...cached,
+          synced_at: new Date().toISOString(),
+          is_demo: false,
+          is_offline_cache: false,
+        }
+        await saveCachedMapBundle(province, refreshed)
+        return refreshed
+      }
+
+      if (!res.ok) {
+        throw new ApiError(res.status, `Request failed (${res.status})`)
+      }
+
+      const data = (await res.json()) as MapBundle
+      const bundle: MapBundle = {
         checkpoints: data.checkpoints ?? [],
         safety_zones: data.safety_zones ?? [],
         synced_at: data.synced_at ?? new Date().toISOString(),
-        etag: data.etag,
+        etag: res.headers.get("ETag") || data.etag,
         is_demo: false,
+        is_offline_cache: false,
       }
+      await saveCachedMapBundle(province, bundle)
+      return bundle
     } catch {
+      if (cached) {
+        return {
+          ...cached,
+          is_demo: false,
+          is_offline_cache: true,
+        }
+      }
       return DEMO_MAP_BUNDLE
     }
   },
@@ -506,6 +550,24 @@ export const api = {
     })
   },
 
+  async getCheckpointRating(checkpointId: string): Promise<import("./types").CheckpointRatingSummary> {
+    try {
+      return await request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/rating`)
+    } catch {
+      return { average_rating: 0, rating_count: 0, user_rating: 0, user_confirmed: false }
+    }
+  },
+
+  async rateCheckpoint(
+    checkpointId: string,
+    score: number
+  ): Promise<import("./types").CheckpointRatingSummary> {
+    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/rate`, {
+      method: "POST",
+      body: JSON.stringify({ score }),
+    })
+  },
+
   async getAutoApproveSetting(): Promise<{ auto_approve: boolean }> {
     return request("/v1/admin/auto-approve")
   },
@@ -520,6 +582,8 @@ export const api = {
   async resolveSocialUrl(url: string): Promise<{
     resolved_url: string
     embed_url: string
+    playable?: boolean
+    reason?: string
     video_url?: string
     thumbnail_url?: string
     title?: string

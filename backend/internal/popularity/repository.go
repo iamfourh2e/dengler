@@ -11,14 +11,44 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-// Engagement tracks popularity counters and per-user likes for a checkpoint.
+// UserRating stores a single user's 1..5 star rating for a checkpoint.
+type UserRating struct {
+	UserID string `bson:"user_id" json:"-"`
+	Score  int    `bson:"score" json:"score"`
+}
+
+// Engagement tracks popularity counters, likes, and star ratings for a checkpoint.
 type Engagement struct {
-	CheckpointID  string    `bson:"_id" json:"checkpoint_id"`
-	ViewCount     int64     `bson:"view_count" json:"view_count"`
-	LikeCount     int64     `bson:"like_count" json:"like_count"`
-	NavStartCount int64     `bson:"nav_start_count" json:"nav_start_count"`
-	LikedUserIDs  []string  `bson:"liked_user_ids,omitempty" json:"-"`
-	UpdatedAt     time.Time `bson:"updated_at" json:"updated_at"`
+	CheckpointID  string       `bson:"_id" json:"checkpoint_id"`
+	ViewCount     int64        `bson:"view_count" json:"view_count"`
+	LikeCount     int64        `bson:"like_count" json:"like_count"`
+	NavStartCount int64        `bson:"nav_start_count" json:"nav_start_count"`
+	RatingSum     int64        `bson:"rating_sum" json:"rating_sum"`
+	RatingCount   int64        `bson:"rating_count" json:"rating_count"`
+	LikedUserIDs  []string     `bson:"liked_user_ids,omitempty" json:"-"`
+	UserRatings   []UserRating `bson:"user_ratings,omitempty" json:"-"`
+	UpdatedAt     time.Time    `bson:"updated_at" json:"updated_at"`
+}
+
+// AverageRating returns the rounded 0..5 average star rating.
+func (e *Engagement) AverageRating() float64 {
+	if e == nil || e.RatingCount <= 0 {
+		return 0
+	}
+	return float64(int64(float64(e.RatingSum)/float64(e.RatingCount)*10+0.5)) / 10
+}
+
+// UserScore returns the given user's rating (1..5) or 0 if not rated.
+func (e *Engagement) UserScore(userID string) int {
+	if e == nil || userID == "" {
+		return 0
+	}
+	for _, r := range e.UserRatings {
+		if r.UserID == userID {
+			return r.Score
+		}
+	}
+	return 0
 }
 
 // Repository stores and updates checkpoint popularity engagement.
@@ -27,6 +57,7 @@ type Repository interface {
 	IncrementView(ctx context.Context, checkpointID string) (*Engagement, error)
 	IncrementNavStart(ctx context.Context, checkpointID string) (*Engagement, error)
 	ToggleLike(ctx context.Context, checkpointID, userID string) (bool, *Engagement, error)
+	SetRating(ctx context.Context, checkpointID, userID string, score int) (*Engagement, error)
 }
 
 // MongoRepository persists checkpoint engagement in MongoDB.
@@ -135,6 +166,51 @@ func (r *MongoRepository) ToggleLike(ctx context.Context, checkpointID, userID s
 	return false, nil, err
 }
 
+func (r *MongoRepository) SetRating(ctx context.Context, checkpointID, userID string, score int) (*Engagement, error) {
+	now := time.Now().UTC()
+	opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
+
+	var existing Engagement
+	prevScore := 0
+	if err := r.col.FindOne(ctx, bson.M{"_id": checkpointID}).Decode(&existing); err == nil {
+		prevScore = existing.UserScore(userID)
+	}
+
+	var updated Engagement
+	if prevScore > 0 {
+		delta := score - prevScore
+		err := r.col.FindOneAndUpdate(
+			ctx,
+			bson.M{"_id": checkpointID, "user_ratings.user_id": userID},
+			bson.M{
+				"$set": bson.M{"user_ratings.$.score": score, "updated_at": now},
+				"$inc": bson.M{"rating_sum": delta},
+			},
+			opts,
+		).Decode(&updated)
+		if err != nil {
+			return nil, err
+		}
+		return &updated, nil
+	}
+
+	err := r.col.FindOneAndUpdate(
+		ctx,
+		bson.M{"_id": checkpointID, "user_ratings.user_id": bson.M{"$ne": userID}},
+		bson.M{
+			"$push":        bson.M{"user_ratings": UserRating{UserID: userID, Score: score}},
+			"$inc":         bson.M{"rating_sum": score, "rating_count": 1},
+			"$set":         bson.M{"updated_at": now},
+			"$setOnInsert": bson.M{"_id": checkpointID},
+		},
+		options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After),
+	).Decode(&updated)
+	if err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
 // MemoryRepository stores checkpoint engagement in memory for tests/fallback.
 type MemoryRepository struct {
 	mu    sync.RWMutex
@@ -154,6 +230,7 @@ func (r *MemoryRepository) GetMap(_ context.Context, checkpointIDs []string) (ma
 		if eng, ok := r.items[id]; ok {
 			cp := *eng
 			cp.LikedUserIDs = append([]string(nil), eng.LikedUserIDs...)
+			cp.UserRatings = append([]UserRating(nil), eng.UserRatings...)
 			out[id] = &cp
 		}
 	}
@@ -199,7 +276,34 @@ func (r *MemoryRepository) ToggleLike(_ context.Context, checkpointID, userID st
 	eng.UpdatedAt = time.Now().UTC()
 	cp := *eng
 	cp.LikedUserIDs = append([]string(nil), eng.LikedUserIDs...)
+	cp.UserRatings = append([]UserRating(nil), eng.UserRatings...)
 	return liked, &cp, nil
+}
+
+func (r *MemoryRepository) SetRating(_ context.Context, checkpointID, userID string, score int) (*Engagement, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	eng := r.getOrCreateLocked(checkpointID)
+	updatedExisting := false
+	for i := range eng.UserRatings {
+		if eng.UserRatings[i].UserID == userID {
+			delta := score - eng.UserRatings[i].Score
+			eng.UserRatings[i].Score = score
+			eng.RatingSum += int64(delta)
+			updatedExisting = true
+			break
+		}
+	}
+	if !updatedExisting {
+		eng.UserRatings = append(eng.UserRatings, UserRating{UserID: userID, Score: score})
+		eng.RatingSum += int64(score)
+		eng.RatingCount++
+	}
+	eng.UpdatedAt = time.Now().UTC()
+	cp := *eng
+	cp.LikedUserIDs = append([]string(nil), eng.LikedUserIDs...)
+	cp.UserRatings = append([]UserRating(nil), eng.UserRatings...)
+	return &cp, nil
 }
 
 func (r *MemoryRepository) getOrCreateLocked(checkpointID string) *Engagement {

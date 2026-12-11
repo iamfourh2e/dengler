@@ -17,30 +17,17 @@ import {
 } from "@/lib/category-icons"
 import { t, type TranslationKey } from "@/lib/i18n"
 
+import {
+  GLYPHS_URL,
+  isLightMapStyle,
+  MAP_STYLES,
+  TERRAIN_DEM_URL,
+  type MapStyleId,
+} from "@/lib/map-styles"
+
+export type { MapStyleId }
+
 maplibregl.setWorkerUrl(maplibreWorkerUrl)
-
-const TILE_URL =
-  (import.meta.env.VITE_MAP_TILE_URL as string | undefined) ||
-  "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-
-export type MapStyleId =
-  | "osm"
-  | "google_satellite"
-  | "google_hybrid"
-  | "google_terrain"
-  | "opentopo"
-  | "google_dark"
-
-interface MapStyleOption {
-  id: MapStyleId
-  label: string
-  sublabel: string
-  layerId: string
-  tiles: string[]
-  maxzoom: number
-  attribution: string
-  paint?: maplibregl.RasterLayerSpecification["paint"]
-}
 
 const STYLE_ICONS: Record<MapStyleId, typeof Layers> = {
   osm: MapIcon,
@@ -56,95 +43,9 @@ const STYLE_I18N: Record<MapStyleId, { label: TranslationKey; sublabel: Translat
   google_satellite: { label: "mapStyleSatellite", sublabel: "mapStyleSatelliteSub" },
   google_hybrid: { label: "mapStyleHybrid", sublabel: "mapStyleHybridSub" },
   google_terrain: { label: "mapStyleTerrain", sublabel: "mapStyleTerrainSub" },
-  opentopo: { label: "mapStyleTerrain", sublabel: "mapStyleTerrainSub" },
+  opentopo: { label: "mapStyleTopo", sublabel: "mapStyleTopoSub" },
   google_dark: { label: "mapStyleDark", sublabel: "mapStyleDarkSub" },
 }
-
-const MAP_STYLES: MapStyleOption[] = [
-  {
-    id: "osm",
-    label: "Street Map",
-    sublabel: "OpenStreetMap",
-    layerId: "osm-tiles",
-    tiles: [TILE_URL],
-    maxzoom: 19,
-    attribution: "© OpenStreetMap contributors",
-  },
-  {
-    id: "google_satellite",
-    label: "Google Satellite",
-    sublabel: "Pure imagery",
-    layerId: "google-satellite-tiles",
-    tiles: [
-      "https://mt0.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=s&x={x}&y={y}&z={z}",
-    ],
-    maxzoom: 21,
-    attribution: "Map data © Google",
-  },
-  {
-    id: "google_hybrid",
-    label: "Google Hybrid",
-    sublabel: "Satellite + Labels",
-    layerId: "google-hybrid-tiles",
-    tiles: [
-      "https://mt0.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=y&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-    ],
-    maxzoom: 21,
-    attribution: "Map data © Google",
-  },
-  {
-    id: "google_terrain",
-    label: "Google Terrain",
-    sublabel: "Relief & Roads",
-    layerId: "google-terrain-tiles",
-    tiles: [
-      "https://mt0.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=p&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-    ],
-    maxzoom: 20,
-    attribution: "Map data © Google",
-  },
-  {
-    id: "opentopo",
-    label: "Topo / Outdoor",
-    sublabel: "Hiking contours",
-    layerId: "opentopo-tiles",
-    tiles: [
-      "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
-      "https://b.tile.opentopomap.org/{z}/{x}/{y}.png",
-      "https://c.tile.opentopomap.org/{z}/{x}/{y}.png",
-    ],
-    maxzoom: 17,
-    attribution: "© OpenTopoMap (CC-BY-SA)",
-  },
-  {
-    id: "google_dark",
-    label: "Google Dark Mode",
-    sublabel: "Dark + Crisp Labels",
-    layerId: "google-dark-tiles",
-    tiles: [
-      "https://mt0.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt1.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt2.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-      "https://mt3.google.com/vt/lyrs=h&apistyle=s.t%3A2%7Cp.v%3Aoff&x={x}&y={y}&z={z}",
-    ],
-    maxzoom: 21,
-    attribution: "Map data © Google",
-  },
-]
-
-const TERRAIN_DEM_URL =
-  "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
-
-const GLYPHS_URL = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
 
 const CAMBODIA_CENTER: [number, number] = [104.9, 12.1]
 
@@ -183,10 +84,6 @@ function levelColor(level: SafetyLevel): string {
     default:
       return "#64748b"
   }
-}
-
-function isLightMapStyle(style: MapStyleId): boolean {
-  return style === "osm" || style === "google_terrain" || style === "opentopo"
 }
 
 function checkpointPriority(cp: Checkpoint): number {
@@ -669,6 +566,13 @@ export function CambodiaMap({
         },
         layers: [
           {
+            id: "offline-base-bg",
+            type: "background",
+            paint: {
+              "background-color": isLightMapStyle(mapStyleRef.current) ? "#e2e8f0" : "#0f172a",
+            },
+          },
+          {
             id: "google-dark-bg",
             type: "background",
             layout: { visibility: mapStyleRef.current === "google_dark" ? "visible" : "none" },
@@ -931,7 +835,14 @@ export function CambodiaMap({
       const pvSrc = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
       pvSrc?.setData(buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current))
 
-      if (map.getLayer("google-dark-bg")) {
+      if (map.getLayer("offline-base-bg")) {
+        map.setPaintProperty(
+          "offline-base-bg",
+          "background-color",
+          isLightMapStyle(mapStyleRef.current) ? "#e2e8f0" : "#0f172a"
+        )
+      }
+    if (map.getLayer("google-dark-bg")) {
         map.setLayoutProperty("google-dark-bg", "visibility", mapStyleRef.current === "google_dark" ? "visible" : "none")
       }
       for (const s of MAP_STYLES) {
@@ -1017,6 +928,9 @@ export function CambodiaMap({
       emitView()
     })
     map.on("moveend", emitView)
+    map.on("error", () => {
+      // Prevent unhandled tile/glyph errors from breaking map rendering while offline
+    })
 
     mapRef.current = map
     return () => {
@@ -1416,6 +1330,13 @@ export function CambodiaMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleLoadedRef.current) return
+    if (map.getLayer("offline-base-bg")) {
+      map.setPaintProperty(
+        "offline-base-bg",
+        "background-color",
+        isLightMapStyle(mapStyle) ? "#e2e8f0" : "#0f172a"
+      )
+    }
     if (map.getLayer("google-dark-bg")) {
       map.setLayoutProperty("google-dark-bg", "visibility", mapStyle === "google_dark" ? "visible" : "none")
     }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { CheckCircle2, Music2, Play, Square, Upload, X } from "lucide-react"
+import { CheckCircle2, Link2, Music2, Pencil, Play, Square, Upload, X } from "lucide-react"
 import { api } from "@/api/client"
 import type { Locale } from "@/api/types"
 import { Button } from "@/components/ui/button"
@@ -11,7 +11,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { TRAILER_SONG_PRESETS, TrailerAudioPlayer } from "@/lib/reels-audio"
+import {
+  encodeSongWithTitle,
+  extractSongTitle,
+  stripSongTitleFragment,
+  TRAILER_SONG_PRESETS,
+  TrailerAudioPlayer,
+} from "@/lib/reels-audio"
 
 interface KhmerSongPickerProps {
   value: string
@@ -23,6 +29,10 @@ interface KhmerSongPickerProps {
 
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024
 
+function formatUploadedTitle(filename: string): string {
+  return filename.replace(/\.(mp3|m4a|wav|ogg|aac|flac)$/i, "").trim() || filename
+}
+
 export function KhmerSongPicker({
   value,
   onChange,
@@ -33,8 +43,9 @@ export function KhmerSongPicker({
   const [uploading, setUploading] = useState(false)
   const [previewing, setPreviewing] = useState(false)
   const [customMode, setCustomMode] = useState(false)
+  const [showRawUrl, setShowRawUrl] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  const [uploadedName, setUploadedName] = useState<string | null>(null)
+  const [pendingName, setPendingName] = useState("")
   const playerRef = useRef<TrailerAudioPlayer | null>(null)
 
   useEffect(() => {
@@ -69,6 +80,12 @@ export function KhmerSongPicker({
   const isPreset = TRAILER_SONG_PRESETS.some((p) => p.id === value)
   const isCustomValue = Boolean(value) && !isPreset
   const showCustom = customMode || isCustomValue
+  const cleanCustomUrl = stripSongTitleFragment(value)
+  const isUploadedStorageUrl =
+    cleanCustomUrl.startsWith("/media/") ||
+    cleanCustomUrl.startsWith("https://firebasestorage.googleapis.com/")
+  const songTitle = extractSongTitle(value)
+  const effectiveTitle = cleanCustomUrl ? songTitle : pendingName
 
   const selectValue = showCustom
     ? "custom"
@@ -89,10 +106,12 @@ export function KhmerSongPicker({
     }
     setUploading(true)
     setCustomMode(true)
+    setShowRawUrl(false)
     try {
       const res = await api.uploadPublicMedia(file)
-      onChange(res.url)
-      setUploadedName(file.name)
+      const nextTitle = formatUploadedTitle(file.name)
+      setPendingName("")
+      onChange(encodeSongWithTitle(res.url, nextTitle))
     } catch (err) {
       const msg =
         err instanceof Error
@@ -105,6 +124,14 @@ export function KhmerSongPicker({
     } finally {
       setUploading(false)
     }
+  }
+
+  const handleSongNameChange = (nextTitle: string) => {
+    if (!cleanCustomUrl) {
+      setPendingName(nextTitle)
+      return
+    }
+    onChange(encodeSongWithTitle(cleanCustomUrl, nextTitle))
   }
 
   return (
@@ -123,7 +150,8 @@ export function KhmerSongPicker({
               setUploadError(null)
               if (!v || v === "auto") {
                 setCustomMode(false)
-                setUploadedName(null)
+                setShowRawUrl(false)
+                setPendingName("")
                 onChange("")
               } else if (v === "custom") {
                 setCustomMode(true)
@@ -132,26 +160,30 @@ export function KhmerSongPicker({
                 }
               } else {
                 setCustomMode(false)
-                setUploadedName(null)
+                setShowRawUrl(false)
+                setPendingName("")
                 onChange(v)
               }
             }}
           >
-            <SelectTrigger className="h-8 min-w-0 flex-1 text-xs">
+            <SelectTrigger className="h-8 min-w-36 flex-1 text-xs">
               <SelectValue>
-                {(() => {
-                  if (showCustom) {
+                <span className="truncate">
+                  {(() => {
+                    if (showCustom) {
+                      if (effectiveTitle) return effectiveTitle
+                      return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
+                    }
+                    if (!value) {
+                      return locale === "km"
+                        ? "ស្វ័យប្រវត្តិ (រនាតឯក — មន្តស្នេហ៍អង្គរ)"
+                        : "Auto (Angkor Roneat)"
+                    }
+                    const found = TRAILER_SONG_PRESETS.find((p) => p.id === value)
+                    if (found) return locale === "km" ? found.labelKm : found.labelEn
                     return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
-                  }
-                  if (!value) {
-                    return locale === "km"
-                      ? "ស្វ័យប្រវត្តិ (រនាតឯក — មន្តស្នេហ៍អង្គរ)"
-                      : "Auto (Angkor Roneat)"
-                  }
-                  const found = TRAILER_SONG_PRESETS.find((p) => p.id === value)
-                  if (found) return locale === "km" ? found.labelKm : found.labelEn
-                  return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
-                })()}
+                  })()}
+                </span>
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -185,9 +217,7 @@ export function KhmerSongPicker({
                 ? locale === "km"
                   ? "កំពុងផ្ទុក..."
                   : "Uploading..."
-                : locale === "km"
-                  ? "Upload MP3"
-                  : "Upload MP3"}
+                : "Upload MP3"}
             </span>
             <input
               type="file"
@@ -227,23 +257,38 @@ export function KhmerSongPicker({
       </div>
 
       {showCustom && (
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 rounded-xl border border-border/60 bg-background/60 p-2">
+          {/* Editable MP3 / Song Name */}
           <div className="flex items-center gap-1.5">
-            <Input
-              disabled={disabled}
-              value={value === "https://" ? "" : value}
-              onChange={(e) => {
-                setUploadError(null)
-                setUploadedName(null)
-                onChange(e.target.value)
-              }}
-              placeholder={
-                locale === "km"
-                  ? "ដាក់តំណ MP3 បទខ្មែរ ឬចុច Upload MP3 ខាងលើ..."
-                  : "Paste Khmer MP3 URL or click Upload MP3 above..."
-              }
-              className="h-8 flex-1 text-base sm:text-xs"
-            />
+            <div className="relative flex-1">
+              <Pencil className="pointer-events-none absolute top-1/2 left-2.5 size-3 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                disabled={disabled}
+                value={effectiveTitle}
+                onChange={(e) => handleSongNameChange(e.target.value)}
+                placeholder={
+                  locale === "km"
+                    ? "ឈ្មោះបទចម្រៀង MP3 (អាចកែបាន)..."
+                    : "MP3 song name (editable)..."
+                }
+                className="h-8 pl-7 text-base sm:text-xs"
+              />
+            </div>
+
+            {isUploadedStorageUrl && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => setShowRawUrl((v) => !v)}
+                className="h-8 shrink-0 rounded-full px-2 text-[11px] text-muted-foreground"
+                title={locale === "km" ? "បង្ហាញ/កែតំណ URL" : "Show/edit URL"}
+              >
+                <Link2 className="size-3.5" />
+              </Button>
+            )}
+
             {value && (
               <Button
                 type="button"
@@ -251,9 +296,10 @@ export function KhmerSongPicker({
                 variant="ghost"
                 disabled={disabled}
                 className="size-8 shrink-0 rounded-full"
-                aria-label={locale === "km" ? "សម្អាតតំណភ្លេង" : "Clear song URL"}
+                aria-label={locale === "km" ? "សម្អាតបទចម្រៀង" : "Clear song"}
                 onClick={() => {
-                  setUploadedName(null)
+                  setPendingName("")
+                  setShowRawUrl(false)
                   setUploadError(null)
                   onChange("")
                 }}
@@ -262,13 +308,32 @@ export function KhmerSongPicker({
               </Button>
             )}
           </div>
-          {(value.startsWith("/media/") ||
-            value.startsWith("https://firebasestorage.googleapis.com/") ||
-            Boolean(uploadedName)) && (
+
+          {/* MP3 URL field (always visible for external URLs; toggleable for uploaded files) */}
+          {(!isUploadedStorageUrl || showRawUrl) && (
+            <Input
+              disabled={disabled}
+              value={cleanCustomUrl === "https://" ? "" : cleanCustomUrl}
+              onChange={(e) => {
+                setUploadError(null)
+                const nextUrl = e.target.value
+                const nameToKeep = effectiveTitle.trim()
+                onChange(nameToKeep && nextUrl.trim() ? encodeSongWithTitle(nextUrl, nameToKeep) : nextUrl)
+              }}
+              placeholder={
+                locale === "km"
+                  ? "ដាក់តំណ MP3 បទខ្មែរ ឬចុច Upload MP3 ខាងលើ..."
+                  : "Paste Khmer MP3 URL or click Upload MP3 above..."
+              }
+              className="h-8 text-base sm:text-xs"
+            />
+          )}
+
+          {isUploadedStorageUrl && (
             <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="size-3 shrink-0" />
-              <span className="truncate max-w-[240px]">
-                {uploadedName || (locale === "km" ? "បានផ្ទុកឯកសារសំឡេងរួចរាល់" : "Uploaded audio")}
+              <span className="max-w-[240px] truncate">
+                {effectiveTitle || (locale === "km" ? "បានផ្ទុក MP3 រួចរាល់ (សូមបញ្ចូលឈ្មោះបទ)" : "MP3 uploaded (enter song name above)")}
               </span>
             </div>
           )}

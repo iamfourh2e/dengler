@@ -2,10 +2,13 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
+  AlertTriangle,
   ArrowUp,
   Bike,
   Bookmark,
   Car,
+  Check,
+  CloudOff,
   Compass,
   CornerUpLeft,
   CornerUpRight,
@@ -23,14 +26,16 @@ import {
   LogOut,
   Map as MapIcon,
   MapPinPlus,
+  Maximize2,
   MessageSquare,
-  Music2,
+  Minimize2,
   Navigation,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Phone,
   Play,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -38,6 +43,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Star,
   ThumbsUp,
   Trash2,
   Upload,
@@ -45,12 +51,14 @@ import {
   Users,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
 } from "lucide-react"
-import { API_BASE, api } from "@/api/client"
+import { API_BASE, ApiError, api } from "@/api/client"
 import {
   queryKeys,
   useCheckpointComments,
+  useCheckpointRating,
   useConfirmCheckpoint,
   useCreateCheckpointComment,
   useCreateSubmission,
@@ -58,6 +66,7 @@ import {
   useMapBundle,
   useMe,
   usePopularFeed,
+  useRateCheckpoint,
   useUpdateCheckpointComment,
 } from "@/api/queries"
 const PopularReelsFeed = lazy(() =>
@@ -74,6 +83,18 @@ import {
   type ConfirmationResult,
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
+import {
+  findContainingSafetyZones,
+  formatRelativeSyncTime,
+  haversineKm,
+} from "@/lib/geo"
+import { hasDirtyBookmarks, markBookmarksDirty } from "@/lib/offline-map-store"
+import {
+  getSocialLinkExample,
+  validateSocialLinkSync,
+  verifySocialLinkForReels,
+  type SocialPlatform,
+} from "@/lib/social-links"
 import { type NavVehicleType } from "@/lib/category-icons"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import {
@@ -88,6 +109,7 @@ import {
   extractTrailerSongFromNotes,
   getTrailerSongLabel,
 } from "@/lib/reels-audio"
+import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import {
@@ -138,6 +160,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
 const LIST_PAGE_STEP = 20
+const SELECTED_POINT_ZOOM = 15
 
 const DEFAULT_SIGNAL_COVERAGE: SignalCoverage = {
   smart: "SIGNAL_STRENGTH_NONE",
@@ -248,18 +271,6 @@ function saveDirectionPref(pref: DirectionProvider | null): void {
   } catch {
     // ignore
   }
-}
-
-function haversineKm(a: GeoPoint, b: GeoPoint): number {
-  const R = 6371
-  const dLat = ((b.lat - a.lat) * Math.PI) / 180
-  const dLng = ((b.lng - a.lng) * Math.PI) / 180
-  const sinLat = Math.sin(dLat / 2)
-  const sinLng = Math.sin(dLng / 2)
-  const h =
-    sinLat * sinLat +
-    Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180) * sinLng * sinLng
-  return 2 * R * Math.asin(Math.sqrt(h))
 }
 
 function computeBearing(from: GeoPoint, to: GeoPoint): number {
@@ -749,6 +760,28 @@ export function ExplorerPage() {
   const { data: bundle, isLoading } = useMapBundle()
   const createSubmission = useCreateSubmission()
   const confirmCheckpoint = useConfirmCheckpoint()
+  const rateCheckpoint = useRateCheckpoint()
+
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
+  )
+  const [userLocation, setUserLocation] = useState<GeoPoint | null>(null)
+  const [sortByNearest, setSortByNearest] = useState(false)
+  const [locatingUser, setLocatingUser] = useState(false)
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true)
+      void qc.invalidateQueries({ queryKey: ["map-bundle"] })
+    }
+    const handleOffline = () => setIsOnline(false)
+    window.addEventListener("online", handleOnline)
+    window.addEventListener("offline", handleOffline)
+    return () => {
+      window.removeEventListener("online", handleOnline)
+      window.removeEventListener("offline", handleOffline)
+    }
+  }, [qc])
 
   const [locale, setLocale] = useState<Locale>(() => loadSavedLocale())
   useEffect(() => {
@@ -813,7 +846,11 @@ export function ExplorerPage() {
   const [phoneConfirmation, setPhoneConfirmation] = useState<ConfirmationResult | null>(null)
   const [phoneOtpSentTo, setPhoneOtpSentTo] = useState<string | null>(null)
   const [profilePhoneOpen, setProfilePhoneOpen] = useState(false)
-  const [confirmFeedback, setConfirmFeedback] = useState<string | null>(null)
+  const [confirmFeedbackState, setConfirmFeedbackState] = useState<{
+    id: string
+    msg: string
+    isError?: boolean
+  } | null>(null)
   const [commentText, setCommentText] = useState("")
   const [commentLinkOpen, setCommentLinkOpen] = useState(false)
   const [commentLinkUrl, setCommentLinkUrl] = useState("")
@@ -826,19 +863,24 @@ export function ExplorerPage() {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null)
   const [editingCommentText, setEditingCommentText] = useState("")
   const [editingCommentLink, setEditingCommentLink] = useState("")
+  const [showAllCommentsForId, setShowAllCommentsForId] = useState<string | null>(null)
+  const [expandedReplyIds, setExpandedReplyIds] = useState<Record<string, boolean>>({})
 
-  // When signed in, load cloud bookmarks and merge any guest bookmarks.
+  // When signed in and online, load cloud bookmarks and merge any offline/guest bookmarks.
   useEffect(() => {
-    if (!me) return
+    if (!me || !isOnline) return
     let active = true
     void (async () => {
       try {
         const local = loadBookmarks()
         const synced =
-          local.length > 0 ? await api.syncBookmarks(local) : await api.listBookmarks()
+          local.length > 0 || hasDirtyBookmarks()
+            ? await api.syncBookmarks(local)
+            : await api.listBookmarks()
         if (active) {
           setBookmarks(synced)
           localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(synced))
+          markBookmarksDirty(false)
         }
       } catch {
         // Offline / backend unavailable: keep local bookmarks
@@ -847,7 +889,7 @@ export function ExplorerPage() {
     return () => {
       active = false
     }
-  }, [me])
+  }, [me, isOnline])
 
   const handleGoogleSignIn = async () => {
     setAuthError(null)
@@ -1004,6 +1046,18 @@ export function ExplorerPage() {
         : null,
     [bundle?.checkpoints, selectedCheckpoint]
   )
+  const { data: checkpointRating } = useCheckpointRating(activeCheckpoint?.id, me?.id)
+  const [hoverRating, setHoverRating] = useState(0)
+  const [ratingFeedbackState, setRatingFeedbackState] = useState<{ id: string; msg: string } | null>(null)
+  const ratingFeedback =
+    ratingFeedbackState && activeCheckpoint && ratingFeedbackState.id === activeCheckpoint.id
+      ? ratingFeedbackState.msg
+      : null
+  const confirmFeedback =
+    confirmFeedbackState && activeCheckpoint && confirmFeedbackState.id === activeCheckpoint.id
+      ? confirmFeedbackState
+      : null
+  const hasConfirmed = Boolean(me && checkpointRating?.user_confirmed)
   const [detailSongPlaying, setDetailSongPlaying] = useState(false)
   type DetailSheetDetent = "peek" | "half" | "full"
   const [detailSheetDetent, setDetailSheetDetent] = useState<DetailSheetDetent>(() => {
@@ -1269,6 +1323,7 @@ export function ExplorerPage() {
 
   // Public suggest / report dialog state
   const [suggestOpen, setSuggestOpen] = useState(false)
+  const [subMapExpanded, setSubMapExpanded] = useState(false)
   const [subType, setSubType] = useState<SubmissionType>("SUBMISSION_TYPE_NEW_CHECKPOINT")
   const [subProvince, setSubProvince] = useState<Province>("PROVINCE_KAMPOT")
   const [subCategory, setSubCategory] = useState<CheckpointCategory>("CHECKPOINT_CATEGORY_ATTRACTION")
@@ -1286,6 +1341,23 @@ export function ExplorerPage() {
   const [subFacebookUrl, setSubFacebookUrl] = useState("")
   const [subYoutubeUrl, setSubYoutubeUrl] = useState("")
   const [subTiktokUrl, setSubTiktokUrl] = useState("")
+  const [socialCheckStatus, setSocialCheckStatus] = useState<
+    Record<SocialPlatform, { state: "idle" | "checking" | "ok" | "error"; message?: string }>
+  >({
+    facebook: { state: "idle" },
+    youtube: { state: "idle" },
+    tiktok: { state: "idle" },
+  })
+  const [socialPopupAlert, setSocialPopupAlert] = useState<{
+    platform: SocialPlatform
+    reason: string
+    blockedUrl?: string
+  } | null>(null)
+  const socialVerifySeqRef = useRef<Record<SocialPlatform, number>>({
+    facebook: 0,
+    youtube: 0,
+    tiktok: 0,
+  })
   const [subTrailerSong, setSubTrailerSong] = useState("")
   const [subAccessTypes, setSubAccessTypes] = useState<AccessType[]>([])
   const [subFacilities, setSubFacilities] = useState<Facility[]>([])
@@ -1302,8 +1374,51 @@ export function ExplorerPage() {
       return next
     })
     if (me) {
-      void (removing ? api.removeBookmark(id) : api.addBookmark(id)).catch(() => {})
+      if (!isOnline) {
+        markBookmarksDirty(true)
+      } else {
+        void (removing ? api.removeBookmark(id) : api.addBookmark(id)).catch(() => {
+          markBookmarksDirty(true)
+        })
+      }
     }
+  }
+
+  const handleToggleNearestSort = () => {
+    if (sortByNearest) {
+      setSortByNearest(false)
+      return
+    }
+    if (userLocation) {
+      setSortByNearest(true)
+      return
+    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      if (mainMapViewRef.current) {
+        setUserLocation({ lng: mainMapViewRef.current.lng, lat: mainMapViewRef.current.lat })
+        setSortByNearest(true)
+      }
+      return
+    }
+    setLocatingUser(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserLocation({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        })
+        setSortByNearest(true)
+        setLocatingUser(false)
+      },
+      () => {
+        if (mainMapViewRef.current) {
+          setUserLocation({ lng: mainMapViewRef.current.lng, lat: mainMapViewRef.current.lat })
+          setSortByNearest(true)
+        }
+        setLocatingUser(false)
+      },
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 60_000 }
+    )
   }
 
   const runDirections = async (
@@ -1313,10 +1428,10 @@ export function ExplorerPage() {
   ) => {
     const dest = cp.location
     const activeMode = modeOverride ?? navMode
-    // In-app live web routing (OSRM) is temporarily paused; redirect "web" preference to Google Maps.
-    const effectiveProvider: Exclude<DirectionProvider, "web"> =
-      provider === "web" ? "google" : provider
-    if (effectiveProvider) {
+    // Online: redirect "web" preference to Google Maps; Offline: keep in-app direct compass navigation.
+    if (provider !== "web" || isOnline) {
+      const effectiveProvider: Exclude<DirectionProvider, "web"> =
+        provider === "web" ? "google" : provider
       const urlMap: Record<Exclude<DirectionProvider, "web">, string> = {
         google: `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}`,
         apple: `https://maps.apple.com/?daddr=${dest.lat},${dest.lng}`,
@@ -1385,74 +1500,79 @@ export function ExplorerPage() {
       },
     ]
 
-    try {
-      const controller = new AbortController()
-      const timer = window.setTimeout(() => controller.abort(), 5000)
-      const res = await fetch(
-        `https://router.project-osrm.org/route/v1/${activeMode}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`,
-        { signal: controller.signal }
-      )
-      window.clearTimeout(timer)
-      if (res.ok) {
-        const data = (await res.json()) as {
-          routes?: Array<{
-            distance?: number
-            duration?: number
-            geometry?: { coordinates?: [number, number][] }
-            legs?: Array<{
-              steps?: Array<{
-                distance?: number
-                name?: string
-                maneuver?: {
-                  type?: string
-                  modifier?: string
-                  location?: [number, number]
-                }
+    if (!isOnline) {
+      notice = notice
+        ? `${notice} · ${t(locale, "dirOfflineDirectRoute")}`
+        : t(locale, "dirOfflineDirectRoute")
+    } else {
+      try {
+        const controller = new AbortController()
+        const timer = window.setTimeout(() => controller.abort(), 5000)
+        const res = await fetch(
+          `https://router.project-osrm.org/route/v1/${activeMode}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`,
+          { signal: controller.signal }
+        )
+        window.clearTimeout(timer)
+        if (res.ok) {
+          const data = (await res.json()) as {
+            routes?: Array<{
+              distance?: number
+              duration?: number
+              geometry?: { coordinates?: [number, number][] }
+              legs?: Array<{
+                steps?: Array<{
+                  distance?: number
+                  name?: string
+                  maneuver?: {
+                    type?: string
+                    modifier?: string
+                    location?: [number, number]
+                  }
+                }>
               }>
             }>
-          }>
+          }
+          const route = data.routes?.[0]
+          if (route?.geometry?.coordinates && route.geometry.coordinates.length >= 2) {
+            const coords = route.geometry.coordinates
+            const first = coords[0]
+            const distFromOriginM = haversineKm(origin, { lng: first[0], lat: first[1] }) * 1000
+            if (distFromOriginM <= 300) {
+              origin = { lng: first[0], lat: first[1] }
+              path = coords
+            } else {
+              path = [[origin.lng, origin.lat], ...coords]
+            }
+            if (typeof route.distance === "number") {
+              distanceKm = route.distance / 1000
+            }
+            if (typeof route.duration === "number") {
+              durationMin = Math.max(1, Math.round(route.duration / 60))
+            }
+            const rawSteps = route.legs?.[0]?.steps ?? []
+            if (rawSteps.length > 0) {
+              steps = rawSteps
+                .filter((s) => s.maneuver?.location && s.maneuver.location.length >= 2)
+                .map((s) => {
+                  const formatted = formatOsrmStep(s.maneuver?.type, s.maneuver?.modifier, s.name)
+                  const loc = s.maneuver!.location!
+                  return {
+                    instructionEn: formatted.en,
+                    instructionKm: formatted.km,
+                    modifier: s.maneuver?.modifier,
+                    type: s.maneuver?.type,
+                    distanceM: Math.round(s.distance ?? 0),
+                    location: { lng: loc[0], lat: loc[1] },
+                  }
+                })
+            }
+          }
         }
-        const route = data.routes?.[0]
-        if (route?.geometry?.coordinates && route.geometry.coordinates.length >= 2) {
-          const coords = route.geometry.coordinates
-          const first = coords[0]
-          const distFromOriginM = haversineKm(origin, { lng: first[0], lat: first[1] }) * 1000
-          if (distFromOriginM <= 300) {
-            origin = { lng: first[0], lat: first[1] }
-            path = coords
-          } else {
-            path = [[origin.lng, origin.lat], ...coords]
-          }
-          if (typeof route.distance === "number") {
-            distanceKm = route.distance / 1000
-          }
-          if (typeof route.duration === "number") {
-            durationMin = Math.max(1, Math.round(route.duration / 60))
-          }
-          const rawSteps = route.legs?.[0]?.steps ?? []
-          if (rawSteps.length > 0) {
-            steps = rawSteps
-              .filter((s) => s.maneuver?.location && s.maneuver.location.length >= 2)
-              .map((s) => {
-                const formatted = formatOsrmStep(s.maneuver?.type, s.maneuver?.modifier, s.name)
-                const loc = s.maneuver!.location!
-                return {
-                  instructionEn: formatted.en,
-                  instructionKm: formatted.km,
-                  modifier: s.maneuver?.modifier,
-                  type: s.maneuver?.type,
-                  distanceM: Math.round(s.distance ?? 0),
-                  location: { lng: loc[0], lat: loc[1] },
-                }
-              })
-          }
-        }
+      } catch {
+        // Fallback to straight-line route if OSRM is unreachable
       }
-    } catch {
-      // Fallback to straight-line route if OSRM is unreachable
-    } finally {
-      setRouteBusy(false)
     }
+    setRouteBusy(false)
 
     setNavActive(false)
     setNavArrived(false)
@@ -1690,17 +1810,32 @@ export function ExplorerPage() {
   }, [bundle?.safety_zones, provinceFilters, safetyFilters])
 
   const visibleCheckpoints = useMemo(() => {
-    if (!inMapViewOnly || !mapBounds || search.trim()) return filteredCheckpoints
-    return filteredCheckpoints.filter((cp) => {
-      const { lng, lat } = cp.location
-      return (
-        lng >= mapBounds.west &&
-        lng <= mapBounds.east &&
-        lat >= mapBounds.south &&
-        lat <= mapBounds.north
-      )
-    })
-  }, [filteredCheckpoints, inMapViewOnly, mapBounds, search])
+    const base =
+      !inMapViewOnly || !mapBounds || search.trim()
+        ? filteredCheckpoints
+        : filteredCheckpoints.filter((cp) => {
+            const { lng, lat } = cp.location
+            return (
+              lng >= mapBounds.west &&
+              lng <= mapBounds.east &&
+              lat >= mapBounds.south &&
+              lat <= mapBounds.north
+            )
+          })
+    if (!sortByNearest || !userLocation) return base
+    return [...base].sort(
+      (a, b) => haversineKm(userLocation, a.location) - haversineKm(userLocation, b.location)
+    )
+  }, [filteredCheckpoints, inMapViewOnly, mapBounds, search, sortByNearest, userLocation])
+
+  const containingHazardZones = useMemo(() => {
+    if (!userLocation) return []
+    return findContainingSafetyZones(userLocation, bundle?.safety_zones ?? []).filter(
+      (z) =>
+        z.level !== "SAFETY_LEVEL_SAFE" ||
+        z.review_state === "REVIEW_STATE_EXPIRED_PENDING_REVIEW"
+    )
+  }, [userLocation, bundle?.safety_zones])
 
   const visibleZones = useMemo(() => {
     if (!inMapViewOnly || !mapBounds || search.trim()) return filteredZones
@@ -1820,6 +1955,12 @@ export function ExplorerPage() {
     setSubFacilities([])
     setSubSignal(DEFAULT_SIGNAL_COVERAGE)
     setSubFeedback(null)
+    setSubMapExpanded(false)
+    setSocialCheckStatus({
+      facebook: { state: "idle" },
+      youtube: { state: "idle" },
+      tiktok: { state: "idle" },
+    })
     if (mainMapViewRef.current) {
       const { lng, lat, zoom } = mainMapViewRef.current
       setSubPoint({ lng, lat })
@@ -1831,12 +1972,125 @@ export function ExplorerPage() {
     setSuggestOpen(true)
   }
 
+  const setSocialFieldValue = (platform: SocialPlatform, value: string) => {
+    if (platform === "facebook") setSubFacebookUrl(value)
+    else if (platform === "youtube") setSubYoutubeUrl(value)
+    else setSubTiktokUrl(value)
+  }
+
+  const getSocialFieldValue = (platform: SocialPlatform): string => {
+    if (platform === "facebook") return subFacebookUrl
+    if (platform === "youtube") return subYoutubeUrl
+    return subTiktokUrl
+  }
+
+  const runSocialReelsVerification = async (
+    platform: SocialPlatform,
+    rawValue: string
+  ): Promise<boolean> => {
+    const trimmed = rawValue.trim()
+    const seq = ++socialVerifySeqRef.current[platform]
+    if (!trimmed) {
+      setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "idle" } }))
+      return true
+    }
+
+    const sync = validateSocialLinkSync(platform, trimmed, locale)
+    if (sync.status === "invalid") {
+      setSocialFieldValue(platform, "")
+      setSocialCheckStatus((prev) => ({
+        ...prev,
+        [platform]: { state: "error", message: sync.reason },
+      }))
+      setSocialPopupAlert({
+        platform,
+        reason: sync.reason ?? t(locale, "socialPopupHint"),
+        blockedUrl: trimmed,
+      })
+      return false
+    }
+
+    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "checking" } }))
+    const result = await verifySocialLinkForReels(platform, trimmed, locale)
+    if (socialVerifySeqRef.current[platform] !== seq) {
+      return result.playable
+    }
+
+    if (!result.playable) {
+      const reason = result.reason ?? t(locale, "socialPopupHint")
+      setSocialFieldValue(platform, "")
+      setSocialCheckStatus((prev) => ({
+        ...prev,
+        [platform]: { state: "error", message: reason },
+      }))
+      setSocialPopupAlert({
+        platform,
+        reason,
+        blockedUrl: trimmed,
+      })
+      return false
+    }
+
+    if (result.resolvedUrl && result.resolvedUrl !== trimmed) {
+      setSocialFieldValue(platform, result.resolvedUrl)
+    }
+    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "ok" } }))
+    return true
+  }
+
+  const handleSocialPaste = (
+    platform: SocialPlatform,
+    e: React.ClipboardEvent<HTMLInputElement>
+  ) => {
+    const pasted = e.clipboardData.getData("text").trim()
+    if (!pasted) return
+    const sync = validateSocialLinkSync(platform, pasted, locale)
+    if (sync.status === "invalid") {
+      e.preventDefault()
+      setSocialCheckStatus((prev) => ({
+        ...prev,
+        [platform]: { state: "error", message: sync.reason },
+      }))
+      setSocialPopupAlert({
+        platform,
+        reason: sync.reason ?? t(locale, "socialPopupHint"),
+        blockedUrl: pasted,
+      })
+      return
+    }
+    e.preventDefault()
+    setSocialFieldValue(platform, pasted)
+    void runSocialReelsVerification(platform, pasted)
+  }
+
+  const handleSocialChange = (platform: SocialPlatform, nextVal: string) => {
+    setSocialFieldValue(platform, nextVal)
+    socialVerifySeqRef.current[platform]++
+    if (!nextVal.trim()) {
+      setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "idle" } }))
+      return
+    }
+    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "idle" } }))
+  }
+
+  const validateAllSocialLinksBeforeSave = async (): Promise<boolean> => {
+    const platforms: SocialPlatform[] = ["facebook", "youtube", "tiktok"]
+    for (const p of platforms) {
+      const val = getSocialFieldValue(p).trim()
+      if (!val) continue
+      const ok = await runSocialReelsVerification(p, val)
+      if (!ok) return false
+    }
+    return true
+  }
+
   const isPrivilegedUser =
     me?.role === "USER_ROLE_ADMIN" || me?.role === "USER_ROLE_APPROVER"
 
   const handleDirectPublish = async () => {
     if (!isPrivilegedUser || !subNameEn.trim()) return
     setSubFeedback(null)
+    if (!(await validateAllSocialLinksBeforeSave())) return
     setDirectPublishBusy(true)
     try {
       const mergedNotes = appendTrailerSongToNotes(
@@ -1881,6 +2135,7 @@ export function ExplorerPage() {
   const handleSubmitRequest = async () => {
     if (!requireAccountForAction() || !subNameEn.trim()) return
     setSubFeedback(null)
+    if (!(await validateAllSocialLinksBeforeSave())) return
     try {
       const mergedNotes = appendTrailerSongToNotes(
         appendSocialLinksToNotes(subNotes, subFacebookUrl, subYoutubeUrl, subTiktokUrl),
@@ -2151,6 +2406,23 @@ export function ExplorerPage() {
                 <AlertDescription className="text-xs">{authError}</AlertDescription>
               </Alert>
             )}
+            {(!isOnline || bundle?.is_offline_cache) && !bundle?.is_demo && (
+              <Alert className="rounded-2xl border-amber-500/40 bg-amber-500/10 py-2.5 text-amber-900 dark:text-amber-200">
+                <CloudOff className="size-4 text-amber-600 dark:text-amber-400" />
+                <AlertDescription className="text-xs">
+                  {t(locale, "offlineUsingSavedMap")} · {formatRelativeSyncTime(bundle?.synced_at, locale)}
+                </AlertDescription>
+              </Alert>
+            )}
+            {containingHazardZones.length > 0 && (
+              <Alert variant="destructive" className="rounded-2xl py-2.5">
+                <AlertTriangle className="size-4" />
+                <AlertDescription className="text-xs">
+                  <span className="font-semibold">{t(locale, "zoneProximityAlert")}:</span>{" "}
+                  {localize(containingHazardZones[0].name, locale)}
+                </AlertDescription>
+              </Alert>
+            )}
             {bundle?.is_demo && (
               <Alert className="rounded-2xl py-2.5">
                 <Sparkles className="size-4" />
@@ -2312,6 +2584,17 @@ export function ExplorerPage() {
               <div className="flex items-center gap-1.5">
                 <Button
                   size="sm"
+                  variant={sortByNearest ? "secondary" : "outline"}
+                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  disabled={locatingUser}
+                  onClick={handleToggleNearestSort}
+                  title={t(locale, "nearestSort")}
+                >
+                  <Crosshair className="mr-1 size-3" />
+                  {locatingUser ? t(locale, "nearestSorting") : t(locale, "nearestSort")}
+                </Button>
+                <Button
+                  size="sm"
                   variant={inMapViewOnly ? "secondary" : "outline"}
                   className="h-7 rounded-full px-2.5 text-[11px]"
                   onClick={() => setInMapViewOnly((v) => !v)}
@@ -2413,6 +2696,9 @@ export function ExplorerPage() {
                   key={cp.id}
                   checkpoint={cp}
                   locale={locale}
+                  distanceKm={
+                    userLocation ? haversineKm(userLocation, cp.location) : undefined
+                  }
                   isBookmarked={bookmarks.includes(cp.id)}
                   isSelected={activeCheckpoint?.id === cp.id}
                   onAction={(action) => {
@@ -2420,7 +2706,7 @@ export function ExplorerPage() {
                       toggleBookmark(cp.id)
                     } else {
                       setSelectedCheckpoint(cp)
-                      setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+                      setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: SELECTED_POINT_ZOOM })
                       setMobileView("map")
                     }
                   }}
@@ -2756,7 +3042,7 @@ export function ExplorerPage() {
                               setFocusTarget({
                                 lng: firstCp.location.lng,
                                 lat: firstCp.location.lat,
-                                zoom: 18,
+                                zoom: SELECTED_POINT_ZOOM,
                               })
                               setMapSearchOpen(false)
                               mapSearchInputRef.current?.blur()
@@ -2841,7 +3127,7 @@ export function ExplorerPage() {
                                 setFocusTarget({
                                   lng: cp.location.lng,
                                   lat: cp.location.lat,
-                                  zoom: 18,
+                                  zoom: SELECTED_POINT_ZOOM,
                                 })
                                 setMobileView("map")
                                 setMapSearchOpen(false)
@@ -2884,7 +3170,7 @@ export function ExplorerPage() {
             }}
             onSelectCheckpoint={(cp) => {
               setSelectedCheckpoint(cp)
-              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: SELECTED_POINT_ZOOM })
             }}
           />
 
@@ -3134,6 +3420,32 @@ export function ExplorerPage() {
             )
           })()}
 
+          {/* Offline / Hazard Proximity Floating Map Pill */}
+          {!navActive && (!isOnline || bundle?.is_offline_cache || containingHazardZones.length > 0) && (
+            <div
+              className={`pointer-events-auto absolute bottom-[calc(3.1rem+env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-[18] flex flex-wrap items-center gap-1.5 sm:bottom-[calc(3.4rem+env(safe-area-inset-bottom))] sm:left-[max(1rem,env(safe-area-inset-left))] ${
+                sidebarOpen ? "md:left-4" : "md:left-[max(1rem,env(safe-area-inset-left))]"
+              } ${activeCheckpoint ? "hidden sm:flex" : "flex"}`}
+            >
+              {(!isOnline || bundle?.is_offline_cache) && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
+                  <WifiOff className="size-3" />
+                  <span>
+                    {t(locale, "offlineMode")} · {formatRelativeSyncTime(bundle?.synced_at, locale)}
+                  </span>
+                </div>
+              )}
+              {containingHazardZones.length > 0 && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-600/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
+                  <AlertTriangle className="size-3 shrink-0" />
+                  <span className="max-w-[200px] truncate">
+                    {localize(containingHazardZones[0].name, locale)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Map Legend */}
           {!navActive && (
             <div
@@ -3267,34 +3579,34 @@ export function ExplorerPage() {
                 onTouchMove={handleDetailSheetTouchMove}
                 onTouchEnd={handleDetailSheetTouchEnd}
                 onTouchCancel={handleDetailSheetTouchEnd}
-                className={`min-h-0 flex-1 space-y-4 sm:overflow-y-auto sm:p-5 sm:touch-auto ${
+                className={`min-h-0 flex-1 space-y-3 sm:overflow-y-auto sm:p-4 sm:touch-auto ${
                   detailSheetDetent === "full"
-                    ? "overflow-y-auto overscroll-contain p-4 touch-pan-y"
+                    ? "overflow-y-auto overscroll-contain p-3.5 touch-pan-y"
                     : detailSheetDetent === "half"
-                      ? "overflow-hidden p-4 touch-none"
+                      ? "overflow-hidden p-3.5 touch-none"
                       : "overflow-hidden p-0 touch-none"
                 }`}
               >
-                <div className="space-y-3 rounded-2xl border border-border/60 bg-card/90 p-3.5 shadow-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                <div className="space-y-2 rounded-xl border border-border/60 bg-card/90 p-2.5 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1">
                       <SafetyBadge
                         level={activeCheckpoint.safety.status}
                         isStale={activeCheckpoint.safety.is_stale}
                         locale={locale}
                       />
-                      <Badge variant="secondary" className="gap-1 text-[11px]">
+                      <Badge variant="secondary" className="gap-1 px-2 py-0 text-[10.5px]">
                         {activeCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? (
-                          <ShieldCheck className="size-3 text-emerald-600" />
+                          <ShieldCheck className="size-2.5 text-emerald-600" />
                         ) : (
-                          <Users className="size-3 text-blue-600" />
+                          <Users className="size-2.5 text-blue-600" />
                         )}
                         {activeCheckpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
                           ? t(locale, "verified")
                           : t(locale, "communityReported")}
                       </Badge>
                     </div>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-[11px] text-muted-foreground">
                       {t(locale, "verified")}:{" "}
                       {activeCheckpoint.safety.last_verified_at
                         ? new Date(activeCheckpoint.safety.last_verified_at).toLocaleDateString()
@@ -3302,46 +3614,173 @@ export function ExplorerPage() {
                     </span>
                   </div>
                   {activeCheckpoint.safety.summary?.en && (
-                    <p className="text-sm leading-relaxed">{localize(activeCheckpoint.safety.summary, locale)}</p>
+                    <p className="text-xs leading-relaxed">{localize(activeCheckpoint.safety.summary, locale)}</p>
                   )}
-                  <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2.5">
-                    <span className="text-xs text-muted-foreground">
+                  <div className="flex items-center justify-between gap-2 border-t border-border/50 pt-2">
+                    <span className="text-[11px] text-muted-foreground">
                       {activeCheckpoint.safety.confirm_count ?? 0} {t(locale, "travelerConfirmations")}
                     </span>
                     <Button
-                      size="sm"
-                      variant="outline"
-                      className="rounded-full"
-                      disabled={confirmCheckpoint.isPending || authBusy || bundle?.is_demo}
+                      size="xs"
+                      variant={hasConfirmed ? "secondary" : "outline"}
+                      className={`h-7 rounded-full px-2.5 text-[11px] ${
+                        hasConfirmed
+                          ? "border border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                          : ""
+                      }`}
+                      disabled={hasConfirmed || confirmCheckpoint.isPending || authBusy || bundle?.is_demo}
                       onClick={async () => {
-                        setConfirmFeedback(null)
+                        setConfirmFeedbackState(null)
                         try {
                           if (!me) {
-                            if (!isFirebaseConfigured) {
-                              setAuthError(null)
-                              setAuthMode("register")
-                              setAuthDialogOpen(true)
-                              return
-                            }
-                            const idToken = await signInWithGooglePopup("explorer")
-                            if (!idToken) return // Redirect flow started smoothly
-                            const authRes = await api.googleSignIn(idToken)
-                            qc.setQueryData(queryKeys.me, authRes.user)
+                            setAuthError(null)
+                            setAuthMode("register")
+                            setAuthDialogOpen(true)
+                            return
                           }
                           const updated = await confirmCheckpoint.mutateAsync(activeCheckpoint.id)
                           setSelectedCheckpoint(updated)
-                          setConfirmFeedback(t(locale, "confirmThanks"))
+                          qc.setQueryData<import("@/api/types").CheckpointRatingSummary>(
+                            queryKeys.rating(activeCheckpoint.id, me.id),
+                            (prev) => ({
+                              average_rating: prev?.average_rating ?? 0,
+                              rating_count: prev?.rating_count ?? 0,
+                              user_rating: prev?.user_rating ?? 0,
+                              user_confirmed: true,
+                            })
+                          )
+                          setConfirmFeedbackState({
+                            id: activeCheckpoint.id,
+                            msg: t(locale, "confirmThanks"),
+                          })
                         } catch (err) {
-                          setConfirmFeedback(err instanceof Error ? err.message : t(locale, "confirmFailed"))
+                          if (err instanceof ApiError && err.status === 409) {
+                            qc.setQueryData<import("@/api/types").CheckpointRatingSummary>(
+                              queryKeys.rating(activeCheckpoint.id, me?.id),
+                              (prev) => ({
+                                average_rating: prev?.average_rating ?? 0,
+                                rating_count: prev?.rating_count ?? 0,
+                                user_rating: prev?.user_rating ?? 0,
+                                user_confirmed: true,
+                              })
+                            )
+                            setConfirmFeedbackState({
+                              id: activeCheckpoint.id,
+                              msg: t(locale, "alreadyConfirmedMsg"),
+                            })
+                            return
+                          }
+                          setConfirmFeedbackState({
+                            id: activeCheckpoint.id,
+                            msg: err instanceof Error ? err.message : t(locale, "confirmFailed"),
+                            isError: true,
+                          })
                         }
                       }}
                     >
-                      <ThumbsUp className="mr-1.5 size-3.5" />
-                      {me ? t(locale, "confirmAccurate") : t(locale, "signInAndConfirm")}
+                      {hasConfirmed ? (
+                        <Check className="mr-1 size-3" />
+                      ) : (
+                        <ThumbsUp className="mr-1 size-3" />
+                      )}
+                      {!me
+                        ? t(locale, "signInAndConfirm")
+                        : hasConfirmed
+                          ? t(locale, "alreadyConfirmed")
+                          : t(locale, "confirmAccurate")}
                     </Button>
                   </div>
                   {confirmFeedback && (
-                    <p className="text-xs text-emerald-700 dark:text-emerald-300">{confirmFeedback}</p>
+                    <p
+                      className={`text-[11px] ${
+                        confirmFeedback.isError
+                          ? "text-destructive"
+                          : "text-emerald-700 dark:text-emerald-300"
+                      }`}
+                    >
+                      {confirmFeedback.msg}
+                    </p>
+                  )}
+
+                  {/* 1-5 Star Place Rating */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+                    <div className="flex items-center gap-1.5 text-[11px]">
+                      <Star className="size-3.5 fill-amber-400 text-amber-500" />
+                      {checkpointRating && checkpointRating.rating_count > 0 ? (
+                        <span className="font-semibold text-foreground">
+                          {checkpointRating.average_rating.toFixed(1)}
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            ({checkpointRating.rating_count})
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">{t(locale, "noRatingsYet")}</span>
+                      )}
+                    </div>
+
+                    <div
+                      className="flex items-center gap-0.5"
+                      onMouseLeave={() => setHoverRating(0)}
+                      aria-label={t(locale, "rateThisPlace")}
+                    >
+                      <span className="mr-1 text-[10.5px] text-muted-foreground">
+                        {t(locale, "rateThisPlace")}:
+                      </span>
+                      {[1, 2, 3, 4, 5].map((star) => {
+                        const activeScore = hoverRating || checkpointRating?.user_rating || 0
+                        const filled = star <= activeScore
+                        return (
+                          <button
+                            key={star}
+                            type="button"
+                            disabled={rateCheckpoint.isPending || authBusy || bundle?.is_demo}
+                            onMouseEnter={() => setHoverRating(star)}
+                            onClick={async () => {
+                              setRatingFeedbackState(null)
+                              try {
+                                if (!me) {
+                                  setAuthError(null)
+                                  setAuthMode("register")
+                                  setAuthDialogOpen(true)
+                                  return
+                                }
+                                await rateCheckpoint.mutateAsync({
+                                  checkpointId: activeCheckpoint.id,
+                                  score: star,
+                                })
+                                setRatingFeedbackState({
+                                  id: activeCheckpoint.id,
+                                  msg:
+                                    locale === "km"
+                                      ? `អរគុណ! បានវាយតម្លៃ ${star}★`
+                                      : `Thanks! Rated ${star}★`,
+                                })
+                              } catch (err) {
+                                setRatingFeedbackState({
+                                  id: activeCheckpoint.id,
+                                  msg:
+                                    err instanceof Error ? err.message : t(locale, "confirmFailed"),
+                                })
+                              }
+                            }}
+                            className="cursor-pointer rounded p-0.5 transition hover:scale-110 disabled:cursor-not-allowed disabled:opacity-50"
+                            title={`${star}★`}
+                            aria-label={`${star} star`}
+                          >
+                            <Star
+                              className={`size-3.5 transition-colors ${
+                                filled
+                                  ? "fill-amber-400 text-amber-500"
+                                  : "text-muted-foreground/45 hover:text-amber-400"
+                              }`}
+                            />
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  {ratingFeedback && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">{ratingFeedback}</p>
                   )}
                 </div>
 
@@ -3369,26 +3808,26 @@ export function ExplorerPage() {
                     const hasSong = Boolean(song && song !== "https://")
                     if (!cleanNotes && !hasLinks && !hasSong) return null
                     return (
-                      <div className="space-y-3">
+                      <div className="space-y-2.5">
                         {cleanNotes && (
                           <div>
-                            <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
                               {t(locale, "overviewNotes")}
                             </h3>
-                            <p className="text-sm leading-relaxed whitespace-pre-line">{cleanNotes}</p>
+                            <p className="text-xs leading-relaxed whitespace-pre-line">{cleanNotes}</p>
                           </div>
                         )}
                         {hasSong && (
-                          <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-blue-500/20 bg-blue-500/5 px-3 py-2">
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-2.5 py-1.5">
                             <div className="flex min-w-0 items-center gap-2">
-                              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                                <Music2 className={`size-3.5 ${detailSongPlaying ? "animate-spin" : ""}`} />
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                                <AudioEqualizerIcon playing={detailSongPlaying} className="size-3" />
                               </span>
                               <div className="min-w-0">
-                                <p className="text-[10.5px] font-medium text-muted-foreground">
+                                <p className="text-[10px] leading-tight font-medium text-muted-foreground">
                                   {locale === "km" ? "ភ្លេងប្រចាំទីតាំង" : "Soundtrack"}
                                 </p>
-                                <p className="truncate text-xs font-semibold">
+                                <p className="truncate text-[11px] leading-tight font-semibold">
                                   {getTrailerSongLabel(song, locale)}
                                 </p>
                               </div>
@@ -3397,7 +3836,7 @@ export function ExplorerPage() {
                               type="button"
                               size="xs"
                               variant={detailSongPlaying ? "default" : "outline"}
-                              className="shrink-0 rounded-full px-3"
+                              className="h-6.5 shrink-0 rounded-full px-2.5 text-[11px]"
                               onClick={() => {
                                 if (!detailAudioPlayerRef.current) {
                                   detailAudioPlayerRef.current = new TrailerAudioPlayer()
@@ -3413,12 +3852,12 @@ export function ExplorerPage() {
                             >
                               {detailSongPlaying ? (
                                 <>
-                                  <Square className="size-3 fill-current" />
+                                  <Square className="size-2.5 fill-current" />
                                   <span>{locale === "km" ? "ឈប់" : "Stop"}</span>
                                 </>
                               ) : (
                                 <>
-                                  <Play className="size-3 fill-current" />
+                                  <Play className="size-2.5 fill-current" />
                                   <span>{locale === "km" ? "ស្តាប់" : "Listen"}</span>
                                 </>
                               )}
@@ -3427,18 +3866,18 @@ export function ExplorerPage() {
                         )}
                         {hasLinks && (
                           <div>
-                            <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
                               {t(locale, "socialVideoLinks")}
                             </h3>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-wrap gap-1.5">
                               {links.facebook && (
                                 <a
                                   href={links.facebook}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                                  className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
                                 >
-                                  <ExternalLink className="size-3" />
+                                  <ExternalLink className="size-2.5" />
                                   Facebook
                                 </a>
                               )}
@@ -3447,9 +3886,9 @@ export function ExplorerPage() {
                                   href={links.youtube}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1 text-xs font-medium text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+                                  className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
                                 >
-                                  <ExternalLink className="size-3" />
+                                  <ExternalLink className="size-2.5" />
                                   YouTube
                                 </a>
                               )}
@@ -3458,9 +3897,9 @@ export function ExplorerPage() {
                                   href={links.tiktok}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground transition hover:bg-muted/80"
+                                  className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:bg-muted/80"
                                 >
-                                  <ExternalLink className="size-3" />
+                                  <ExternalLink className="size-2.5" />
                                   TikTok
                                 </a>
                               )}
@@ -3472,7 +3911,7 @@ export function ExplorerPage() {
                   })()}
 
                 <div>
-                  <h3 className="mb-2 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                  <h3 className="mb-1.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
                     {t(locale, "mobileSignal")}
                   </h3>
                   <SignalCoverageBadge coverage={activeCheckpoint.signal_coverage} locale={locale} />
@@ -3693,14 +4132,25 @@ export function ExplorerPage() {
                       {t(locale, "noFeedbackYet")}
                     </div>
                   ) : (
-                    <div className="space-y-2.5">
-                      {checkpointComments
-                        .filter((c) => !c.parent_id)
-                        .map((c) => {
-                          const replies = checkpointComments
-                            .filter((r) => r.parent_id === c.id)
-                            .slice()
-                            .reverse()
+                    (() => {
+                      const COMMENTS_PREVIEW_LIMIT = 4
+                      const REPLIES_PREVIEW_LIMIT = 2
+                      const topLevelComments = checkpointComments.filter((c) => !c.parent_id)
+                      const isShowingAllComments = showAllCommentsForId === activeCheckpoint.id
+                      const visibleTopLevelComments = isShowingAllComments
+                        ? topLevelComments
+                        : topLevelComments.slice(0, COMMENTS_PREVIEW_LIMIT)
+                      return (
+                        <div className="space-y-2.5">
+                          {visibleTopLevelComments.map((c) => {
+                            const replies = checkpointComments
+                              .filter((r) => r.parent_id === c.id)
+                              .slice()
+                              .reverse()
+                            const repliesExpanded = Boolean(expandedReplyIds[c.id])
+                            const visibleReplies = repliesExpanded
+                              ? replies
+                              : replies.slice(0, REPLIES_PREVIEW_LIMIT)
                           return (
                             <div key={c.id} className="space-y-2 rounded-2xl border border-border/50 bg-muted/30 p-3">
                               <div className="flex gap-2.5">
@@ -3845,7 +4295,7 @@ export function ExplorerPage() {
 
                               {replies.length > 0 && (
                                 <div className="ml-8 space-y-2 border-l-2 border-border/60 pl-3">
-                                  {replies.map((r) => (
+                                  {visibleReplies.map((r) => (
                                     <div key={r.id} className="flex gap-2">
                                       {r.user_avatar ? (
                                         <img
@@ -3956,6 +4406,22 @@ export function ExplorerPage() {
                                       </div>
                                     </div>
                                   ))}
+                                  {replies.length > REPLIES_PREVIEW_LIMIT && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setExpandedReplyIds((prev) => ({
+                                          ...prev,
+                                          [c.id]: !prev[c.id],
+                                        }))
+                                      }
+                                      className="cursor-pointer text-[11px] font-medium text-primary hover:underline"
+                                    >
+                                      {repliesExpanded
+                                        ? t(locale, "hideReplies")
+                                        : `${t(locale, "viewMoreReplies")} (${replies.length - REPLIES_PREVIEW_LIMIT})`}
+                                    </button>
+                                  )}
                                 </div>
                               )}
 
@@ -3973,6 +4439,7 @@ export function ExplorerPage() {
                                         content: trimmed,
                                         parentId: c.id,
                                       })
+                                      setExpandedReplyIds((prev) => ({ ...prev, [c.id]: true }))
                                       setReplyText("")
                                       setReplyToId(null)
                                     } catch (err) {
@@ -4001,7 +4468,26 @@ export function ExplorerPage() {
                             </div>
                           )
                         })}
-                    </div>
+                          {topLevelComments.length > COMMENTS_PREVIEW_LIMIT && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-8 w-full rounded-full text-xs font-medium"
+                              onClick={() =>
+                                setShowAllCommentsForId((prev) =>
+                                  prev === activeCheckpoint.id ? null : activeCheckpoint.id
+                                )
+                              }
+                            >
+                              {isShowingAllComments
+                                ? t(locale, "showLessComments")
+                                : `${t(locale, "showAllComments")} (${topLevelComments.length})`}
+                            </Button>
+                          )}
+                        </div>
+                      )
+                    })()
                   )}
                 </div>
               </div>
@@ -4133,19 +4619,51 @@ export function ExplorerPage() {
       </div>
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
-      <Dialog open={suggestOpen} onOpenChange={setSuggestOpen}>
-        <DialogContent className="flex max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)+env(safe-area-inset-bottom)+1rem))] w-[calc(100%-0.75rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
-          <DialogHeader className="shrink-0 border-b border-border/70 bg-background/95 px-4 py-3 pr-12 backdrop-blur-md sm:px-6">
-            <DialogTitle className="text-[15px] leading-snug sm:text-lg">{t(locale, "suggestTitle")}</DialogTitle>
-            <DialogDescription className="text-[11.5px] leading-relaxed sm:text-xs">
-              {t(locale, "suggestDesc")}
-            </DialogDescription>
+      <Dialog
+        open={suggestOpen}
+        onOpenChange={(open) => {
+          setSuggestOpen(open)
+          if (!open) setSubMapExpanded(false)
+        }}
+      >
+        <DialogContent
+          className={`flex flex-col gap-0 overflow-hidden p-0 ${
+            subMapExpanded
+              ? "h-[100dvh] max-h-[100dvh] w-screen max-w-none rounded-none border-0 sm:max-w-none"
+              : "max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)+env(safe-area-inset-bottom)+1rem))] w-[calc(100%-0.75rem)] sm:max-w-4xl"
+          }`}
+        >
+          <DialogHeader
+            className={`shrink-0 border-b border-border/70 bg-background/95 px-4 pr-12 backdrop-blur-md sm:px-6 ${
+              subMapExpanded ? "py-2" : "py-3"
+            }`}
+          >
+            <DialogTitle className="text-[15px] leading-snug sm:text-lg">
+              {subMapExpanded ? t(locale, "pickExactLocation") : t(locale, "suggestTitle")}
+            </DialogTitle>
+            {!subMapExpanded && (
+              <DialogDescription className="text-[11.5px] leading-relaxed sm:text-xs">
+                {t(locale, "suggestDesc")}
+              </DialogDescription>
+            )}
           </DialogHeader>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5">
+          <div
+            className={`min-h-0 flex-1 ${
+              subMapExpanded
+                ? "flex flex-col overflow-hidden p-2.5 sm:p-4"
+                : "overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4"
+            }`}
+          >
+          <div
+            className={
+              subMapExpanded
+                ? "flex min-h-0 flex-1 flex-col"
+                : "grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5"
+            }
+          >
             {/* Left Column: Details Form */}
-            <div className="space-y-3">
+            <div className={subMapExpanded ? "hidden" : "space-y-3"}>
               <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <div className="min-w-0 space-y-1">
                   <Label className="block truncate text-xs font-medium leading-normal">{t(locale, "requestType")}</Label>
@@ -4440,24 +4958,62 @@ export function ExplorerPage() {
               <div className="space-y-2 rounded-2xl border bg-muted/30 p-3">
                 <Label className="text-xs font-medium">{t(locale, "socialLinksOptional")}</Label>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <Input
-                    value={subFacebookUrl}
-                    onChange={(e) => setSubFacebookUrl(e.target.value)}
-                    placeholder={t(locale, "facebookLinkPlaceholder")}
-                    className="h-8 text-base sm:text-xs"
-                  />
-                  <Input
-                    value={subYoutubeUrl}
-                    onChange={(e) => setSubYoutubeUrl(e.target.value)}
-                    placeholder={t(locale, "youtubeLinkPlaceholder")}
-                    className="h-8 text-base sm:text-xs"
-                  />
-                  <Input
-                    value={subTiktokUrl}
-                    onChange={(e) => setSubTiktokUrl(e.target.value)}
-                    placeholder={t(locale, "tiktokLinkPlaceholder")}
-                    className="h-8 text-base sm:text-xs"
-                  />
+                  {(
+                    [
+                      {
+                        platform: "facebook" as const,
+                        value: subFacebookUrl,
+                        placeholder: t(locale, "facebookLinkPlaceholder"),
+                      },
+                      {
+                        platform: "youtube" as const,
+                        value: subYoutubeUrl,
+                        placeholder: t(locale, "youtubeLinkPlaceholder"),
+                      },
+                      {
+                        platform: "tiktok" as const,
+                        value: subTiktokUrl,
+                        placeholder: t(locale, "tiktokLinkPlaceholder"),
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const st = socialCheckStatus[item.platform]
+                    return (
+                      <div key={item.platform} className="min-w-0 space-y-1">
+                        <Input
+                          value={item.value}
+                          onChange={(e) => handleSocialChange(item.platform, e.target.value)}
+                          onPaste={(e) => handleSocialPaste(item.platform, e)}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() && st.state !== "ok") {
+                              void runSocialReelsVerification(item.platform, e.target.value)
+                            }
+                          }}
+                          placeholder={item.placeholder}
+                          aria-invalid={st.state === "error"}
+                          className={`h-8 text-base sm:text-xs ${
+                            st.state === "ok"
+                              ? "border-emerald-500/60 focus-visible:ring-emerald-500/30"
+                              : st.state === "error"
+                                ? "border-destructive focus-visible:ring-destructive/30"
+                                : ""
+                          }`}
+                        />
+                        {st.state === "checking" && (
+                          <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                            <RefreshCw className="size-2.5 animate-spin" />
+                            <span>{t(locale, "socialCheckingReels")}</span>
+                          </p>
+                        )}
+                        {st.state === "ok" && (
+                          <p className="flex items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                            <Check className="size-2.5" />
+                            <span>{t(locale, "socialReadyReels")}</span>
+                          </p>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
                 <div className="pt-1">
                   <KhmerSongPicker
@@ -4499,42 +5055,82 @@ export function ExplorerPage() {
             </div>
 
             {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng (shown first on mobile) */}
-            <div className="order-first flex flex-col space-y-2 lg:order-last lg:space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+            <div
+              className={`order-first flex flex-col lg:order-last ${
+                subMapExpanded ? "min-h-0 flex-1 space-y-2" : "space-y-2 lg:space-y-2.5"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Label className="text-xs font-semibold sm:text-sm">{t(locale, "pickExactLocation")}</Label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (!navigator.geolocation) return
-                    const applyPos = (pos: GeolocationPosition) => {
-                      const pt = {
-                        lat: Number(pos.coords.latitude.toFixed(6)),
-                        lng: Number(pos.coords.longitude.toFixed(6)),
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      if (!navigator.geolocation) return
+                      const applyPos = (pos: GeolocationPosition) => {
+                        const pt = {
+                          lat: Number(pos.coords.latitude.toFixed(6)),
+                          lng: Number(pos.coords.longitude.toFixed(6)),
+                        }
+                        handleSubMapPick(pt)
+                        setSubMapFocus({ ...pt, zoom: 17 })
                       }
-                      handleSubMapPick(pt)
-                      setSubMapFocus({ ...pt, zoom: 17 })
+                      navigator.geolocation.getCurrentPosition(
+                        applyPos,
+                        () => {
+                          navigator.geolocation.getCurrentPosition(
+                            applyPos,
+                            () => setSubFeedback(t(locale, "gpsError")),
+                            { enableHighAccuracy: false, timeout: 8000, maximumAge: 600_000 }
+                          )
+                        },
+                        { enableHighAccuracy: true, timeout: 6000 }
+                      )
+                    }}
+                  >
+                    <Crosshair className="mr-1.5 size-3.5" />
+                    {t(locale, "useMyGps")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={subMapExpanded ? "default" : "outline"}
+                    onClick={() => setSubMapExpanded((v) => !v)}
+                    title={
+                      subMapExpanded
+                        ? locale === "km"
+                          ? "បង្រួមផែនទី"
+                          : "Done / Shrink map"
+                        : locale === "km"
+                          ? "ពង្រីកផែនទីពេញអេក្រង់"
+                          : "Extend map"
                     }
-                    navigator.geolocation.getCurrentPosition(
-                      applyPos,
-                      () => {
-                        navigator.geolocation.getCurrentPosition(
-                          applyPos,
-                          () => setSubFeedback(t(locale, "gpsError")),
-                          { enableHighAccuracy: false, timeout: 8000, maximumAge: 600_000 }
-                        )
-                      },
-                      { enableHighAccuracy: true, timeout: 6000 }
-                    )
-                  }}
-                >
-                  <Crosshair className="mr-1.5 size-3.5" />
-                  {t(locale, "useMyGps")}
-                </Button>
+                    aria-label={subMapExpanded ? "Shrink map" : "Extend map"}
+                  >
+                    {subMapExpanded ? (
+                      <>
+                        <Minimize2 className="mr-1.5 size-3.5" />
+                        <span>{locale === "km" ? "រួចរាល់" : "Done"}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Maximize2 className="mr-1.5 size-3.5" />
+                        <span>{locale === "km" ? "ពង្រីក" : "Extend"}</span>
+                      </>
+                    )}
+                  </Button>
+                </div>
               </div>
 
-              <div className="h-[210px] shrink-0 overflow-hidden rounded-2xl border sm:h-[320px] lg:min-h-[420px] lg:flex-1">
+              <div
+                className={`relative overflow-hidden rounded-2xl border ${
+                  subMapExpanded
+                    ? "min-h-0 flex-1"
+                    : "h-[210px] shrink-0 sm:h-[320px] lg:min-h-[420px] lg:flex-1"
+                }`}
+              >
                 <CambodiaMap
                   defaultStyle={mainMapStyle}
                   locale={locale}
@@ -4549,6 +5145,23 @@ export function ExplorerPage() {
                   previewRadiusM={subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? Number(subRadius) : undefined}
                   onPickLocation={handleSubMapPick}
                 />
+                <button
+                  type="button"
+                  onClick={() => setSubMapExpanded((v) => !v)}
+                  className="absolute top-2.5 right-2.5 z-20 flex size-8 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/90 text-foreground shadow-md backdrop-blur-md transition hover:bg-card"
+                  title={
+                    subMapExpanded
+                      ? locale === "km"
+                        ? "បង្រួមផែនទី"
+                        : "Shrink map"
+                      : locale === "km"
+                        ? "ពង្រីកផែនទី"
+                        : "Extend map"
+                  }
+                  aria-label={subMapExpanded ? "Shrink map" : "Extend map"}
+                >
+                  {subMapExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
@@ -5013,6 +5626,63 @@ export function ExplorerPage() {
           )}
         </DialogContent>
       </Dialog>
+      {/* Unplayable Social / Reels Link Popup */}
+      <Dialog
+        open={Boolean(socialPopupAlert)}
+        onOpenChange={(open) => {
+          if (!open) setSocialPopupAlert(null)
+        }}
+      >
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-destructive">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>{t(locale, "socialPopupTitle")}</span>
+            </DialogTitle>
+            <DialogDescription>{t(locale, "socialPopupHint")}</DialogDescription>
+          </DialogHeader>
+
+          {socialPopupAlert && (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 font-medium text-destructive">
+                {socialPopupAlert.reason}
+              </div>
+
+              {socialPopupAlert.blockedUrl && (
+                <div className="rounded-xl border bg-muted/50 px-3 py-2 text-[11px] break-all text-muted-foreground">
+                  {socialPopupAlert.blockedUrl}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-3">
+                <p className="font-semibold text-foreground">
+                  {t(locale, "socialExampleLabel")} (
+                  {socialPopupAlert.platform === "youtube"
+                    ? "YouTube"
+                    : socialPopupAlert.platform === "tiktok"
+                      ? "TikTok"
+                      : "Facebook"}
+                  ):
+                </p>
+                <p className="mt-1 font-mono text-[11px] break-all text-muted-foreground">
+                  {getSocialLinkExample(socialPopupAlert.platform)}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              className="w-full rounded-full sm:w-auto"
+              onClick={() => setSocialPopupAlert(null)}
+            >
+              {t(locale, "socialClearAndClose")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {/* Directions Chooser Dialog (On This Web or External Map Apps, One Time or Always) */}
       <Dialog open={directionsDialogOpen} onOpenChange={setDirectionsDialogOpen}>
         <DialogContent className="w-[calc(100%-1rem)] sm:max-w-md">
@@ -5115,7 +5785,7 @@ export function ExplorerPage() {
             onClose={() => setReelsOpen(false)}
             onSelectOnMap={(cp) => {
               setSelectedCheckpoint(cp)
-              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: 18 })
+              setFocusTarget({ lng: cp.location.lng, lat: cp.location.lat, zoom: SELECTED_POINT_ZOOM })
               setMobileView("map")
             }}
             onNavigateToPlace={(cp) => {
