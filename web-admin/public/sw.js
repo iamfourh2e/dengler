@@ -1,4 +1,4 @@
-const SHELL_CACHE_NAME = "dengler-shell-v2"
+const SHELL_CACHE_NAME = "dengler-shell-v3"
 const TILE_CACHE_NAME = "dengler-map-tiles-v2"
 const GLYPH_CACHE_NAME = "dengler-glyphs-v1"
 const MEDIA_CACHE_NAME = "dengler-media-v1"
@@ -45,7 +45,15 @@ function isMediaRequest(url) {
 function isStaticShellAsset(urlObj) {
   if (urlObj.origin !== self.location.origin) return false
   const p = urlObj.pathname
-  if (p.startsWith("/v1/") || p.startsWith("/__/")) return false
+  if (
+    p.startsWith("/v1/") ||
+    p.startsWith("/__/") ||
+    p.startsWith("/@") ||
+    p.startsWith("/src/") ||
+    p.startsWith("/node_modules/")
+  ) {
+    return false
+  }
   return (
     p === "/" ||
     p === "/index.html" ||

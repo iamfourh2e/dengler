@@ -403,6 +403,13 @@ func TestGoogleSignInBookmarksAndLogoutRevocation(t *testing.T) {
 	defer cleanup()
 
 	mobile := &http.Client{Timeout: 5 * time.Second}
+
+	// Unauthenticated session check returns 200 {"user":null} cleanly.
+	resp, sessOut := doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/session", nil, nil)
+	if resp.StatusCode != http.StatusOK || sessOut["user"] != nil {
+		t.Fatalf("expected 200 with user=nil for unauthenticated session, got %d (%v)", resp.StatusCode, sessOut)
+	}
+
 	resp, out := doJSON(t, mobile, http.MethodPost, baseURL+"/v1/auth/google", map[string]any{
 		"id_token": "valid-google-token",
 	}, nil)
@@ -411,6 +418,12 @@ func TestGoogleSignInBookmarksAndLogoutRevocation(t *testing.T) {
 	}
 	token := out["access_token"].(string)
 	bearer := map[string]string{"Authorization": "Bearer " + token}
+
+	// Authenticated session check returns 200 with user object.
+	resp, sessOut = doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/session", nil, bearer)
+	if resp.StatusCode != http.StatusOK || sessOut["user"] == nil {
+		t.Fatalf("expected 200 with user for authenticated session, got %d (%v)", resp.StatusCode, sessOut)
+	}
 
 	// Sync local bookmarks on first sign-in.
 	resp, synced := doJSON(t, mobile, http.MethodPost, baseURL+"/v1/bookmarks:sync", map[string]any{
@@ -431,5 +444,9 @@ func TestGoogleSignInBookmarksAndLogoutRevocation(t *testing.T) {
 	resp, _ = doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/me", nil, bearer)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 after logout revocation, got %d", resp.StatusCode)
+	}
+	resp, sessOut = doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/session", nil, bearer)
+	if resp.StatusCode != http.StatusOK || sessOut["user"] != nil {
+		t.Fatalf("expected 200 with user=nil after logout revocation, got %d (%v)", resp.StatusCode, sessOut)
 	}
 }

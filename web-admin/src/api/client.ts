@@ -221,10 +221,10 @@ export const api = {
 
   async getMe(): Promise<UserProfile | null> {
     try {
-      const res = await request<{ user: UserProfile }>("/v1/auth/me")
-      return res.user
+      const res = await request<{ user?: UserProfile | null }>("/v1/auth/session")
+      return res.user ?? null
     } catch {
-      // 401 = not signed in; network errors (backend offline) also return null silently
+      // Network errors (backend offline) return null silently
       return null
     }
   },

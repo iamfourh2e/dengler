@@ -74,6 +74,11 @@ export function useMapBundle(province?: Province) {
     networkMode: "offlineFirst",
     staleTime: 30_000,
     gcTime: 1000 * 60 * 60 * 24,
+    refetchInterval: (query) => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return false
+      const d = query.state.data
+      return !d || d.is_demo || d.is_offline_cache ? 3_000 : false
+    },
   })
 }
 

@@ -1063,7 +1063,7 @@ export function CambodiaMap({
       }
       existing.marker.setLngLat([selectedCheckpoint.location.lng, selectedCheckpoint.location.lat])
       existing.labelEl.textContent = label
-      existing.labelEl.style.color = color
+      existing.labelEl.style.color = "#ffffff"
       setSelectedCheckpointLayerFilter(map, styleLoadedRef.current, selectedCheckpoint.id)
       return
     }
@@ -1354,9 +1354,8 @@ export function CambodiaMap({
       }
     }
     if (selectedMarkerRef.current) {
-      selectedMarkerRef.current.labelEl.style.textShadow = isLightMapStyle(mapStyle)
-        ? "0 0 3px rgba(255,255,255,0.97), 0 0 6px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.95)"
-        : "0 0 3px rgba(15,23,42,0.96), 0 1px 4px rgba(15,23,42,0.92), 0 0 6px rgba(15,23,42,0.88)"
+      selectedMarkerRef.current.labelEl.style.textShadow =
+        "0 0 3px rgba(15,23,42,0.98), 0 1px 4px rgba(15,23,42,0.95), 0 0 6px rgba(15,23,42,0.9)"
     }
   }, [mapStyle])
 
@@ -1366,12 +1365,18 @@ export function CambodiaMap({
     const el = containerRef.current
     if (!map || !el) return
     const timer = window.setTimeout(() => map.resize(), 60)
+    let rafId = 0
     const ro = new ResizeObserver(() => {
-      map.resize()
+      if (rafId) window.cancelAnimationFrame(rafId)
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0
+        map.resize()
+      })
     })
     ro.observe(el)
     return () => {
       window.clearTimeout(timer)
+      if (rafId) window.cancelAnimationFrame(rafId)
       ro.disconnect()
     }
   }, [])
