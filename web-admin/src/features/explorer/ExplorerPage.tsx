@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import { Link } from "@tanstack/react-router"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -424,14 +424,14 @@ function extractYouTubeEmbedUrl(raw: string): string | null {
     const host = u.hostname.replace(/^www\./, "")
     if (host === "youtu.be") {
       const id = u.pathname.split("/").filter(Boolean)[0]
-      return id ? `https://www.youtube.com/embed/${id}` : null
+      return id ? `https://www.youtube-nocookie.com/embed/${id}` : null
     }
     if (host === "youtube.com" || host === "m.youtube.com") {
       const v = u.searchParams.get("v")
-      if (v) return `https://www.youtube.com/embed/${v}`
+      if (v) return `https://www.youtube-nocookie.com/embed/${v}`
       const parts = u.pathname.split("/").filter(Boolean)
       if ((parts[0] === "shorts" || parts[0] === "embed") && parts[1]) {
-        return `https://www.youtube.com/embed/${parts[1]}`
+        return `https://www.youtube-nocookie.com/embed/${parts[1]}`
       }
     }
   } catch {
@@ -795,6 +795,7 @@ export function ExplorerPage() {
     })
   }
   const [search, setSearch] = useState("")
+  const deferredSearch = useDeferredValue(search)
   const [provinceFilters, setProvinceFilters] = useState<string[]>([])
   const [safetyFilters, setSafetyFilters] = useState<string[]>([])
   const [categoryFilters, setCategoryFilters] = useState<string[]>([])
@@ -1225,6 +1226,7 @@ export function ExplorerPage() {
   const [mapBounds, setMapBounds] = useState<MapViewInfo["bounds"] | null>(null)
   const [inMapViewOnly, setInMapViewOnly] = useState(true)
   const [mapSearchOpen, setMapSearchOpen] = useState(false)
+  const [mapSearchMaxHeightPx, setMapSearchMaxHeightPx] = useState<number | null>(null)
   const [mapFilterOpen, setMapFilterOpen] = useState(false)
   const mapSearchContainerRef = useRef<HTMLDivElement | null>(null)
   const mapFilterContainerRef = useRef<HTMLDivElement | null>(null)
@@ -1786,7 +1788,7 @@ export function ExplorerPage() {
 
   const filteredCheckpoints = useMemo(() => {
     const list = bundle?.checkpoints ?? []
-    const q = search.trim().toLowerCase()
+    const q = deferredSearch.trim().toLowerCase()
     return list.filter((cp) => {
       if (provinceFilters.length > 0 && !provinceFilters.includes(cp.province)) return false
       if (safetyFilters.length > 0 && !safetyFilters.includes(cp.safety.status)) return false
@@ -1798,7 +1800,7 @@ export function ExplorerPage() {
       }
       return true
     })
-  }, [bundle?.checkpoints, provinceFilters, safetyFilters, categoryFilters, savedOnly, bookmarks, search])
+  }, [bundle?.checkpoints, provinceFilters, safetyFilters, categoryFilters, savedOnly, bookmarks, deferredSearch])
 
   const filteredZones = useMemo(() => {
     const list = bundle?.safety_zones ?? []
@@ -1811,7 +1813,7 @@ export function ExplorerPage() {
 
   const visibleCheckpoints = useMemo(() => {
     const base =
-      !inMapViewOnly || !mapBounds || search.trim()
+      !inMapViewOnly || !mapBounds || deferredSearch.trim()
         ? filteredCheckpoints
         : filteredCheckpoints.filter((cp) => {
             const { lng, lat } = cp.location
@@ -1826,7 +1828,7 @@ export function ExplorerPage() {
     return [...base].sort(
       (a, b) => haversineKm(userLocation, a.location) - haversineKm(userLocation, b.location)
     )
-  }, [filteredCheckpoints, inMapViewOnly, mapBounds, search, sortByNearest, userLocation])
+  }, [filteredCheckpoints, inMapViewOnly, mapBounds, deferredSearch, sortByNearest, userLocation])
 
   const containingHazardZones = useMemo(() => {
     if (!userLocation) return []
@@ -1838,7 +1840,7 @@ export function ExplorerPage() {
   }, [userLocation, bundle?.safety_zones])
 
   const visibleZones = useMemo(() => {
-    if (!inMapViewOnly || !mapBounds || search.trim()) return filteredZones
+    if (!inMapViewOnly || !mapBounds || deferredSearch.trim()) return filteredZones
     return filteredZones.filter((z) => {
       const { lng, lat } = z.center
       return (
@@ -1848,7 +1850,7 @@ export function ExplorerPage() {
         lat <= mapBounds.north
       )
     })
-  }, [filteredZones, inMapViewOnly, mapBounds, search])
+  }, [filteredZones, inMapViewOnly, mapBounds, deferredSearch])
 
   useEffect(() => {
     setCpListLimit(LIST_PAGE_STEP)
@@ -1861,18 +1863,46 @@ export function ExplorerPage() {
       const target = e.target as Node
       if (mapSearchOpen && mapSearchContainerRef.current && !mapSearchContainerRef.current.contains(target)) {
         setMapSearchOpen(false)
+        if (document.activeElement === mapSearchInputRef.current) {
+          mapSearchInputRef.current?.blur()
+        }
       }
       if (mapFilterOpen && mapFilterContainerRef.current && !mapFilterContainerRef.current.contains(target)) {
         setMapFilterOpen(false)
       }
     }
     document.addEventListener("mousedown", onPointerDown)
-    document.addEventListener("touchstart", onPointerDown)
+    document.addEventListener("touchstart", onPointerDown, { passive: true })
     return () => {
       document.removeEventListener("mousedown", onPointerDown)
       document.removeEventListener("touchstart", onPointerDown)
     }
   }, [mapSearchOpen, mapFilterOpen])
+
+  // Keep mobile map search dropdown sized above the virtual keyboard and lock page scroll on iOS Safari
+  useEffect(() => {
+    if (!mapSearchOpen || typeof window === "undefined") return
+    const syncViewportLayout = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0)
+      }
+      const vv = window.visualViewport
+      const container = mapSearchContainerRef.current
+      if (!vv || !container) return
+      const rect = container.getBoundingClientRect()
+      const available = Math.floor(vv.height + vv.offsetTop - rect.bottom - 12)
+      setMapSearchMaxHeightPx(Math.max(120, Math.min(380, available)))
+    }
+    const timer = window.setTimeout(syncViewportLayout, 50)
+    const vv = window.visualViewport
+    vv?.addEventListener("resize", syncViewportLayout)
+    vv?.addEventListener("scroll", syncViewportLayout)
+    return () => {
+      window.clearTimeout(timer)
+      vv?.removeEventListener("resize", syncViewportLayout)
+      vv?.removeEventListener("scroll", syncViewportLayout)
+    }
+  }, [mapSearchOpen])
 
   const activeFilterCount =
     provinceFilters.length +
@@ -3013,14 +3043,50 @@ export function ExplorerPage() {
                   </div>
 
                   <div ref={mapSearchContainerRef} className="relative min-w-0 flex-1 sm:w-64 sm:flex-initial">
-                    <div className="flex h-[30px] items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 shadow-md ring-1 ring-border backdrop-blur-md transition focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/50 sm:h-[32px]">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault()
+                        const firstCp = mapSearchResults.checkpoints[0]
+                        if (firstCp) {
+                          setSelectedCheckpoint(firstCp)
+                          setFocusTarget({
+                            lng: firstCp.location.lng,
+                            lat: firstCp.location.lat,
+                            zoom: SELECTED_POINT_ZOOM,
+                          })
+                          setMobileView("map")
+                          setMapSearchOpen(false)
+                          mapSearchInputRef.current?.blur()
+                          return
+                        }
+                        const firstProv = mapSearchResults.provinces[0]
+                        if (firstProv) {
+                          const center = getProvinceCenter(firstProv.value)
+                          if (center) setFocusTarget(center)
+                          setSearch("")
+                          setMapSearchOpen(false)
+                          mapSearchInputRef.current?.blur()
+                          return
+                        }
+                        mapSearchInputRef.current?.blur()
+                      }}
+                      className="flex h-[30px] items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 shadow-md ring-1 ring-border backdrop-blur-md transition focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/50 sm:h-[32px]"
+                    >
                       <Search className="size-3.5 shrink-0 text-muted-foreground" />
                       <input
                         ref={mapSearchInputRef}
-                        type="text"
+                        type="search"
                         inputMode="search"
                         enterKeyHint="search"
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="off"
+                        spellCheck={false}
                         value={search}
+                        onClick={() => {
+                          setMapSearchOpen(true)
+                          setMapFilterOpen(false)
+                        }}
                         onFocus={() => {
                           setMapSearchOpen(true)
                           setMapFilterOpen(false)
@@ -3033,57 +3099,44 @@ export function ExplorerPage() {
                           if (e.key === "Escape") {
                             setMapSearchOpen(false)
                             mapSearchInputRef.current?.blur()
-                            return
-                          }
-                          if (e.key === "Enter") {
-                            const firstCp = mapSearchResults.checkpoints[0]
-                            if (firstCp) {
-                              setSelectedCheckpoint(firstCp)
-                              setFocusTarget({
-                                lng: firstCp.location.lng,
-                                lat: firstCp.location.lat,
-                                zoom: SELECTED_POINT_ZOOM,
-                              })
-                              setMapSearchOpen(false)
-                              mapSearchInputRef.current?.blur()
-                              return
-                            }
-                            const firstProv = mapSearchResults.provinces[0]
-                            if (firstProv) {
-                              const center = getProvinceCenter(firstProv.value)
-                              if (center) setFocusTarget(center)
-                              setSearch("")
-                              setMapSearchOpen(false)
-                              mapSearchInputRef.current?.blur()
-                            }
                           }
                         }}
                         placeholder={locale === "km" ? "ស្វែងរកទីតាំង..." : "Search places..."}
                         aria-label={locale === "km" ? "ស្វែងរកទីតាំងលើផែនទី" : "Search places on map"}
-                        className="min-w-0 flex-1 bg-transparent text-base leading-none text-foreground outline-none placeholder:text-muted-foreground sm:text-xs"
+                        className="min-w-0 flex-1 bg-transparent text-base leading-none text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden sm:text-xs"
                       />
                       {search && (
                         <button
                           type="button"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => {
                             setSearch("")
+                            setMapSearchOpen(true)
                             mapSearchInputRef.current?.focus()
                           }}
-                          className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
                           title={t(locale, "clearSearch")}
                           aria-label={t(locale, "clearSearch")}
                         >
                           <X className="size-3" />
                         </button>
                       )}
-                    </div>
+                    </form>
 
                     {mapSearchOpen && (
-                      <div className="absolute top-full right-0 left-auto mt-1.5 max-h-[52dvh] w-[min(320px,calc(100vw-4rem))] overflow-y-auto rounded-2xl border border-border/70 bg-background p-1.5 shadow-xl ring-1 ring-black/5 dark:ring-white/10 sm:right-auto sm:left-0">
+                      <div
+                        onTouchStart={(e) => e.stopPropagation()}
+                        style={{
+                          maxHeight: mapSearchMaxHeightPx ? `${mapSearchMaxHeightPx}px` : "52dvh",
+                          WebkitOverflowScrolling: "touch",
+                        }}
+                        className="overscroll-contain touch-pan-y absolute top-full right-0 left-auto mt-1.5 w-[min(320px,calc(100vw-4rem))] overflow-y-auto rounded-2xl border border-border/70 bg-background p-1.5 shadow-xl ring-1 ring-black/5 dark:ring-white/10 sm:right-auto sm:left-0"
+                      >
                         {mapSearchResults.provinces.map((prov) => (
                           <button
                             key={prov.value}
                             type="button"
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => {
                               const center = getProvinceCenter(prov.value)
                               if (center) setFocusTarget(center)
@@ -3122,6 +3175,7 @@ export function ExplorerPage() {
                             <button
                               key={cp.id}
                               type="button"
+                              onMouseDown={(e) => e.preventDefault()}
                               onClick={() => {
                                 setSelectedCheckpoint(cp)
                                 setFocusTarget({

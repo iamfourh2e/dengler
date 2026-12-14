@@ -93,7 +93,7 @@ func buildSocialEmbedURL(rawURL string) string {
 	host := strings.ToLower(strings.TrimPrefix(u.Hostname(), "www."))
 	if isYouTubeHost(host) {
 		if id := extractYouTubeID(rawURL); id != "" {
-			return "https://www.youtube.com/embed/" + url.PathEscape(id)
+			return "https://www.youtube-nocookie.com/embed/" + url.PathEscape(id)
 		}
 		return ""
 	}
@@ -171,7 +171,7 @@ func resolveYouTubeOEmbed(client *http.Client, req *http.Request, videoID string
 	oembedURL := "https://www.youtube.com/oembed?url=" + url.QueryEscape(watchURL) + "&format=json"
 	out := socialResolveResult{
 		ResolvedURL: watchURL,
-		EmbedURL:    "https://www.youtube.com/embed/" + url.PathEscape(videoID),
+		EmbedURL:    "https://www.youtube-nocookie.com/embed/" + url.PathEscape(videoID),
 		Playable:    true,
 		expiresAt:   time.Now().Add(30 * time.Minute),
 	}

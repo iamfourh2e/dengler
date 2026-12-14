@@ -188,6 +188,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 		rootMux.Handle("/media/", deps.MediaHandler)
 	}
 	if deps.AuthSvc != nil {
+		rootMux.HandleFunc("/v1/auth/session", handleSessionHTTP(deps.AuthSvc))
 		rootMux.HandleFunc("/v1/auth/register", handleRegisterHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/guest", handleGuestSignInHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/link", handleLinkSocialHTTP(deps.AuthSvc, deps.Config))
@@ -485,6 +486,38 @@ func writeAuthHTTP(w http.ResponseWriter, cfg config.Config, res *auth.AuthResul
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(payload)
+}
+
+func handleSessionHTTP(svc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		p, status, _ := requireAuthHTTP(r, svc)
+		if status != http.StatusOK || p == nil {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"user":null}`))
+			return
+		}
+		u, err := svc.GetUserByID(r.Context(), p.UserID)
+		if err != nil {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"user":null}`))
+			return
+		}
+		payload, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&denglerv1.GetMeResponse{
+			User: u.ToProto(),
+		})
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to encode session response")
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}
 }
 
 func handleRegisterHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {

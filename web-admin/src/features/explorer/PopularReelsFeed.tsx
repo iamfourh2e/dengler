@@ -139,7 +139,7 @@ function buildSocialEmbedUrl(platform: SocialPlatform, url: string, muted: boole
     const id = extractYouTubeVideoId(url)
     if (!id) return null
     const m = muted ? 1 : 0
-    return `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=${m}&playsinline=1&fs=1&modestbranding=1&rel=0&loop=1&playlist=${encodeURIComponent(id)}`
+    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=${m}&playsinline=1&fs=1&modestbranding=1&rel=0&loop=1&playlist=${encodeURIComponent(id)}`
   }
   if (platform === "tiktok") {
     const id = extractTikTokVideoId(url)
@@ -346,6 +346,8 @@ function ReelSlide({
   const [mediaIdx, setMediaIdx] = useState(0)
   const [multiView, setMultiView] = useState(false)
   const [paused, setPaused] = useState(false)
+  const swipeTouchStartRef = useRef<{ x: number; y: number } | null>(null)
+  const swipeConsumedClickRef = useRef(false)
 
   const rawPrimary = localize(cp.notes, locale) || localize(cp.safety.summary, locale)
   const rawFallback = locale === "km" ? (cp.notes?.en ?? "") : (cp.notes?.km ?? "")
@@ -439,14 +441,32 @@ function ReelSlide({
     : "pt-[calc(env(safe-area-inset-top)+4.25rem)]"
   const stageBottomPad =
     socialLinks.length > 0
-      ? "pb-[calc(env(safe-area-inset-bottom)+13.5rem)]"
-      : "pb-[calc(env(safe-area-inset-bottom)+11rem)]"
+      ? "pb-[calc(env(safe-area-inset-bottom)+11.75rem)]"
+      : "pb-[calc(env(safe-area-inset-bottom)+10.25rem)]"
   const photoStagePadding = cleanFullscreen
     ? "p-0"
     : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]`
-  const embedStagePadding = cleanFullscreen
+  const stageFramePadding = cleanFullscreen
     ? "p-0"
     : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[calc(env(safe-area-inset-right)+3.75rem)]`
+
+  const goToMediaIndex = (nextIdx: number) => {
+    if (mediaItems.length === 0) return
+    const wrapped = (nextIdx + mediaItems.length) % mediaItems.length
+    setMultiView(false)
+    setMediaIdx(wrapped)
+    onEmbedActiveChange(mediaItems[wrapped]?.kind !== "photo")
+  }
+
+  const handlePhotoBadgeClick = () => {
+    setMultiView(false)
+    if (activeMedia?.kind === "photo" && photos.length > 1) {
+      setMediaIdx((activeMediaIdx + 1) % photos.length)
+    } else {
+      setMediaIdx(0)
+    }
+    onEmbedActiveChange(false)
+  }
 
   return (
     <section
@@ -460,14 +480,55 @@ function ReelSlide({
             ? "max-w-none rounded-none border-0"
             : "md:max-w-[460px] md:rounded-2xl md:border md:border-white/10 md:shadow-2xl"
         }`}
-        onPointerDown={() => setPaused(true)}
-        onPointerUp={() => setPaused(false)}
-        onPointerCancel={() => setPaused(false)}
+        onPointerDown={(e) => {
+          setPaused(true)
+          if (e.pointerType !== "touch") {
+            swipeTouchStartRef.current = { x: e.clientX, y: e.clientY }
+          }
+        }}
+        onPointerUp={(e) => {
+          setPaused(false)
+          if (e.pointerType !== "touch") {
+            const start = swipeTouchStartRef.current
+            swipeTouchStartRef.current = null
+            if (!start || multiView || mediaItems.length <= 1) return
+            const dx = e.clientX - start.x
+            const dy = e.clientY - start.y
+            if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+              swipeConsumedClickRef.current = true
+              goToMediaIndex(dx < 0 ? activeMediaIdx + 1 : activeMediaIdx - 1)
+            }
+          }
+        }}
+        onPointerCancel={() => {
+          setPaused(false)
+          swipeTouchStartRef.current = null
+        }}
+        onTouchStart={(e) => {
+          swipeConsumedClickRef.current = false
+          const touch = e.touches[0]
+          if (touch) {
+            swipeTouchStartRef.current = { x: touch.clientX, y: touch.clientY }
+          }
+        }}
+        onTouchEnd={(e) => {
+          const start = swipeTouchStartRef.current
+          swipeTouchStartRef.current = null
+          if (!start || multiView || mediaItems.length <= 1) return
+          const touch = e.changedTouches[0]
+          if (!touch) return
+          const dx = touch.clientX - start.x
+          const dy = touch.clientY - start.y
+          if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+            swipeConsumedClickRef.current = true
+            goToMediaIndex(dx < 0 ? activeMediaIdx + 1 : activeMediaIdx - 1)
+          }
+        }}
       >
         {/* Multi-View Split Stage (Facebook + TikTok + YouTube simultaneously) */}
         {multiView && canMultiView ? (
           <div
-            className={`relative z-20 grid h-full w-full gap-1.5 bg-black ${embedStagePadding} ${
+            className={`relative z-20 grid h-full w-full gap-1.5 bg-black ${stageFramePadding} ${
               multiViewItems.length >= 3
                 ? "grid-cols-2 grid-rows-2"
                 : "grid-cols-1 grid-rows-2"
@@ -486,7 +547,7 @@ function ReelSlide({
                     <img
                       src={m.url}
                       alt={localize(cp.name, locale)}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full bg-zinc-950 object-contain"
                     />
                   ) : (
                     <SocialEmbedFrame
@@ -535,49 +596,70 @@ function ReelSlide({
             })}
           </div>
         ) : activeMedia?.kind === "photo" ? (
-          <div className={`relative z-10 h-full w-full ${photoStagePadding}`}>
+          <div className={`relative z-10 flex h-full w-full items-center justify-center ${photoStagePadding}`}>
+            <img
+              src={activeMedia.url}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-15 blur-3xl"
+            />
             <div
-              className={`relative h-full w-full overflow-hidden bg-zinc-950 ${
-                cleanFullscreen ? "rounded-none" : "rounded-2xl ring-1 ring-white/10"
+              className={`relative z-10 inline-flex max-h-full max-w-full items-center justify-center overflow-hidden bg-zinc-950 ${
+                cleanFullscreen ? "h-full w-full rounded-none" : "rounded-2xl shadow-2xl ring-1 ring-white/15"
               }`}
             >
               <img
                 key={`${cp.id}-${activeMedia.id}`}
                 src={activeMedia.url}
                 alt={localize(cp.name, locale)}
-                className={`h-full w-full object-cover transition-transform duration-[4200ms] ease-out ${
-                  isActive && !paused ? "scale-105" : "scale-100"
-                }`}
+                className={
+                  cleanFullscreen
+                    ? "h-full w-full object-contain"
+                    : "block max-h-full max-w-full object-contain"
+                }
                 loading="eager"
               />
-              {/* Tap left/right zones for prev/next media item */}
               {mediaItems.length > 1 && (
-                <div className="absolute inset-0 z-10 flex">
-                  <button
-                    type="button"
-                    aria-label="Previous media"
-                    className="h-full w-1/3 cursor-pointer bg-transparent"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setMediaIdx((prev) => (prev - 1 + mediaItems.length) % mediaItems.length)
-                    }}
-                  />
-                  <div className="h-full w-1/3" />
-                  <button
-                    type="button"
-                    aria-label="Next media"
-                    className="h-full w-1/3 cursor-pointer bg-transparent"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      setMediaIdx((prev) => (prev + 1) % mediaItems.length)
-                    }}
-                  />
+                <div className="pointer-events-none absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md">
+                  <span>{activeMediaIdx + 1} / {mediaItems.length}</span>
                 </div>
               )}
             </div>
+            {/* Swipe or tap left/right edges across stage to switch photo or link */}
+            {mediaItems.length > 1 && (
+              <div className="touch-pan-y absolute inset-0 z-10 flex">
+                <button
+                  type="button"
+                  aria-label="Previous photo or link"
+                  className="h-full w-1/3 cursor-pointer bg-transparent"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (swipeConsumedClickRef.current) {
+                      swipeConsumedClickRef.current = false
+                      return
+                    }
+                    goToMediaIndex(activeMediaIdx - 1)
+                  }}
+                />
+                <div className="h-full w-1/3" />
+                <button
+                  type="button"
+                  aria-label="Next photo or link"
+                  className="h-full w-1/3 cursor-pointer bg-transparent"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    if (swipeConsumedClickRef.current) {
+                      swipeConsumedClickRef.current = false
+                      return
+                    }
+                    goToMediaIndex(activeMediaIdx + 1)
+                  }}
+                />
+              </div>
+            )}
           </div>
         ) : activeMedia ? (
-          <div className={`relative z-20 h-full w-full ${embedStagePadding}`}>
+          <div className={`relative z-20 h-full w-full ${stageFramePadding}`}>
             <SocialEmbedFrame
               item={activeMedia}
               isActive={isActive}
@@ -617,23 +699,34 @@ function ReelSlide({
           </>
         )}
 
-        {/* Multi-media Stories progress bars at very top edge (above top tabs) */}
+        {/* Multi-media Stories progress bars at very top edge (clickable to jump to photo/link) */}
         {mediaItems.length > 1 && !multiView && !cleanFullscreen && (
-          <div className="pointer-events-none absolute inset-x-3 top-[max(0.65rem,calc(env(safe-area-inset-top)+0.25rem))] z-30 flex gap-1.5">
+          <div className="absolute inset-x-3 top-[max(0.65rem,calc(env(safe-area-inset-top)+0.25rem))] z-30 flex gap-1.5">
             {mediaItems.map((m, idx) => (
-              <div key={`${cp.id}-bar-${m.id}-${idx}`} className="h-1 flex-1 overflow-hidden rounded-full bg-white/35 shadow-xs">
-                <div
-                  className={`h-full rounded-full bg-white transition-all ${
-                    idx < activeMediaIdx
-                      ? "w-full duration-150"
-                      : idx === activeMediaIdx
-                        ? m.kind === "photo"
-                          ? "w-full duration-[4200ms] ease-linear"
-                          : "w-full duration-300"
-                        : "w-0 duration-0"
-                  }`}
-                />
-              </div>
+              <button
+                key={`${cp.id}-bar-${m.id}-${idx}`}
+                type="button"
+                aria-label={m.label}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  goToMediaIndex(idx)
+                }}
+                className="flex h-3 flex-1 cursor-pointer items-center"
+              >
+                <span className="block h-1 w-full overflow-hidden rounded-full bg-white/35 shadow-xs">
+                  <span
+                    className={`block h-full rounded-full bg-white transition-all ${
+                      idx < activeMediaIdx
+                        ? "w-full duration-150"
+                        : idx === activeMediaIdx
+                          ? m.kind === "photo"
+                            ? "w-full duration-[4200ms] ease-linear"
+                            : "w-full duration-300"
+                          : "w-0 duration-0"
+                    }`}
+                  />
+                </span>
+              </button>
             ))}
           </div>
         )}
@@ -807,24 +900,26 @@ function ReelSlide({
           )}
 
           {socialLinks.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
               {photos.length > 0 && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setMultiView(false)
-                    setMediaIdx(0)
-                    onEmbedActiveChange(false)
+                    handlePhotoBadgeClick()
                   }}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md transition ${platformBadgeClasses(
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap backdrop-blur-md transition ${platformBadgeClasses(
                     "photo",
                     !multiView && activeMedia?.kind === "photo"
                   )}`}
                 >
                   <ImageIcon className="size-3" />
                   {locale === "km" ? "រូបភាព" : "Photos"}
-                  {photos.length > 1 ? ` (${photos.length})` : ""}
+                  {photos.length > 1
+                    ? !multiView && activeMedia?.kind === "photo"
+                      ? ` (${activeMediaIdx + 1}/${photos.length})`
+                      : ` (${photos.length})`
+                    : ""}
                 </button>
               )}
               {socialLinks.map((lnk) => {
@@ -842,7 +937,7 @@ function ReelSlide({
                       if (targetIdx >= 0) setMediaIdx(targetIdx)
                       onEmbedActiveChange(true)
                     }}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md transition ${platformBadgeClasses(
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap backdrop-blur-md transition ${platformBadgeClasses(
                       lnk.platform,
                       isSelected
                     )}`}
@@ -863,7 +958,7 @@ function ReelSlide({
                       return next
                     })
                   }}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold backdrop-blur-md transition ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap backdrop-blur-md transition ${
                     multiView
                       ? "border-emerald-300/80 bg-emerald-500 text-white shadow-md shadow-emerald-500/35"
                       : "border-white/30 bg-white/15 text-white hover:bg-white/25"
@@ -925,9 +1020,7 @@ function ReelSlide({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setMultiView(false)
-                    setMediaIdx(0)
-                    onEmbedActiveChange(false)
+                    handlePhotoBadgeClick()
                   }}
                   className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${platformBadgeClasses(
                     "photo",
@@ -936,6 +1029,11 @@ function ReelSlide({
                 >
                   <ImageIcon className="size-2.5" />
                   {locale === "km" ? "រូបភាព" : "Photos"}
+                  {photos.length > 1 && !multiView && activeMedia?.kind === "photo"
+                    ? ` (${activeMediaIdx + 1}/${photos.length})`
+                    : photos.length > 1
+                      ? ` (${photos.length})`
+                      : ""}
                 </button>
               )}
               {socialLinks.map((lnk) => {

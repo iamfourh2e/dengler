@@ -228,14 +228,14 @@ function loadSvgImage(svg: string, width = 88, height = 108): Promise<HTMLImageE
   })
 }
 
-export const SELECTED_PIN_WIDTH = 62
-export const SELECTED_PIN_HEIGHT = 76
+export const SELECTED_PIN_WIDTH = 38
+export const SELECTED_PIN_HEIGHT = 47
 
 export function buildSelectedCategoryPinElement(
   category?: CheckpointCategory | string,
   color = "#2563eb",
   label = "",
-  isLightMapStyle = false
+  _isLightMapStyle = false
 ): {
   element: HTMLDivElement
   pinBody: HTMLDivElement
@@ -255,10 +255,10 @@ export function buildSelectedCategoryPinElement(
   // Soft pulsing ground ring anchored beneath pin tip
   const pulseRing = document.createElement("div")
   pulseRing.style.position = "absolute"
-  pulseRing.style.bottom = "2px"
+  pulseRing.style.bottom = "1px"
   pulseRing.style.left = "50%"
-  pulseRing.style.width = "24px"
-  pulseRing.style.height = "11px"
+  pulseRing.style.width = "16px"
+  pulseRing.style.height = "8px"
   pulseRing.style.borderRadius = "9999px"
   pulseRing.style.border = `2px solid ${color}`
   pulseRing.style.background = `${color}33`
@@ -282,7 +282,7 @@ export function buildSelectedCategoryPinElement(
   pinBody.style.height = `${SELECTED_PIN_HEIGHT}px`
   pinBody.style.transformOrigin = "50% 100%"
   pinBody.style.willChange = "transform"
-  pinBody.style.filter = "drop-shadow(0 6px 14px rgba(0,0,0,0.42))"
+  pinBody.style.filter = "drop-shadow(0 4px 10px rgba(0,0,0,0.38))"
   pinBody.innerHTML = buildApplePinSvg(
     inner,
     color,
@@ -298,15 +298,15 @@ export function buildSelectedCategoryPinElement(
   labelEl.style.left = "50%"
   labelEl.style.transform = "translateX(-50%)"
   labelEl.style.whiteSpace = "nowrap"
-  labelEl.style.fontSize = "14px"
-  labelEl.style.fontWeight = "700"
+  labelEl.style.fontSize = "12px"
+  labelEl.style.fontWeight = "600"
   labelEl.style.lineHeight = "1.2"
   labelEl.style.letterSpacing = "-0.01em"
-  labelEl.style.color = color
+  labelEl.style.color = "#ffffff"
   labelEl.style.pointerEvents = "none"
-  labelEl.style.textShadow = isLightMapStyle
-    ? "0 0 3px rgba(255,255,255,0.97), 0 0 6px rgba(255,255,255,0.95), 0 1px 2px rgba(255,255,255,0.95)"
-    : "0 0 3px rgba(15,23,42,0.96), 0 1px 4px rgba(15,23,42,0.92), 0 0 6px rgba(15,23,42,0.88)"
+  void _isLightMapStyle
+  labelEl.style.textShadow =
+    "0 0 3px rgba(15,23,42,0.98), 0 1px 4px rgba(15,23,42,0.95), 0 0 6px rgba(15,23,42,0.9)"
   labelEl.textContent = label
   outer.appendChild(labelEl)
 
