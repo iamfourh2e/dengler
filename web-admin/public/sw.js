@@ -1,4 +1,4 @@
-const SHELL_CACHE_NAME = "dengler-shell-v3"
+const SHELL_CACHE_NAME = "dengler-shell-v4"
 const TILE_CACHE_NAME = "dengler-map-tiles-v2"
 const GLYPH_CACHE_NAME = "dengler-glyphs-v1"
 const MEDIA_CACHE_NAME = "dengler-media-v1"
@@ -238,6 +238,149 @@ self.addEventListener("activate", (event) => {
   )
 })
 
+/* -------------------------------------------------------------------------- */
+/* Explicit offline map area tile precache (Google / XYZ tile templates)      */
+/* -------------------------------------------------------------------------- */
+
+const tilePrecacheJobs = new Map()
+
+async function broadcastToClients(message, source) {
+  // Deliver to every open window (not just the requester) so progress survives a
+  // page reload or a second tab checking on a download started elsewhere.
+  let sourceDelivered = false
+  try {
+    const clients = await self.clients.matchAll({ includeUncontrolled: true, type: "window" })
+    for (const client of clients) {
+      try {
+        client.postMessage(message)
+        if (source && client.id === source.id) sourceDelivered = true
+      } catch {
+        // ignore individual client errors
+      }
+    }
+  } catch {
+    // ignore
+  }
+  if (!sourceDelivered && source && typeof source.postMessage === "function") {
+    try {
+      source.postMessage(message)
+    } catch {
+      // ignore
+    }
+  }
+}
+
+async function fetchTileForPrecache(url) {
+  try {
+    const res = await fetch(url, { mode: "cors", credentials: "omit", cache: "no-cache" })
+    if (res && (res.ok || res.type === "opaque")) return res
+  } catch {
+    // Retry as no-cors below (opaque responses can still be stored in Cache Storage)
+  }
+  try {
+    const res = await fetch(url, { mode: "no-cors", credentials: "omit" })
+    if (res && (res.ok || res.type === "opaque")) return res
+  } catch {
+    // ignore
+  }
+  return null
+}
+
+async function runTilePrecache({ areaId, urls, concurrency, source }) {
+  const cache = await caches.open(TILE_CACHE_NAME)
+  const job = { cancelled: false }
+  tilePrecacheJobs.set(areaId, job)
+
+  const total = urls.length
+  let nextIndex = 0
+  let done = 0
+  let failed = 0
+  let succeeded = 0
+  let bytes = 0
+
+  const report = async (finished) => {
+    if (tilePrecacheJobs.get(areaId) !== job) return
+    await broadcastToClients(
+      {
+        type: "TILE_PRECACHE_PROGRESS",
+        areaId,
+        done,
+        total,
+        failed,
+        succeeded,
+        bytes,
+        finished,
+        cancelled: job.cancelled,
+      },
+      source
+    )
+  }
+
+  await report(false)
+
+  const workerCount = Math.max(1, Math.min(Math.min(Number(concurrency) || 6, 12), total || 1))
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (!job.cancelled) {
+      const idx = nextIndex++
+      if (idx >= total) return
+      const url = urls[idx]
+      let ok = false
+      try {
+        const existing = await matchTileWithSubdomains(cache, url)
+        if (existing) {
+          ok = true
+        } else {
+          const res = await fetchTileForPrecache(url)
+          if (job.cancelled) return
+          if (res) {
+            const len = Number(res.headers.get("content-length"))
+            await cache.put(url, res.clone())
+            if (Number.isFinite(len) && len > 0) bytes += len
+            ok = true
+          }
+        }
+      } catch {
+        ok = false
+      }
+      if (ok) {
+        succeeded++
+      } else {
+        failed++
+      }
+      done++
+      if (done % 4 === 0 || done === total) {
+        await report(false)
+      }
+    }
+  })
+
+  await Promise.all(workers)
+
+  if (tilePrecacheJobs.get(areaId) === job) {
+    await report(true)
+    if (tilePrecacheJobs.get(areaId) === job) {
+      tilePrecacheJobs.delete(areaId)
+    }
+  }
+}
+
+async function deleteTileCacheUrls(urls) {
+  const cache = await caches.open(TILE_CACHE_NAME)
+  for (const rawUrl of urls) {
+    if (typeof rawUrl !== "string" || !rawUrl) continue
+    try {
+      await cache.delete(rawUrl)
+      for (const variant of buildSubdomainVariants(rawUrl)) {
+        if (variant !== rawUrl) {
+          await cache.delete(variant)
+        }
+      }
+    } catch {
+      // ignore individual delete errors
+    }
+  }
+}
+
 self.addEventListener("message", (event) => {
   const data = event.data
   if (data && data.type === "PRECACHE_URLS" && Array.isArray(data.urls)) {
@@ -257,6 +400,55 @@ self.addEventListener("message", (event) => {
           })
         )
       )
+    )
+    return
+  }
+
+  if (data && data.type === "PRECACHE_TILES" && Array.isArray(data.urls)) {
+    const areaId = String(data.areaId || `area_${Date.now()}`)
+    const urls = data.urls.filter((u) => typeof u === "string" && u.length > 0)
+    // Cancel any stale job with the same id before starting a new one.
+    const existingJob = tilePrecacheJobs.get(areaId)
+    if (existingJob) existingJob.cancelled = true
+    event.waitUntil(
+      runTilePrecache({
+        areaId,
+        urls,
+        concurrency: data.concurrency,
+        source: event.source,
+      })
+    )
+    return
+  }
+
+  if (data && data.type === "CANCEL_TILE_PRECACHE") {
+    const areaId = String(data.areaId || "")
+    const job = tilePrecacheJobs.get(areaId)
+    if (job) job.cancelled = true
+    return
+  }
+
+  if (data && data.type === "DELETE_TILE_CACHE_URLS" && Array.isArray(data.urls)) {
+    event.waitUntil(deleteTileCacheUrls(data.urls))
+    return
+  }
+
+  if (data && data.type === "GET_TILE_CACHE_STATS") {
+    const requestId = String(data.requestId || "")
+    event.waitUntil(
+      (async () => {
+        let entries = 0
+        let urls = 0
+        try {
+          const cache = await caches.open(TILE_CACHE_NAME)
+          const keys = await cache.keys()
+          urls = keys.length
+          entries = keys.length
+        } catch {
+          // ignore
+        }
+        await broadcastToClients({ type: "TILE_CACHE_STATS", requestId, entries, urls }, event.source)
+      })()
     )
   }
 })

@@ -12,16 +12,24 @@ const LoginPage = lazy(() =>
   import("@/features/auth/LoginPage").then((m) => ({ default: m.LoginPage }))
 )
 const AdminLayout = lazy(() =>
-  import("@/features/admin/AdminLayout").then((m) => ({ default: m.AdminLayout }))
+  import("@/features/admin/AdminLayout").then((m) => ({
+    default: m.AdminLayout,
+  }))
 )
 const ApprovalsPage = lazy(() =>
-  import("@/features/admin/ApprovalsPage").then((m) => ({ default: m.ApprovalsPage }))
+  import("@/features/admin/ApprovalsPage").then((m) => ({
+    default: m.ApprovalsPage,
+  }))
 )
 const CheckpointsPage = lazy(() =>
-  import("@/features/admin/CheckpointsPage").then((m) => ({ default: m.CheckpointsPage }))
+  import("@/features/admin/CheckpointsPage").then((m) => ({
+    default: m.CheckpointsPage,
+  }))
 )
 const SafetyZonesPage = lazy(() =>
-  import("@/features/admin/SafetyZonesPage").then((m) => ({ default: m.SafetyZonesPage }))
+  import("@/features/admin/SafetyZonesPage").then((m) => ({
+    default: m.SafetyZonesPage,
+  }))
 )
 const UsersPage = lazy(() =>
   import("@/features/admin/UsersPage").then((m) => ({ default: m.UsersPage }))
@@ -32,9 +40,15 @@ function RouteFallback() {
     <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-background text-foreground">
       <div className="relative flex size-12 items-center justify-center">
         <span className="absolute inset-0 animate-spin rounded-2xl border-2 border-transparent border-t-emerald-500 border-r-blue-500" />
-        <img src="/icons/icon-192.png" alt="Dengler" className="size-9 rounded-xl shadow-sm" />
+        <img
+          src="/icons/icon-192.png"
+          alt="Dengler"
+          className="size-9 rounded-xl shadow-sm"
+        />
       </div>
-      <span className="text-xs font-medium text-muted-foreground">Loading...</span>
+      <span className="text-xs font-medium text-muted-foreground">
+        Loading...
+      </span>
     </div>
   )
 }

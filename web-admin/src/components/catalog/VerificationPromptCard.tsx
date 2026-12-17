@@ -1,6 +1,12 @@
 import { CheckCircle2, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import type { SafetyLevel } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
 
@@ -11,7 +17,10 @@ export interface VerificationPromptCardProps {
   currentLevel: SafetyLevel
   lastVerifiedAt?: string
   proposedSummary?: string
-  onAction?: (action: "verify_entity" | "dismiss", payload: { entityType: string; entityId: string }) => void
+  onAction?: (
+    action: "verify_entity" | "dismiss",
+    payload: { entityType: string; entityId: string }
+  ) => void
 }
 
 /** A2UI Catalog Component: VerificationPromptCard (Human-in-the-Loop) */
@@ -32,18 +41,30 @@ export function VerificationPromptCard({
           <SafetyBadge level={currentLevel} />
         </div>
         <p className="text-xs text-muted-foreground">
-          {entityType} · Last verified {lastVerifiedAt ? new Date(lastVerifiedAt).toLocaleDateString() : "Never"}
+          {entityType} · Last verified{" "}
+          {lastVerifiedAt
+            ? new Date(lastVerifiedAt).toLocaleDateString()
+            : "Never"}
         </p>
       </CardHeader>
       {proposedSummary && (
-        <CardContent className="pb-3 text-xs text-muted-foreground">{proposedSummary}</CardContent>
+        <CardContent className="pb-3 text-xs text-muted-foreground">
+          {proposedSummary}
+        </CardContent>
       )}
       <CardFooter className="gap-2">
-        <Button size="sm" onClick={() => onAction?.("verify_entity", { entityType, entityId })}>
+        <Button
+          size="sm"
+          onClick={() => onAction?.("verify_entity", { entityType, entityId })}
+        >
           <CheckCircle2 className="mr-1.5 size-3.5" />
           Confirm & Verify
         </Button>
-        <Button size="sm" variant="outline" onClick={() => onAction?.("dismiss", { entityType, entityId })}>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => onAction?.("dismiss", { entityType, entityId })}
+        >
           <XCircle className="mr-1.5 size-3.5" />
           Dismiss
         </Button>

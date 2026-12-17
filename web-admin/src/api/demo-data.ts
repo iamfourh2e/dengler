@@ -30,8 +30,16 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
         is_stale: false,
       },
       access_types: ["ACCESS_TYPE_CAR", "ACCESS_TYPE_MOTORBIKE"],
-      facilities: ["FACILITY_PARKING", "FACILITY_RESTROOM", "FACILITY_FOOD_STALL"],
-      entry_fee: { local_khr: 2000, foreigner_usd: 2, note: { en: "Bokor National Park entry" } },
+      facilities: [
+        "FACILITY_PARKING",
+        "FACILITY_RESTROOM",
+        "FACILITY_FOOD_STALL",
+      ],
+      entry_fee: {
+        local_khr: 2000,
+        foreigner_usd: 2,
+        note: { en: "Bokor National Park entry" },
+      },
       signal_coverage: {
         smart: "SIGNAL_STRENGTH_GOOD",
         cellcard: "SIGNAL_STRENGTH_WEAK",
@@ -72,7 +80,12 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
         is_stale: false,
       },
       access_types: ["ACCESS_TYPE_CAR", "ACCESS_TYPE_MOTORBIKE"],
-      facilities: ["FACILITY_PARKING", "FACILITY_RESTROOM", "FACILITY_FOOD_STALL", "FACILITY_DRINKING_WATER"],
+      facilities: [
+        "FACILITY_PARKING",
+        "FACILITY_RESTROOM",
+        "FACILITY_FOOD_STALL",
+        "FACILITY_DRINKING_WATER",
+      ],
       entry_fee: { local_khr: 5000, foreigner_usd: 3 },
       signal_coverage: {
         smart: "SIGNAL_STRENGTH_GOOD",
@@ -108,8 +121,17 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
         last_verified_at: nowISO,
         is_stale: false,
       },
-      access_types: ["ACCESS_TYPE_BOAT", "ACCESS_TYPE_FOUR_BY_FOUR", "ACCESS_TYPE_MOTORBIKE"],
-      facilities: ["FACILITY_DRINKING_WATER", "FACILITY_FOOD_STALL", "FACILITY_GUIDE_REQUIRED", "FACILITY_RESTROOM"],
+      access_types: [
+        "ACCESS_TYPE_BOAT",
+        "ACCESS_TYPE_FOUR_BY_FOUR",
+        "ACCESS_TYPE_MOTORBIKE",
+      ],
+      facilities: [
+        "FACILITY_DRINKING_WATER",
+        "FACILITY_FOOD_STALL",
+        "FACILITY_GUIDE_REQUIRED",
+        "FACILITY_RESTROOM",
+      ],
       signal_coverage: {
         smart: "SIGNAL_STRENGTH_WEAK",
         cellcard: "SIGNAL_STRENGTH_NONE",
@@ -145,7 +167,11 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
         is_stale: false,
       },
       access_types: ["ACCESS_TYPE_FOUR_BY_FOUR", "ACCESS_TYPE_HIKE_ONLY"],
-      facilities: ["FACILITY_GUIDE_REQUIRED", "FACILITY_CAMPING_ALLOWED", "FACILITY_PARKING"],
+      facilities: [
+        "FACILITY_GUIDE_REQUIRED",
+        "FACILITY_CAMPING_ALLOWED",
+        "FACILITY_PARKING",
+      ],
       signal_coverage: {
         smart: "SIGNAL_STRENGTH_NONE",
         cellcard: "SIGNAL_STRENGTH_NONE",
@@ -173,7 +199,10 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
       location: { lng: 103.8615, lat: 13.409 },
       safety: {
         status: "SAFETY_LEVEL_SAFE",
-        summary: { en: "24/7 emergency response and lost-document support.", km: "ប្រចាំការ ២៤ ម៉ោង។" },
+        summary: {
+          en: "24/7 emergency response and lost-document support.",
+          km: "ប្រចាំការ ២៤ ម៉ោង។",
+        },
         last_verified_at: nowISO,
         is_stale: false,
       },
@@ -196,7 +225,10 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
     {
       id: "demo-cp-6",
       slug: "koh-rong-long-set-pier",
-      name: { en: "Koh Rong Long Set (4K) Beach Pier", km: "កំពង់ផែឆ្នេរឡុងសិត កោះរ៉ុង" },
+      name: {
+        en: "Koh Rong Long Set (4K) Beach Pier",
+        km: "កំពង់ផែឆ្នេរឡុងសិត កោះរ៉ុង",
+      },
       notes: {
         en: "Calm turquoise beach pier with ferry transfers from Sihanoukville.",
         km: "កំពង់ផែឆ្នេរខ្សាច់ស កោះរ៉ុង។",
@@ -214,7 +246,11 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
         is_stale: false,
       },
       access_types: ["ACCESS_TYPE_BOAT"],
-      facilities: ["FACILITY_FOOD_STALL", "FACILITY_RESTROOM", "FACILITY_DRINKING_WATER"],
+      facilities: [
+        "FACILITY_FOOD_STALL",
+        "FACILITY_RESTROOM",
+        "FACILITY_DRINKING_WATER",
+      ],
       signal_coverage: {
         smart: "SIGNAL_STRENGTH_GOOD",
         cellcard: "SIGNAL_STRENGTH_GOOD",
@@ -233,7 +269,10 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
   safety_zones: [
     {
       id: "demo-sz-1",
-      name: { en: "Cardamom Lower River — Flash Flood Risk", km: "តំបន់ទឹកជំនន់រហ័ស ជួរភ្នំក្រវាញ" },
+      name: {
+        en: "Cardamom Lower River — Flash Flood Risk",
+        km: "តំបន់ទឹកជំនន់រហ័ស ជួរភ្នំក្រវាញ",
+      },
       province: "PROVINCE_KOH_KONG",
       level: "SAFETY_LEVEL_RESTRICTED",
       reason: {
@@ -269,7 +308,10 @@ export const DEMO_MAP_BUNDLE: MapBundle = {
     },
     {
       id: "demo-sz-3",
-      name: { en: "Angkor Core Temple Safe Tourism Zone", km: "តំបន់ទេសចរណ៍សុវត្ថិភាពអង្គរ" },
+      name: {
+        en: "Angkor Core Temple Safe Tourism Zone",
+        km: "តំបន់ទេសចរណ៍សុវត្ថិភាពអង្គរ",
+      },
       province: "PROVINCE_SIEM_REAP",
       level: "SAFETY_LEVEL_SAFE",
       reason: {

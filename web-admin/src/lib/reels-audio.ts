@@ -27,7 +27,10 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
     id: "khmer_roneat",
     labelEn: "Angkor Roneat (Pinpeat)",
     labelKm: "រនាតឯក — មន្តស្នេហ៍អង្គរ",
-    notesHz: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 493.88, 440.0, 369.99, 440.0, 329.63, 293.66],
+    notesHz: [
+      293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 493.88, 440.0, 369.99,
+      440.0, 329.63, 293.66,
+    ],
     bassHz: 146.83,
     tempoMs: 320,
     wave: "triangle",
@@ -37,7 +40,10 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
     id: "khmer_romvong",
     labelEn: "Festive Khmer Romvong",
     labelKm: "រាំវង់ — សប្បាយស្រុកយើង",
-    notesHz: [329.63, 392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 392.0, 329.63, 293.66],
+    notesHz: [
+      329.63, 392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 392.0,
+      329.63, 293.66,
+    ],
     bassHz: 164.81,
     tempoMs: 280,
     wave: "triangle",
@@ -133,7 +139,9 @@ export function extractSongTitle(songValue: string | undefined): string {
     const u = cleanUrl.startsWith("/")
       ? new URL(cleanUrl, "https://dengler.local")
       : new URL(cleanUrl)
-    const seg = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() ?? "")
+    const seg = decodeURIComponent(
+      u.pathname.split("/").filter(Boolean).pop() ?? ""
+    )
     const leaf = seg.split("/").filter(Boolean).pop() ?? ""
     if (leaf && !/^sub-[0-9a-f-]+\.[a-z0-9]+$/i.test(leaf)) {
       return leaf
@@ -144,7 +152,10 @@ export function extractSongTitle(songValue: string | undefined): string {
   return ""
 }
 
-export function getTrailerSongLabel(songValue: string | undefined, locale: Locale): string {
+export function getTrailerSongLabel(
+  songValue: string | undefined,
+  locale: Locale
+): string {
   const val = (songValue ?? "").trim()
   if (!val) {
     return locale === "km" ? "រនាតឯក — មន្តស្នេហ៍អង្គរ" : "Angkor Roneat"
@@ -157,7 +168,11 @@ export function getTrailerSongLabel(songValue: string | undefined, locale: Local
   if (customTitle) {
     return customTitle
   }
-  if (val.startsWith("http://") || val.startsWith("https://") || val.startsWith("/media/")) {
+  if (
+    val.startsWith("http://") ||
+    val.startsWith("https://") ||
+    val.startsWith("/media/")
+  ) {
     return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
   }
   return val
@@ -264,8 +279,12 @@ export class TrailerAudioPlayer {
     }
     const target = (songValue ?? "").trim()
     const cleanTarget = stripSongTitleFragment(target)
-    const resolvedTarget = !cleanTarget || cleanTarget === "https://" ? "khmer_roneat" : cleanTarget
-    if (this.activeKey === resolvedTarget && (this.timer !== null || this.htmlAudio !== null)) {
+    const resolvedTarget =
+      !cleanTarget || cleanTarget === "https://" ? "khmer_roneat" : cleanTarget
+    if (
+      this.activeKey === resolvedTarget &&
+      (this.timer !== null || this.htmlAudio !== null)
+    ) {
       return
     }
     this.stop()
@@ -299,11 +318,13 @@ export class TrailerAudioPlayer {
   private startSynth(presetId: string): void {
     const AudioCtx =
       window.AudioContext ||
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      (window as Window & { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext
     if (!AudioCtx) return
 
     const preset =
-      TRAILER_SONG_PRESETS.find((p) => p.id === presetId) ?? TRAILER_SONG_PRESETS[0]
+      TRAILER_SONG_PRESETS.find((p) => p.id === presetId) ??
+      TRAILER_SONG_PRESETS[0]
     if (!this.ctx || this.ctx.state === "closed") {
       this.ctx = new AudioCtx()
     }
@@ -326,7 +347,10 @@ export class TrailerAudioPlayer {
       lead.frequency.setValueAtTime(freq, now)
       leadGain.gain.setValueAtTime(0.0001, now)
       leadGain.gain.exponentialRampToValueAtTime(0.075, now + 0.035)
-      leadGain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.34)
+      leadGain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        now + preset.tempoMs / 1000 + 0.34
+      )
       lead.connect(leadGain)
       leadGain.connect(this.ctx.destination)
       lead.start(now)
@@ -340,7 +364,10 @@ export class TrailerAudioPlayer {
         harm.frequency.setValueAtTime(freq * 1.5, now + 0.04)
         harmGain.gain.setValueAtTime(0.0001, now + 0.04)
         harmGain.gain.exponentialRampToValueAtTime(0.025, now + 0.09)
-        harmGain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.42)
+        harmGain.gain.exponentialRampToValueAtTime(
+          0.0001,
+          now + preset.tempoMs / 1000 + 0.42
+        )
         harm.connect(harmGain)
         harmGain.connect(this.ctx.destination)
         harm.start(now + 0.04)
@@ -355,7 +382,10 @@ export class TrailerAudioPlayer {
         bass.frequency.setValueAtTime(preset.bassHz, now)
         bassGain.gain.setValueAtTime(0.0001, now)
         bassGain.gain.exponentialRampToValueAtTime(0.055, now + 0.06)
-        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + (preset.tempoMs * 3.5) / 1000)
+        bassGain.gain.exponentialRampToValueAtTime(
+          0.0001,
+          now + (preset.tempoMs * 3.5) / 1000
+        )
         bass.connect(bassGain)
         bassGain.connect(this.ctx.destination)
         bass.start(now)

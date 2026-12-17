@@ -54,14 +54,20 @@ function safetySeverityRank(level: SafetyLevel): number {
 }
 
 /** Returns all active/pending safety zones containing `pt`, ordered most severe first. */
-export function findContainingSafetyZones(pt: GeoPoint, zones: SafetyZone[]): SafetyZone[] {
+export function findContainingSafetyZones(
+  pt: GeoPoint,
+  zones: SafetyZone[]
+): SafetyZone[] {
   return zones
     .filter((z) => isPointInSafetyZone(pt, z))
     .sort((a, b) => safetySeverityRank(b.level) - safetySeverityRank(a.level))
 }
 
 /** Formats an ISO sync timestamp into a compact relative age string (EN / KM). */
-export function formatRelativeSyncTime(iso: string | undefined, locale: Locale = "en"): string {
+export function formatRelativeSyncTime(
+  iso: string | undefined,
+  locale: Locale = "en"
+): string {
   if (!iso) return locale === "km" ? "មិនទាន់ធ្វើសមកាលកម្ម" : "never"
   const ts = Date.parse(iso)
   if (Number.isNaN(ts)) return locale === "km" ? "ថ្មីៗនេះ" : "recently"

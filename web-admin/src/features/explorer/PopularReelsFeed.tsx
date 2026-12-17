@@ -66,14 +66,19 @@ interface PopularReelsFeedProps {
 
 function resolvePhotoUrl(url: string): string {
   if (!url) return ""
-  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("data:")
+  ) {
     return url
   }
   return `${API_BASE}${url.startsWith("/") ? "" : "/"}${url}`
 }
 
 function formatCompactCount(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`
+  if (n >= 1_000_000)
+    return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`
   if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, "")}K`
   return String(n)
 }
@@ -105,7 +110,13 @@ interface SocialLinkItem {
 
 type ReelMediaItem =
   | { id: string; kind: "photo"; label: string; url: string }
-  | { id: string; kind: SocialPlatform; label: string; url: string; embedUrl: string | null }
+  | {
+      id: string
+      kind: SocialPlatform
+      label: string
+      url: string
+      embedUrl: string | null
+    }
 
 function extractYouTubeVideoId(url: string): string | null {
   try {
@@ -119,7 +130,10 @@ function extractYouTubeVideoId(url: string): string | null {
       const v = u.searchParams.get("v")
       if (v && /^[a-zA-Z0-9_-]{6,}$/.test(v)) return v
       const parts = u.pathname.split("/").filter(Boolean)
-      if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) {
+      if (
+        parts.length >= 2 &&
+        ["shorts", "embed", "live", "v"].includes(parts[0])
+      ) {
         return /^[a-zA-Z0-9_-]{6,}$/.test(parts[1]) ? parts[1] : null
       }
     }
@@ -134,7 +148,11 @@ function extractTikTokVideoId(url: string): string | null {
   return match ? match[1] : null
 }
 
-function buildSocialEmbedUrl(platform: SocialPlatform, url: string, muted: boolean): string | null {
+function buildSocialEmbedUrl(
+  platform: SocialPlatform,
+  url: string,
+  muted: boolean
+): string | null {
   if (platform === "youtube") {
     const id = extractYouTubeVideoId(url)
     if (!id) return null
@@ -155,7 +173,10 @@ function buildSocialEmbedUrl(platform: SocialPlatform, url: string, muted: boole
   return `https://www.facebook.com/plugins/post.php?href=${encodeURIComponent(url)}&show_text=true`
 }
 
-function platformBadgeClasses(kind: ReelMediaItem["kind"], active: boolean): string {
+function platformBadgeClasses(
+  kind: ReelMediaItem["kind"],
+  active: boolean
+): string {
   if (kind === "youtube") {
     return active
       ? "border-red-400/80 bg-red-600 text-white shadow-md shadow-red-600/35"
@@ -184,8 +205,11 @@ function parseNotesAndSocialLinks(
   links: SocialLinkItem[]
   trailerSong: string
 } {
-  const { song: primarySong, notesWithoutSong } = extractTrailerSongFromNotes(rawPrimary || "")
-  const { song: fallbackSong, notesWithoutSong: fallbackWithoutSong } = extractTrailerSongFromNotes(rawFallback || "")
+  const { song: primarySong, notesWithoutSong } = extractTrailerSongFromNotes(
+    rawPrimary || ""
+  )
+  const { song: fallbackSong, notesWithoutSong: fallbackWithoutSong } =
+    extractTrailerSongFromNotes(rawFallback || "")
   const trailerSong = primarySong || fallbackSong
 
   const links: SocialLinkItem[] = []
@@ -195,7 +219,9 @@ function parseNotesAndSocialLinks(
   const extractLinks = (text: string, collectClean: boolean) => {
     for (const line of text.split(/\r?\n/)) {
       const trimmed = line.trim()
-      const match = trimmed.match(/^(Facebook|YouTube|TikTok)\s*:\s*(https?:\/\/\S+)/i)
+      const match = trimmed.match(
+        /^(Facebook|YouTube|TikTok)\s*:\s*(https?:\/\/\S+)/i
+      )
       if (match) {
         const rawLabel = match[1]
         const lower = rawLabel.toLowerCase() as SocialPlatform
@@ -203,7 +229,12 @@ function parseNotesAndSocialLinks(
         const key = `${lower}:${url}`
         if (!seen.has(key)) {
           seen.add(key)
-          const label = lower === "youtube" ? "YouTube" : lower === "tiktok" ? "TikTok" : "Facebook"
+          const label =
+            lower === "youtube"
+              ? "YouTube"
+              : lower === "tiktok"
+                ? "TikTok"
+                : "Facebook"
           links.push({ platform: lower, label, url })
         }
       } else if (collectClean && trimmed) {
@@ -272,7 +303,10 @@ function SocialEmbedFrame({
   }
 
   const isLandscapeYouTube =
-    !compact && !cleanFullscreen && item.kind === "youtube" && !/\/shorts\//i.test(item.url)
+    !compact &&
+    !cleanFullscreen &&
+    item.kind === "youtube" &&
+    !/\/shorts\//i.test(item.url)
 
   return (
     <div
@@ -313,7 +347,11 @@ interface ReelSlideProps {
   onEmbedActiveChange: (active: boolean) => void
   onRevealFsControls: () => void
   onToggleMute: () => void
-  onToggleLike: (cp: Checkpoint, currentlyLiked: boolean, currentCount: number) => void
+  onToggleLike: (
+    cp: Checkpoint,
+    currentlyLiked: boolean,
+    currentCount: number
+  ) => void
   onOpenComments: (cp: Checkpoint) => void
   onToggleBookmark: (checkpointId: string) => void
   onShare: (cp: Checkpoint) => void
@@ -342,16 +380,25 @@ function ReelSlide({
   onNavigate,
 }: ReelSlideProps) {
   const { checkpoint: cp, stats } = item
-  const photos = useMemo(() => (cp.photos ?? []).map((p) => resolvePhotoUrl(p.url)).filter(Boolean), [cp.photos])
+  const photos = useMemo(
+    () => (cp.photos ?? []).map((p) => resolvePhotoUrl(p.url)).filter(Boolean),
+    [cp.photos]
+  )
   const [mediaIdx, setMediaIdx] = useState(0)
   const [multiView, setMultiView] = useState(false)
   const [paused, setPaused] = useState(false)
   const swipeTouchStartRef = useRef<{ x: number; y: number } | null>(null)
   const swipeConsumedClickRef = useRef(false)
 
-  const rawPrimary = localize(cp.notes, locale) || localize(cp.safety.summary, locale)
-  const rawFallback = locale === "km" ? (cp.notes?.en ?? "") : (cp.notes?.km ?? "")
-  const { cleanText: summaryText, links: socialLinks, trailerSong } = useMemo(
+  const rawPrimary =
+    localize(cp.notes, locale) || localize(cp.safety.summary, locale)
+  const rawFallback =
+    locale === "km" ? (cp.notes?.en ?? "") : (cp.notes?.km ?? "")
+  const {
+    cleanText: summaryText,
+    links: socialLinks,
+    trailerSong,
+  } = useMemo(
     () => parseNotesAndSocialLinks(rawPrimary, rawFallback),
     [rawPrimary, rawFallback]
   )
@@ -360,7 +407,12 @@ function ReelSlide({
     const list: ReelMediaItem[] = photos.map((url, idx) => ({
       id: `photo-${idx}`,
       kind: "photo",
-      label: photos.length > 1 ? `${locale === "km" ? "រូប" : "Photo"} ${idx + 1}` : locale === "km" ? "រូបភាព" : "Photo",
+      label:
+        photos.length > 1
+          ? `${locale === "km" ? "រូប" : "Photo"} ${idx + 1}`
+          : locale === "km"
+            ? "រូបភាព"
+            : "Photo",
       url,
     }))
     for (const lnk of socialLinks) {
@@ -386,13 +438,15 @@ function ReelSlide({
     return mediaItems.slice(0, 4)
   }, [mediaItems, photos.length])
 
-  const canMultiView = socialLinks.length >= 2 || (socialLinks.length >= 1 && photos.length >= 1)
-  const activeMediaIdx = mediaItems.length > 0 ? mediaIdx % mediaItems.length : 0
+  const canMultiView =
+    socialLinks.length >= 2 || (socialLinks.length >= 1 && photos.length >= 1)
+  const activeMediaIdx =
+    mediaItems.length > 0 ? mediaIdx % mediaItems.length : 0
   const activeMedia = mediaItems[activeMediaIdx] ?? null
   const isVideoEmbedActive = Boolean(
     isActive &&
-      ((multiView && multiViewItems.some((m) => m.kind !== "photo")) ||
-        (!multiView && activeMedia && activeMedia.kind !== "photo"))
+    ((multiView && multiViewItems.some((m) => m.kind !== "photo")) ||
+      (!multiView && activeMedia && activeMedia.kind !== "photo"))
   )
 
   // Pause background MP3 immediately whenever a Facebook/TikTok/YouTube embed or Multi-View is active;
@@ -561,7 +615,11 @@ function ReelSlide({
                     <span
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold backdrop-blur-md ${platformBadgeClasses(m.kind, true)}`}
                     >
-                      {m.kind === "photo" ? <ImageIcon className="size-2.5" /> : <Play className="size-2.5 fill-current" />}
+                      {m.kind === "photo" ? (
+                        <ImageIcon className="size-2.5" />
+                      ) : (
+                        <Play className="size-2.5 fill-current" />
+                      )}
                       {m.label}
                     </span>
                     <div className="pointer-events-auto flex items-center gap-1">
@@ -596,7 +654,9 @@ function ReelSlide({
             })}
           </div>
         ) : activeMedia?.kind === "photo" ? (
-          <div className={`relative z-10 flex h-full w-full items-center justify-center ${photoStagePadding}`}>
+          <div
+            className={`relative z-10 flex h-full w-full items-center justify-center ${photoStagePadding}`}
+          >
             <img
               src={activeMedia.url}
               alt=""
@@ -605,7 +665,9 @@ function ReelSlide({
             />
             <div
               className={`relative z-10 inline-flex max-h-full max-w-full items-center justify-center overflow-hidden bg-zinc-950 ${
-                cleanFullscreen ? "h-full w-full rounded-none" : "rounded-2xl shadow-2xl ring-1 ring-white/15"
+                cleanFullscreen
+                  ? "h-full w-full rounded-none"
+                  : "rounded-2xl shadow-2xl ring-1 ring-white/15"
               }`}
             >
               <img
@@ -621,13 +683,15 @@ function ReelSlide({
               />
               {mediaItems.length > 1 && (
                 <div className="pointer-events-none absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/65 px-2.5 py-0.5 text-[11px] font-semibold text-white backdrop-blur-md">
-                  <span>{activeMediaIdx + 1} / {mediaItems.length}</span>
+                  <span>
+                    {activeMediaIdx + 1} / {mediaItems.length}
+                  </span>
                 </div>
               )}
             </div>
             {/* Swipe or tap left/right edges across stage to switch photo or link */}
             {mediaItems.length > 1 && (
-              <div className="touch-pan-y absolute inset-0 z-10 flex">
+              <div className="absolute inset-0 z-10 flex touch-pan-y">
                 <button
                   type="button"
                   aria-label="Previous photo or link"
@@ -683,7 +747,9 @@ function ReelSlide({
             <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-xs font-medium text-white/85 backdrop-blur-md">
               {categoryLabel}
             </span>
-            <p className="mt-4 text-xl font-bold text-white">{localize(cp.name, locale)}</p>
+            <p className="mt-4 text-xl font-bold text-white">
+              {localize(cp.name, locale)}
+            </p>
             <p className="mt-1 text-xs text-white/65">
               {cp.location.lat.toFixed(4)}, {cp.location.lng.toFixed(4)}
             </p>
@@ -733,276 +799,304 @@ function ReelSlide({
 
         {/* Right vertical action rail — modern Liquid-Glass & Solid SVG design (hidden in clean fullscreen) */}
         {!cleanFullscreen && (
-        <div className="absolute right-[max(0.625rem,env(safe-area-inset-right))] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-3.5 sm:bottom-[calc(5rem+env(safe-area-inset-bottom))] [@media(max-height:520px)]:bottom-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:520px)]:gap-1.5">
-          {/* Like (Sculpted Solid Heart) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onToggleLike(cp, isLiked, likeCount)
-            }}
-            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
-            aria-label={t(locale, "likes")}
-          >
-            <span
-              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
-                isLiked
-                  ? "bg-gradient-to-br from-rose-500 via-pink-500 to-red-600 text-white shadow-[0_6px_20px_rgba(244,63,94,0.55)] ring-1 ring-white/40"
-                  : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
-              }`}
+          <div className="absolute right-[max(0.625rem,env(safe-area-inset-right))] bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-3.5 sm:bottom-[calc(5rem+env(safe-area-inset-bottom))] [@media(max-height:520px)]:bottom-[max(0.75rem,env(safe-area-inset-bottom))] [@media(max-height:520px)]:gap-1.5">
+            {/* Like (Sculpted Solid Heart) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleLike(cp, isLiked, likeCount)
+              }}
+              className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
+              aria-label={t(locale, "likes")}
             >
-              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-                />
-              </svg>
-            </span>
-            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {formatCompactCount(likeCount)}
-            </span>
-          </button>
+              <span
+                className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
+                  isLiked
+                    ? "bg-gradient-to-br from-rose-500 via-pink-500 to-red-600 text-white shadow-[0_6px_20px_rgba(244,63,94,0.55)] ring-1 ring-white/40"
+                    : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+                  />
+                </svg>
+              </span>
+              <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                {formatCompactCount(likeCount)}
+              </span>
+            </button>
 
-          {/* Comments (Solid Modern Bubble with 3 Dots) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onOpenComments(cp)
-            }}
-            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
-            aria-label={t(locale, "commentsTitle")}
-          >
-            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25 [@media(max-height:520px)]:size-9">
-              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  fillRule="evenodd"
-                  d="M12 3C6.75 3 2.5 6.82 2.5 11.54c0 2.13.88 4.08 2.33 5.58-.16 1.24-.68 2.48-1.33 3.24a.5.5 0 0 0 .45.82c1.82-.24 3.55-.94 4.74-1.66 1.03.33 2.14.52 3.31.52 5.25 0 9.5-3.82 9.5-8.5C21.5 6.82 17.25 3 12 3zm-3.75 7.25a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm3.75 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm3.75 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"
-                />
-              </svg>
-            </span>
-            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {t(locale, "commentsTitle")}
-            </span>
-          </button>
-
-          {/* Save (Solid Sculpted Bookmark Ribbon) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onToggleBookmark(cp.id)
-            }}
-            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
-            aria-label={t(locale, "save")}
-          >
-            <span
-              className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
-                isBookmarked
-                  ? "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-[0_6px_20px_rgba(245,158,11,0.55)] ring-1 ring-white/40"
-                  : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
-              }`}
+            {/* Comments (Solid Modern Bubble with 3 Dots) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpenComments(cp)
+              }}
+              className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
+              aria-label={t(locale, "commentsTitle")}
             >
-              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M6.5 3.5A2.5 2.5 0 0 1 9 1h6a2.5 2.5 0 0 1 2.5 2.5v18.1a.9.9 0 0 1-1.41.74L12 19.45l-4.09 2.89a.9.9 0 0 1-1.41-.74V3.5z"
-                />
-              </svg>
-            </span>
-            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {t(locale, "save")}
-            </span>
-          </button>
+              <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25 [@media(max-height:520px)]:size-9">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    fillRule="evenodd"
+                    d="M12 3C6.75 3 2.5 6.82 2.5 11.54c0 2.13.88 4.08 2.33 5.58-.16 1.24-.68 2.48-1.33 3.24a.5.5 0 0 0 .45.82c1.82-.24 3.55-.94 4.74-1.66 1.03.33 2.14.52 3.31.52 5.25 0 9.5-3.82 9.5-8.5C21.5 6.82 17.25 3 12 3zm-3.75 7.25a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm3.75 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5zm3.75 0a1.25 1.25 0 1 0 0 2.5 1.25 1.25 0 0 0 0-2.5z"
+                  />
+                </svg>
+              </span>
+              <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                {t(locale, "commentsTitle")}
+              </span>
+            </button>
 
-          {/* Share (Modern Curved Reels Forward Arrow) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onShare(cp)
-            }}
-            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
-            aria-label={t(locale, "sharePlace")}
-          >
-            <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25 [@media(max-height:520px)]:size-9">
-              <svg viewBox="0 0 24 24" className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M14.2 4.3a1 1 0 0 1 1.66-.75l6.6 5.8a1 1 0 0 1 0 1.5l-6.6 5.8a1 1 0 0 1-1.66-.75v-3.1c-4.7 0-8.1 1.4-10.6 4.7a.75.75 0 0 1-1.34-.56C3 11.4 6.9 7.5 14.2 7.3v-3z"
-                />
-              </svg>
-            </span>
-            <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {t(locale, "sharePlace")}
-            </span>
-          </button>
+            {/* Save (Solid Sculpted Bookmark Ribbon) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleBookmark(cp.id)
+              }}
+              className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
+              aria-label={t(locale, "save")}
+            >
+              <span
+                className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
+                  isBookmarked
+                    ? "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-[0_6px_20px_rgba(245,158,11,0.55)] ring-1 ring-white/40"
+                    : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M6.5 3.5A2.5 2.5 0 0 1 9 1h6a2.5 2.5 0 0 1 2.5 2.5v18.1a.9.9 0 0 1-1.41.74L12 19.45l-4.09 2.89a.9.9 0 0 1-1.41-.74V3.5z"
+                  />
+                </svg>
+              </span>
+              <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                {t(locale, "save")}
+              </span>
+            </button>
 
-          {/* Go / Live Navigate (Glossy Emerald-Teal-Blue Gradient Orb) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onNavigate(cp)
-            }}
-            className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
-            aria-label={t(locale, "goNow")}
-          >
-            <span className="flex size-12 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-10">
-              <svg viewBox="0 0 24 24" className="size-5.5 translate-x-[0.5px] -translate-y-[0.5px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.26L2.88 9.25a1.2 1.2 0 0 0 .06 2.25l6.73 2.25 2.25 6.73a1.2 1.2 0 0 0 2.25.06l6.93-17.28a1.2 1.2 0 0 0-.68-.68z"
-                />
-              </svg>
-            </span>
-            <span className="text-[11px] font-bold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
-              {t(locale, "goNow")}
-            </span>
-          </button>
-        </div>
+            {/* Share (Modern Curved Reels Forward Arrow) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onShare(cp)
+              }}
+              className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
+              aria-label={t(locale, "sharePlace")}
+            >
+              <span className="flex size-11 items-center justify-center rounded-full bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 backdrop-blur-xl transition-all duration-200 group-hover:scale-105 hover:bg-white/25 [@media(max-height:520px)]:size-9">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5.5 drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M14.2 4.3a1 1 0 0 1 1.66-.75l6.6 5.8a1 1 0 0 1 0 1.5l-6.6 5.8a1 1 0 0 1-1.66-.75v-3.1c-4.7 0-8.1 1.4-10.6 4.7a.75.75 0 0 1-1.34-.56C3 11.4 6.9 7.5 14.2 7.3v-3z"
+                  />
+                </svg>
+              </span>
+              <span className="text-[11px] font-semibold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+                {t(locale, "sharePlace")}
+              </span>
+            </button>
+
+            {/* Go / Live Navigate (Glossy Emerald-Teal-Blue Gradient Orb) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onNavigate(cp)
+              }}
+              className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
+              aria-label={t(locale, "goNow")}
+            >
+              <span className="flex size-12 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-10">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="size-5.5 translate-x-[0.5px] -translate-y-[0.5px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="currentColor"
+                    d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.26L2.88 9.25a1.2 1.2 0 0 0 .06 2.25l6.73 2.25 2.25 6.73a1.2 1.2 0 0 0 2.25.06l6.93-17.28a1.2 1.2 0 0 0-.68-.68z"
+                  />
+                </svg>
+              </span>
+              <span className="text-[11px] font-bold tracking-tight drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
+                {t(locale, "goNow")}
+              </span>
+            </button>
+          </div>
         )}
 
         {/* Bottom-left checkpoint info overlay (hidden in clean fullscreen) */}
         {!cleanFullscreen && (
-        <div className="absolute right-[calc(5rem+env(safe-area-inset-right))] bottom-[max(1.5rem,calc(env(safe-area-inset-bottom)+0.75rem))] left-[max(1rem,env(safe-area-inset-left))] z-30 space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <SafetyBadge level={cp.safety.status} isStale={cp.safety.is_stale} locale={locale} />
-            {distLabel && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
-                <MapPin className="size-3 text-sky-400" />
-                {distLabel}
-              </span>
-            )}
-            <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-md">
-              <Eye className="size-3 text-white/75" />
-              {formatCompactCount(stats.view_count)}
-            </span>
-          </div>
-
-          <div>
-            <h2 className="text-xl font-bold leading-tight text-white drop-shadow-md">
-              {localize(cp.name, locale)}
-            </h2>
-            <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-white/85 drop-shadow">
-              <CategoryPinIcon category={cp.category} size={16} />
-              <span>
-                {provinceLabel} · {categoryLabel}
-              </span>
-            </p>
-          </div>
-
-          {summaryText && (
-            <p className="line-clamp-2 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
-              {summaryText}
-            </p>
-          )}
-
-          {socialLinks.length > 0 && (
-            <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {photos.length > 0 && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handlePhotoBadgeClick()
-                  }}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap backdrop-blur-md transition ${platformBadgeClasses(
-                    "photo",
-                    !multiView && activeMedia?.kind === "photo"
-                  )}`}
-                >
-                  <ImageIcon className="size-3" />
-                  {locale === "km" ? "រូបភាព" : "Photos"}
-                  {photos.length > 1
-                    ? !multiView && activeMedia?.kind === "photo"
-                      ? ` (${activeMediaIdx + 1}/${photos.length})`
-                      : ` (${photos.length})`
-                    : ""}
-                </button>
+          <div className="absolute right-[calc(5rem+env(safe-area-inset-right))] bottom-[max(1.5rem,calc(env(safe-area-inset-bottom)+0.75rem))] left-[max(1rem,env(safe-area-inset-left))] z-30 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <SafetyBadge
+                level={cp.safety.status}
+                isStale={cp.safety.is_stale}
+                locale={locale}
+              />
+              {distLabel && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                  <MapPin className="size-3 text-sky-400" />
+                  {distLabel}
+                </span>
               )}
-              {socialLinks.map((lnk) => {
-                const targetIdx = mediaItems.findIndex(
-                  (m) => m.kind === lnk.platform && m.url === lnk.url
-                )
-                const isSelected = !multiView && activeMediaIdx === targetIdx
-                return (
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-0.5 text-[11px] font-medium text-white/90 backdrop-blur-md">
+                <Eye className="size-3 text-white/75" />
+                {formatCompactCount(stats.view_count)}
+              </span>
+            </div>
+
+            <div>
+              <h2 className="text-xl leading-tight font-bold text-white drop-shadow-md">
+                {localize(cp.name, locale)}
+              </h2>
+              <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-white/85 drop-shadow">
+                <CategoryPinIcon category={cp.category} size={16} />
+                <span>
+                  {provinceLabel} · {categoryLabel}
+                </span>
+              </p>
+            </div>
+
+            {summaryText && (
+              <p className="line-clamp-2 text-xs leading-relaxed text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+                {summaryText}
+              </p>
+            )}
+
+            {socialLinks.length > 0 && (
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto">
+                {photos.length > 0 && (
                   <button
-                    key={`${cp.id}-${lnk.platform}-${lnk.url}`}
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation()
-                      setMultiView(false)
-                      if (targetIdx >= 0) setMediaIdx(targetIdx)
-                      onEmbedActiveChange(true)
+                      handlePhotoBadgeClick()
                     }}
                     className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap backdrop-blur-md transition ${platformBadgeClasses(
-                      lnk.platform,
-                      isSelected
+                      "photo",
+                      !multiView && activeMedia?.kind === "photo"
                     )}`}
                   >
-                    <Play className="size-2.5 fill-current" />
-                    {lnk.label}
+                    <ImageIcon className="size-3" />
+                    {locale === "km" ? "រូបភាព" : "Photos"}
+                    {photos.length > 1
+                      ? !multiView && activeMedia?.kind === "photo"
+                        ? ` (${activeMediaIdx + 1}/${photos.length})`
+                        : ` (${photos.length})`
+                      : ""}
                   </button>
-                )
-              })}
-              {canMultiView && (
+                )}
+                {socialLinks.map((lnk) => {
+                  const targetIdx = mediaItems.findIndex(
+                    (m) => m.kind === lnk.platform && m.url === lnk.url
+                  )
+                  const isSelected = !multiView && activeMediaIdx === targetIdx
+                  return (
+                    <button
+                      key={`${cp.id}-${lnk.platform}-${lnk.url}`}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setMultiView(false)
+                        if (targetIdx >= 0) setMediaIdx(targetIdx)
+                        onEmbedActiveChange(true)
+                      }}
+                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap backdrop-blur-md transition ${platformBadgeClasses(
+                        lnk.platform,
+                        isSelected
+                      )}`}
+                    >
+                      <Play className="size-2.5 fill-current" />
+                      {lnk.label}
+                    </button>
+                  )
+                })}
+                {canMultiView && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      setMultiView((prev) => {
+                        const next = !prev
+                        onEmbedActiveChange(
+                          next ||
+                            (activeMedia !== null &&
+                              activeMedia.kind !== "photo")
+                        )
+                        return next
+                      })
+                    }}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap backdrop-blur-md transition ${
+                      multiView
+                        ? "border-emerald-300/80 bg-emerald-500 text-white shadow-md shadow-emerald-500/35"
+                        : "border-white/30 bg-white/15 text-white hover:bg-white/25"
+                    }`}
+                  >
+                    <LayoutGrid className="size-3" />
+                    {locale === "km" ? "ពហុទស្សនា" : "Multi-View"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="h-8 rounded-full bg-white/90 px-3.5 text-xs font-semibold text-zinc-900 hover:bg-white"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onViewOnMap(cp)
+                }}
+              >
+                <MapPin className="mr-1.5 size-3.5 text-blue-600" />
+                {t(locale, "viewOnMap")}
+              </Button>
+              {!isVideoEmbedActive && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    setMultiView((prev) => {
-                      const next = !prev
-                      onEmbedActiveChange(next || (activeMedia !== null && activeMedia.kind !== "photo"))
-                      return next
-                    })
+                    onToggleMute()
                   }}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap backdrop-blur-md transition ${
-                    multiView
-                      ? "border-emerald-300/80 bg-emerald-500 text-white shadow-md shadow-emerald-500/35"
-                      : "border-white/30 bg-white/15 text-white hover:bg-white/25"
-                  }`}
+                  className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
                 >
-                  <LayoutGrid className="size-3" />
-                  {locale === "km" ? "ពហុទស្សនា" : "Multi-View"}
+                  <AudioEqualizerIcon
+                    playing={isActive && !muted}
+                    className="size-3.5 shrink-0 text-sky-400"
+                  />
+                  <span className="truncate">{songLabel}</span>
                 </button>
               )}
             </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              className="h-8 rounded-full bg-white/90 px-3.5 text-xs font-semibold text-zinc-900 hover:bg-white"
-              onClick={(e) => {
-                e.stopPropagation()
-                onViewOnMap(cp)
-              }}
-            >
-              <MapPin className="mr-1.5 size-3.5 text-blue-600" />
-              {t(locale, "viewOnMap")}
-            </Button>
-            {!isVideoEmbedActive && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleMute()
-                }}
-                className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
-              >
-                <AudioEqualizerIcon
-                  playing={isActive && !muted}
-                  className="size-3.5 shrink-0 text-sky-400"
-                />
-                <span className="truncate">{songLabel}</span>
-              </button>
-            )}
           </div>
-        </div>
         )}
 
         {/* Compact Source & Multi-View Switcher in Clean Fullscreen mode (transparent + auto-hides after 3s) */}
@@ -1011,8 +1105,10 @@ function ReelSlide({
             <div
               onPointerEnter={onRevealFsControls}
               onPointerDown={onRevealFsControls}
-              className={`pointer-events-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/15 bg-black/30 px-1.5 py-0.5 backdrop-blur-md transition-opacity duration-500 no-scrollbar ${
-                fsControlsVisible ? "opacity-90" : "opacity-15 hover:opacity-100"
+              className={`pointer-events-auto no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-white/15 bg-black/30 px-1.5 py-0.5 backdrop-blur-md transition-opacity duration-500 ${
+                fsControlsVisible
+                  ? "opacity-90"
+                  : "opacity-15 hover:opacity-100"
               }`}
             >
               {photos.length > 0 && (
@@ -1029,7 +1125,9 @@ function ReelSlide({
                 >
                   <ImageIcon className="size-2.5" />
                   {locale === "km" ? "រូបភាព" : "Photos"}
-                  {photos.length > 1 && !multiView && activeMedia?.kind === "photo"
+                  {photos.length > 1 &&
+                  !multiView &&
+                  activeMedia?.kind === "photo"
                     ? ` (${activeMediaIdx + 1}/${photos.length})`
                     : photos.length > 1
                       ? ` (${photos.length})`
@@ -1068,7 +1166,10 @@ function ReelSlide({
                     e.stopPropagation()
                     setMultiView((prev) => {
                       const next = !prev
-                      onEmbedActiveChange(next || (activeMedia !== null && activeMedia.kind !== "photo"))
+                      onEmbedActiveChange(
+                        next ||
+                          (activeMedia !== null && activeMedia.kind !== "photo")
+                      )
                       return next
                     })
                   }}
@@ -1104,15 +1205,26 @@ export function PopularReelsFeed({
   onRequireAuth,
 }: PopularReelsFeedProps) {
   const [tab, setTab] = useState<PopularFeedTab>("trending")
-  const [selectedProvince, setSelectedProvince] = useState<Province | "ALL">("ALL")
+  const [selectedProvince, setSelectedProvince] = useState<Province | "ALL">(
+    "ALL"
+  )
   const [activeIndex, setActiveIndex] = useState(0)
-  const [likeOverrides, setLikeOverrides] = useState<Record<string, { liked: boolean; likeCount: number }>>({})
+  const [likeOverrides, setLikeOverrides] = useState<
+    Record<string, { liked: boolean; likeCount: number }>
+  >({})
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [commentTarget, setCommentTarget] = useState<Checkpoint | null>(null)
   const [commentDraft, setCommentDraft] = useState("")
-  const [replyTarget, setReplyTarget] = useState<{ id: string; userName: string } | null>(null)
-  const [showAllCommentsForId, setShowAllCommentsForId] = useState<string | null>(null)
-  const [expandedReplyIds, setExpandedReplyIds] = useState<Record<string, boolean>>({})
+  const [replyTarget, setReplyTarget] = useState<{
+    id: string
+    userName: string
+  } | null>(null)
+  const [showAllCommentsForId, setShowAllCommentsForId] = useState<
+    string | null
+  >(null)
+  const [expandedReplyIds, setExpandedReplyIds] = useState<
+    Record<string, boolean>
+  >({})
   const [muted, setMuted] = useState(true)
   const [embedVideoActive, setEmbedVideoActive] = useState(false)
   const [cleanFullscreen, setCleanFullscreen] = useState(false)
@@ -1150,14 +1262,18 @@ export function PopularReelsFeed({
     }
   }, [cleanFullscreen, activeIndex])
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = usePopularFeed({
-    tab,
-    province: tab === "province" && selectedProvince !== "ALL" ? selectedProvince : undefined,
-    lat: userCoords?.lat,
-    lng: userCoords?.lng,
-    limit: 10,
-    enabled: open,
-  })
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
+    usePopularFeed({
+      tab,
+      province:
+        tab === "province" && selectedProvince !== "ALL"
+          ? selectedProvince
+          : undefined,
+      lat: userCoords?.lat,
+      lng: userCoords?.lng,
+      limit: 10,
+      enabled: open,
+    })
 
   const toggleLikeMutation = useTogglePopularLike()
   const { data: comments = [] } = useCheckpointComments(commentTarget?.id)
@@ -1210,7 +1326,10 @@ export function PopularReelsFeed({
     }
     const activeCp = items[activeIndex]?.checkpoint
     const primaryNotes = localize(activeCp?.notes, locale) || ""
-    const fallbackNotes = locale === "km" ? (activeCp?.notes?.en ?? "") : (activeCp?.notes?.km ?? "")
+    const fallbackNotes =
+      locale === "km"
+        ? (activeCp?.notes?.en ?? "")
+        : (activeCp?.notes?.km ?? "")
     const song =
       extractTrailerSongFromNotes(primaryNotes).song ||
       extractTrailerSongFromNotes(fallbackNotes).song
@@ -1228,7 +1347,9 @@ export function PopularReelsFeed({
   useEffect(() => {
     if (!open || !scrollContainerRef.current) return
     const root = scrollContainerRef.current
-    const sections = Array.from(root.querySelectorAll<HTMLElement>("section[data-checkpoint-id]"))
+    const sections = Array.from(
+      root.querySelectorAll<HTMLElement>("section[data-checkpoint-id]")
+    )
     if (sections.length === 0) return
 
     const observer = new IntersectionObserver(
@@ -1239,7 +1360,11 @@ export function PopularReelsFeed({
             const idx = sections.indexOf(entry.target as HTMLElement)
             if (idx >= 0) {
               setActiveIndex(idx)
-              if (idx >= items.length - 2 && hasNextPage && !isFetchingNextPage) {
+              if (
+                idx >= items.length - 2 &&
+                hasNextPage &&
+                !isFetchingNextPage
+              ) {
                 void fetchNextPage()
               }
             }
@@ -1257,12 +1382,15 @@ export function PopularReelsFeed({
     return () => observer.disconnect()
   }, [fetchNextPage, hasNextPage, isFetchingNextPage, items.length, open])
 
-  const scrollToSlide = useCallback((idx: number) => {
-    const root = scrollContainerRef.current
-    if (!root) return
-    const clamped = Math.max(0, Math.min(idx, items.length - 1))
-    root.scrollTo({ top: clamped * root.clientHeight, behavior: "smooth" })
-  }, [items.length])
+  const scrollToSlide = useCallback(
+    (idx: number) => {
+      const root = scrollContainerRef.current
+      if (!root) return
+      const clamped = Math.max(0, Math.min(idx, items.length - 1))
+      root.scrollTo({ top: clamped * root.clientHeight, behavior: "smooth" })
+    },
+    [items.length]
+  )
 
   // Keyboard navigation (ArrowUp/ArrowDown/Escape)
   useEffect(() => {
@@ -1290,7 +1418,14 @@ export function PopularReelsFeed({
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [activeIndex, cleanFullscreen, commentTarget, onClose, open, scrollToSlide])
+  }, [
+    activeIndex,
+    cleanFullscreen,
+    commentTarget,
+    onClose,
+    open,
+    scrollToSlide,
+  ])
 
   useEffect(() => {
     if (!open || typeof document === "undefined") return
@@ -1330,130 +1465,158 @@ export function PopularReelsFeed({
 
       {/* Top Floating Bar (hidden in clean fullscreen) */}
       {!cleanFullscreen && (
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.85rem))] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:pl-[max(0.75rem,env(safe-area-inset-left))] sm:pr-[max(0.75rem,env(safe-area-inset-right))]">
-        <div className="flex items-center justify-between gap-1 sm:gap-2">
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            onClick={onClose}
-            className="pointer-events-auto size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-            aria-label="Back to map"
-          >
-            <ArrowLeft className="size-3.5 sm:size-4" />
-          </Button>
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.85rem))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] sm:pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(0.75rem,env(safe-area-inset-left))]">
+          <div className="flex items-center justify-between gap-1 sm:gap-2">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              onClick={onClose}
+              className="pointer-events-auto size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
+              aria-label="Back to map"
+            >
+              <ArrowLeft className="size-3.5 sm:size-4" />
+            </Button>
 
-          {/* Feed Tabs: Trending | Nearby | Province */}
-          <div className="pointer-events-auto flex min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-full border border-white/15 bg-black/60 p-0.5 backdrop-blur-md no-scrollbar sm:gap-1 sm:p-1">
-            {(
-              [
-                { id: "trending", label: t(locale, "trendingNow"), icon: Flame },
-                { id: "nearby", label: t(locale, "nearbyPlaces"), icon: MapPin },
-                { id: "province", label: t(locale, "byProvince"), icon: Compass },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
+            {/* Feed Tabs: Trending | Nearby | Province */}
+            <div className="pointer-events-auto no-scrollbar flex min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-full border border-white/15 bg-black/60 p-0.5 backdrop-blur-md sm:gap-1 sm:p-1">
+              {(
+                [
+                  {
+                    id: "trending",
+                    label: t(locale, "trendingNow"),
+                    icon: Flame,
+                  },
+                  {
+                    id: "nearby",
+                    label: t(locale, "nearbyPlaces"),
+                    icon: MapPin,
+                  },
+                  {
+                    id: "province",
+                    label: t(locale, "byProvince"),
+                    icon: Compass,
+                  },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setTab(id)
+                    setActiveIndex(0)
+                    scrollContainerRef.current?.scrollTo({ top: 0 })
+                  }}
+                  className={`flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold whitespace-nowrap transition sm:px-3 sm:text-xs ${
+                    tab === id
+                      ? "bg-white text-zinc-950 shadow"
+                      : "text-white/80 hover:text-white"
+                  }`}
+                >
+                  <Icon
+                    className={`size-3 shrink-0 ${id === "trending" && tab === id ? "text-orange-500" : ""}`}
+                  />
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Clean Fullscreen + Sound Toggle */}
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+              <Button
                 type="button"
+                size="icon-sm"
+                variant="ghost"
                 onClick={() => {
-                  setTab(id)
-                  setActiveIndex(0)
-                  scrollContainerRef.current?.scrollTo({ top: 0 })
+                  setFsControlsVisible(true)
+                  setCleanFullscreen(true)
                 }}
-                className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-semibold transition sm:px-3 sm:text-xs ${
-                  tab === id ? "bg-white text-zinc-950 shadow" : "text-white/80 hover:text-white"
-                }`}
+                className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
+                title={
+                  locale === "km"
+                    ? "មើលពេញអេក្រង់ (គ្មានប៊ូតុង)"
+                    : "Full screen (clean view)"
+                }
+                aria-label="Full screen"
               >
-                <Icon className={`size-3 shrink-0 ${id === "trending" && tab === id ? "text-orange-500" : ""}`} />
-                {label}
-              </button>
-            ))}
-          </div>
-
-          {/* Clean Fullscreen + Sound Toggle */}
-          <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => {
-                setFsControlsVisible(true)
-                setCleanFullscreen(true)
-              }}
-              className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-              title={locale === "km" ? "មើលពេញអេក្រង់ (គ្មានប៊ូតុង)" : "Full screen (clean view)"}
-              aria-label="Full screen"
-            >
-              <Maximize2 className="size-3.5 sm:size-4" />
-            </Button>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => setMuted((m) => !m)}
-              className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-              aria-label={muted ? "Unmute trailer song" : "Mute trailer song"}
-            >
-              {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4 text-sky-400" />}
-            </Button>
-          </div>
-        </div>
-
-        {/* Province filter pills when Province tab is active */}
-        {tab === "province" && (
-          <div className="pointer-events-auto flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setSelectedProvince("ALL")}
-              className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium backdrop-blur-md transition ${
-                selectedProvince === "ALL" ? "bg-blue-600 text-white" : "bg-black/50 text-white/80"
-              }`}
-            >
-              {t(locale, "allProvinces")}
-            </button>
-            {PROVINCES.map((p) => (
-              <button
-                key={p.value}
+                <Maximize2 className="size-3.5 sm:size-4" />
+              </Button>
+              <Button
                 type="button"
-                onClick={() => setSelectedProvince(p.value)}
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setMuted((m) => !m)}
+                className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
+                aria-label={muted ? "Unmute trailer song" : "Mute trailer song"}
+              >
+                {muted ? (
+                  <VolumeX className="size-4" />
+                ) : (
+                  <Volume2 className="size-4 text-sky-400" />
+                )}
+              </Button>
+            </div>
+          </div>
+
+          {/* Province filter pills when Province tab is active */}
+          {tab === "province" && (
+            <div className="pointer-events-auto no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+              <button
+                type="button"
+                onClick={() => setSelectedProvince("ALL")}
                 className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium backdrop-blur-md transition ${
-                  selectedProvince === p.value ? "bg-blue-600 text-white" : "bg-black/50 text-white/80"
+                  selectedProvince === "ALL"
+                    ? "bg-blue-600 text-white"
+                    : "bg-black/50 text-white/80"
                 }`}
               >
-                {locale === "km" ? p.km : p.label}
+                {t(locale, "allProvinces")}
               </button>
-            ))}
-          </div>
-        )}
-      </div>
+              {PROVINCES.map((p) => (
+                <button
+                  key={p.value}
+                  type="button"
+                  onClick={() => setSelectedProvince(p.value)}
+                  className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-medium backdrop-blur-md transition ${
+                    selectedProvince === p.value
+                      ? "bg-blue-600 text-white"
+                      : "bg-black/50 text-white/80"
+                  }`}
+                >
+                  {locale === "km" ? p.km : p.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* Desktop Up / Down Quick Buttons (hidden in clean fullscreen) */}
       {!cleanFullscreen && (
-      <div className="pointer-events-none fixed top-1/2 right-[max(1.5rem,env(safe-area-inset-right))] z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex [@media(max-height:520px)]:hidden">
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          disabled={activeIndex <= 0}
-          onClick={() => scrollToSlide(activeIndex - 1)}
-          className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
-          aria-label="Previous place"
-        >
-          <ChevronUp className="size-5" />
-        </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          disabled={activeIndex >= items.length - 1}
-          onClick={() => scrollToSlide(activeIndex + 1)}
-          className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
-          aria-label="Next place"
-        >
-          <ChevronDown className="size-5" />
-        </Button>
-      </div>
+        <div className="pointer-events-none fixed top-1/2 right-[max(1.5rem,env(safe-area-inset-right))] z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex [@media(max-height:520px)]:hidden">
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            disabled={activeIndex <= 0}
+            onClick={() => scrollToSlide(activeIndex - 1)}
+            className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
+            aria-label="Previous place"
+          >
+            <ChevronUp className="size-5" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            disabled={activeIndex >= items.length - 1}
+            onClick={() => scrollToSlide(activeIndex + 1)}
+            className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
+            aria-label="Next place"
+          >
+            <ChevronDown className="size-5" />
+          </Button>
+        </div>
       )}
 
       {/* Vertical Snap Scroll Feed */}
@@ -1468,7 +1631,9 @@ export function PopularReelsFeed({
         ) : items.length === 0 ? (
           <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 px-6 text-center">
             <Compass className="size-10 text-white/50" />
-            <p className="text-sm text-white/75">{t(locale, "noCheckpoints")}</p>
+            <p className="text-sm text-white/75">
+              {t(locale, "noCheckpoints")}
+            </p>
           </div>
         ) : (
           items.map((item, idx) => (
@@ -1493,10 +1658,16 @@ export function PopularReelsFeed({
                   return
                 }
                 const optimisticLiked = !currentlyLiked
-                const optimisticCount = Math.max(0, currentCount + (optimisticLiked ? 1 : -1))
+                const optimisticCount = Math.max(
+                  0,
+                  currentCount + (optimisticLiked ? 1 : -1)
+                )
                 setLikeOverrides((prev) => ({
                   ...prev,
-                  [cp.id]: { liked: optimisticLiked, likeCount: optimisticCount },
+                  [cp.id]: {
+                    liked: optimisticLiked,
+                    likeCount: optimisticCount,
+                  },
                 }))
                 toggleLikeMutation.mutate(cp.id, {
                   onSuccess: (res) => {
@@ -1508,7 +1679,10 @@ export function PopularReelsFeed({
                   onError: () => {
                     setLikeOverrides((prev) => ({
                       ...prev,
-                      [cp.id]: { liked: currentlyLiked, likeCount: currentCount },
+                      [cp.id]: {
+                        liked: currentlyLiked,
+                        likeCount: currentCount,
+                      },
                     }))
                   },
                 })
@@ -1518,11 +1692,15 @@ export function PopularReelsFeed({
               onShare={(cp) => {
                 const shareUrl = `${window.location.origin}/?place=${encodeURIComponent(cp.id)}`
                 if (navigator.share) {
-                  void navigator.share({
-                    title: localize(cp.name, locale),
-                    text: localize(cp.notes, locale) || localize(cp.safety.summary, locale),
-                    url: shareUrl,
-                  }).catch(() => {})
+                  void navigator
+                    .share({
+                      title: localize(cp.name, locale),
+                      text:
+                        localize(cp.notes, locale) ||
+                        localize(cp.safety.summary, locale),
+                      url: shareUrl,
+                    })
+                    .catch(() => {})
                 } else if (navigator.clipboard) {
                   void navigator.clipboard.writeText(shareUrl).then(() => {
                     showToast(t(locale, "linkCopied"))
@@ -1553,7 +1731,7 @@ export function PopularReelsFeed({
           }}
         >
           <div
-            className="flex max-h-[calc(100%-env(safe-area-inset-top)-1rem)] w-full flex-col rounded-t-3xl bg-background pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] text-foreground shadow-2xl md:max-w-[460px] md:px-0"
+            className="flex max-h-[calc(100%-env(safe-area-inset-top)-1rem)] w-full flex-col rounded-t-3xl bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground shadow-2xl md:max-w-[460px] md:px-0"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag Handle */}
@@ -1565,12 +1743,16 @@ export function PopularReelsFeed({
             <div className="flex items-center justify-between border-b border-border/60 px-4 py-2.5">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-sm font-bold tracking-tight">{t(locale, "commentsTitle")}</p>
+                  <p className="text-sm font-bold tracking-tight">
+                    {t(locale, "commentsTitle")}
+                  </p>
                   <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
                     {comments.length}
                   </span>
                 </div>
-                <p className="truncate text-xs text-muted-foreground">{localize(commentTarget.name, locale)}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {localize(commentTarget.name, locale)}
+                </p>
               </div>
               <Button
                 type="button"
@@ -1593,111 +1775,132 @@ export function PopularReelsFeed({
                   <div className="flex size-11 items-center justify-center rounded-full bg-muted">
                     <MessageCircle className="size-5 text-muted-foreground" />
                   </div>
-                  <p className="max-w-[240px] text-xs text-muted-foreground">{t(locale, "noCommentsYet")}</p>
+                  <p className="max-w-[240px] text-xs text-muted-foreground">
+                    {t(locale, "noCommentsYet")}
+                  </p>
                 </div>
               ) : (
                 (() => {
                   const COMMENTS_PREVIEW_LIMIT = 4
                   const REPLIES_PREVIEW_LIMIT = 2
                   const topLevelComments = comments.filter((c) => !c.parent_id)
-                  const isShowingAllComments = showAllCommentsForId === commentTarget.id
+                  const isShowingAllComments =
+                    showAllCommentsForId === commentTarget.id
                   const visibleTopLevelComments = isShowingAllComments
                     ? topLevelComments
                     : topLevelComments.slice(0, COMMENTS_PREVIEW_LIMIT)
                   return (
                     <>
                       {visibleTopLevelComments.map((c) => {
-                        const replies = comments.filter((r) => r.parent_id === c.id)
+                        const replies = comments.filter(
+                          (r) => r.parent_id === c.id
+                        )
                         const repliesExpanded = Boolean(expandedReplyIds[c.id])
                         const visibleReplies = repliesExpanded
                           ? replies
                           : replies.slice(0, REPLIES_PREVIEW_LIMIT)
                         return (
-                      <div key={c.id} className="space-y-2.5">
-                        <div className="flex items-start gap-2.5">
-                          {c.user_avatar ? (
-                            <img
-                              src={c.user_avatar}
-                              alt={c.user_name}
-                              className="mt-0.5 size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/20 to-indigo-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-400">
-                              {(c.user_name || "U").slice(0, 1).toUpperCase()}
-                            </span>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-xs font-semibold text-foreground">
-                                {c.user_name}
-                              </span>
-                              <span className="text-[11px] text-muted-foreground">
-                                {formatRelativeTime(c.created_at)}
-                              </span>
-                            </div>
-                            <p className="mt-0.5 text-[13px] leading-relaxed text-foreground/90">
-                              {c.content}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() => setReplyTarget({ id: c.id, userName: c.user_name })}
-                              className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground"
-                            >
-                              <CornerDownRight className="size-3" />
-                              {t(locale, "reply")}
-                            </button>
-                          </div>
-                        </div>
-
-                        {replies.length > 0 && (
-                          <div className="ml-4 space-y-2.5 border-l-2 border-border/60 pl-3.5">
-                            {visibleReplies.map((r) => (
-                              <div key={r.id} className="flex items-start gap-2">
-                                {r.user_avatar ? (
-                                  <img
-                                    src={r.user_avatar}
-                                    alt={r.user_name}
-                                    className="mt-0.5 size-6 shrink-0 rounded-full object-cover ring-1 ring-border"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                ) : (
-                                  <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold text-muted-foreground">
-                                    {(r.user_name || "U").slice(0, 1).toUpperCase()}
+                          <div key={c.id} className="space-y-2.5">
+                            <div className="flex items-start gap-2.5">
+                              {c.user_avatar ? (
+                                <img
+                                  src={c.user_avatar}
+                                  alt={c.user_name}
+                                  className="mt-0.5 size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/20 to-indigo-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-400">
+                                  {(c.user_name || "U")
+                                    .slice(0, 1)
+                                    .toUpperCase()}
+                                </span>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="truncate text-xs font-semibold text-foreground">
+                                    {c.user_name}
                                   </span>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="truncate text-[11px] font-semibold">{r.user_name}</span>
-                                    <span className="text-[10px] text-muted-foreground">
-                                      {formatRelativeTime(r.created_at)}
-                                    </span>
-                                  </div>
-                                  <p className="mt-0.5 text-xs leading-relaxed text-foreground/90">{r.content}</p>
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {formatRelativeTime(c.created_at)}
+                                  </span>
                                 </div>
+                                <p className="mt-0.5 text-[13px] leading-relaxed text-foreground/90">
+                                  {c.content}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReplyTarget({
+                                      id: c.id,
+                                      userName: c.user_name,
+                                    })
+                                  }
+                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground"
+                                >
+                                  <CornerDownRight className="size-3" />
+                                  {t(locale, "reply")}
+                                </button>
                               </div>
-                            ))}
-                            {replies.length > REPLIES_PREVIEW_LIMIT && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedReplyIds((prev) => ({
-                                    ...prev,
-                                    [c.id]: !prev[c.id],
-                                  }))
-                                }
-                                className="cursor-pointer text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                              >
-                                {repliesExpanded
-                                  ? t(locale, "hideReplies")
-                                  : `${t(locale, "viewMoreReplies")} (${replies.length - REPLIES_PREVIEW_LIMIT})`}
-                              </button>
+                            </div>
+
+                            {replies.length > 0 && (
+                              <div className="ml-4 space-y-2.5 border-l-2 border-border/60 pl-3.5">
+                                {visibleReplies.map((r) => (
+                                  <div
+                                    key={r.id}
+                                    className="flex items-start gap-2"
+                                  >
+                                    {r.user_avatar ? (
+                                      <img
+                                        src={r.user_avatar}
+                                        alt={r.user_name}
+                                        className="mt-0.5 size-6 shrink-0 rounded-full object-cover ring-1 ring-border"
+                                        referrerPolicy="no-referrer"
+                                      />
+                                    ) : (
+                                      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold text-muted-foreground">
+                                        {(r.user_name || "U")
+                                          .slice(0, 1)
+                                          .toUpperCase()}
+                                      </span>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="truncate text-[11px] font-semibold">
+                                          {r.user_name}
+                                        </span>
+                                        <span className="text-[10px] text-muted-foreground">
+                                          {formatRelativeTime(r.created_at)}
+                                        </span>
+                                      </div>
+                                      <p className="mt-0.5 text-xs leading-relaxed text-foreground/90">
+                                        {r.content}
+                                      </p>
+                                    </div>
+                                  </div>
+                                ))}
+                                {replies.length > REPLIES_PREVIEW_LIMIT && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedReplyIds((prev) => ({
+                                        ...prev,
+                                        [c.id]: !prev[c.id],
+                                      }))
+                                    }
+                                    className="cursor-pointer text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                                  >
+                                    {repliesExpanded
+                                      ? t(locale, "hideReplies")
+                                      : `${t(locale, "viewMoreReplies")} (${replies.length - REPLIES_PREVIEW_LIMIT})`}
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                        )
+                      })}
                       {topLevelComments.length > COMMENTS_PREVIEW_LIMIT && (
                         <Button
                           type="button"
@@ -1706,7 +1909,9 @@ export function PopularReelsFeed({
                           className="h-8 w-full rounded-full text-xs font-medium"
                           onClick={() =>
                             setShowAllCommentsForId((prev) =>
-                              prev === commentTarget.id ? null : commentTarget.id
+                              prev === commentTarget.id
+                                ? null
+                                : commentTarget.id
                             )
                           }
                         >
@@ -1725,7 +1930,10 @@ export function PopularReelsFeed({
             {replyTarget && (
               <div className="flex items-center justify-between border-t border-border/50 bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
                 <span>
-                  {t(locale, "reply")}: <strong className="text-foreground">@{replyTarget.userName}</strong>
+                  {t(locale, "reply")}:{" "}
+                  <strong className="text-foreground">
+                    @{replyTarget.userName}
+                  </strong>
                 </span>
                 <button
                   type="button"
@@ -1757,7 +1965,10 @@ export function PopularReelsFeed({
                   {
                     onSuccess: () => {
                       if (replyTarget?.id) {
-                        setExpandedReplyIds((prev) => ({ ...prev, [replyTarget.id]: true }))
+                        setExpandedReplyIds((prev) => ({
+                          ...prev,
+                          [replyTarget.id]: true,
+                        }))
                       }
                       setCommentDraft("")
                       setReplyTarget(null)
@@ -1775,7 +1986,7 @@ export function PopularReelsFeed({
                     ? `${t(locale, "reply")} @${replyTarget.userName}...`
                     : t(locale, "commentPlaceholder")
                 }
-                className="h-10 flex-1 rounded-full border border-border/70 bg-muted/50 px-4 text-base outline-none transition focus:border-blue-500 focus:bg-background focus:ring-2 focus:ring-blue-500/20 sm:text-xs"
+                className="h-10 flex-1 rounded-full border border-border/70 bg-muted/50 px-4 text-base transition outline-none focus:border-blue-500 focus:bg-background focus:ring-2 focus:ring-blue-500/20 sm:text-xs"
               />
               <Button
                 type="submit"

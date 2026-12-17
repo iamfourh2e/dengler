@@ -2,7 +2,7 @@
 
 Interactive tourism checkpoint & outdoor safety map for Cambodia, built with:
 - **Backend (`backend/`):** Go gRPC + Loopback `gRPC-Gateway` + Buf/Protobuf + MongoDB 7 (`2dsphere` geospatial indexes), Firebase Admin SDK (Google Sign-In), fail-closed safety zones (`EXPIRED_PENDING_REVIEW`), Maker-Checker Submission Approval Queue, and `ETag`/`304` offline map bundle delivery.
-- **Web Explorer & Admin (`web-admin/`):** React + Vite + TypeScript + shadcn/ui + TanStack (Router, Query, Table) + MapLibre GL (GPU WebGL clustering + Street/Satellite toggle), bilingual `EN / ខ្មែរ` UI, cloud-synced bookmarks, 1-tap crowd verification, and A2UI/AG-UI catalog-ready components.
+- **Web Explorer & Admin (`web-admin/`):** React + Vite + TypeScript + shadcn/ui + TanStack (Router, Query, Table) + MapLibre GL (GPU WebGL clustering + Street/Satellite toggle), bilingual `EN / ខ្មែរ` UI, cloud-synced bookmarks, 1-tap crowd verification, offline-first **My Checkpoints** (personal checkpoints with optional account sync), explicit **offline map area downloads**, and A2UI/AG-UI catalog-ready components.
 - **Workspace Skills (`.agents/skills/`):** `go-grpc-mongodb`, `react-tanstack-admin`, `flutter-offline-map`, and `a2ui-agui-ready`.
 
 ---
@@ -84,6 +84,12 @@ make
 ```
 This starts **both** the Go backend (`air` live-reload on `:8080` HTTP / `:50051` gRPC) and the React Web UI (`Vite` on `:5173`) with color-prefixed `[server]` and `[web]` logs. Press `Ctrl+C` to stop both.
 
+#### Windows (PowerShell / CMD)
+```powershell
+.\dev.cmd        # or: .\dev.ps1
+```
+Starts MongoDB (native `mongod` on `127.0.0.1:27017` if not already running), starts the Firebase Auth Emulator (`:9099`, UI at http://127.0.0.1:4000), runs the idempotent seed, and starts the Go backend (`air`, loading root `.env`) + React Web UI (`Vite`) with color-prefixed `[mongo]`, `[firebase]`, `[seed]`, `[server]`, and `[web]` logs. Backend and web are wired to the emulator automatically via `FIREBASE_AUTH_EMULATOR_HOST` / `VITE_FIREBASE_AUTH_EMULATOR_HOST`. Press `Ctrl+C` to stop everything it started, or `Ctrl+D` to stop all Dengler dev services including reused backend/web/emulator listeners; already-running services are reused. When Firebase is enabled, reused Dengler backend/web processes that are not wired to the emulator are detected (via `/healthz` `auth_verifier` and the Vite env) and restarted automatically. Optional flags: `-NoSeed`, `-NoMongo`, `-NoFirebase`, `-NoServer`, `-NoWeb`; use `-Restart` to force-stop the whole dev stack (including MongoDB-independent backend/web/emulator processes) and start fresh.
+
 - **Public Explorer Map:** http://localhost:5173
 - **Admin / Reviewer Portal:** http://localhost:5173/admin/approvals
 - **API Health Check:** http://localhost:8080/healthz
@@ -94,13 +100,25 @@ This starts **both** the Go backend (`air` live-reload on `:8080` HTTP / `:50051
 
 | Command | Description |
 | :--- | :--- |
-| `make` or `make dev` | Run Go backend (`air`) + Web UI (`Vite`) together with prefixed logs |
+| `make` or `make dev` | Run Go backend (`air`) + Web UI (`Vite`) together with prefixed logs (macOS/Linux) |
+| `.\dev.cmd` or `.\dev.ps1` | One-command Windows dev runner: MongoDB + Firebase Auth Emulator + seed + Go backend (`air`) + Web UI (`Vite`) with prefixed logs |
 | `make server` | Run Go backend only with `air` live-reload |
 | `make web` | Run React + Vite web app only |
 | `make mongo` | Start MongoDB 7 container via Docker Compose |
 | `make seed` | Seed Admin/Approver accounts and Cambodia sample data |
 | `make proto` | Lint & regenerate Protobuf, gRPC, gRPC-Gateway, and OpenAPI specs |
 | `make test` | Run `go vet`, `go test -race ./...`, `tsc --noEmit`, and `vite build` |
+
+---
+
+## Offline Maps, Personal Checkpoints & Tile Provider Terms
+
+- **My Checkpoints (offline-first):** Guests and signed-in users can create, edit, and delete private personal checkpoints on the device from the Explorer map. They are stored in IndexedDB (`user_checkpoints`, with a capped `localStorage` metadata fallback), work fully offline, render as distinct violet pins with a halo, and participate in list/map search, filters (`My checkpoints only`), nearest sorting, detail sheet, and offline compass navigation. Personal checkpoints are always treated as `TRUST_LEVEL_COMMUNITY_REPORTED`, never override official safety zones, and are capped at 500 per owner with up to 3 compressed photos per checkpoint (1.5 MB each, 4 MB total).
+- **Account sync & public submission:** When signed in (including guest accounts), device-local checkpoints are claimed to the user and synced via `GET/POST/PUT/DELETE /v1/me/checkpoints*` to the private per-account `user_checkpoints` collection (soft-delete tombstones retained for 30 days). Personal checkpoints never appear in `/v1/map-bundle`, `/v1/checkpoints`, or public search. **Submit for public review** opens the existing Suggest dialog prefilled and creates a normal `PENDING` submission in the Approval Queue; nothing becomes public until approved.
+- **Offline map areas:** Use **Save offline map** in the Explorer map toolbar (or **Save map around this checkpoint** in a personal checkpoint's detail sheet to pre-cache a 250 m radius) to store the active style's tiles for the current viewport/zoom range in the Service Worker tile cache (`dengler-map-tiles-v2`). Limits: up to 1,500 tiles per area, zoom 6–17, max 8 zoom levels, 6 concurrent fetches, ~18 KB/tile estimate; saved area metadata lives in IndexedDB (`offline_areas`). Areas can be re-centered, re-downloaded, or deleted (freeing tile cache entries not shared by other saved areas).
+- **Tile providers:** Default styles in `web-admin/src/lib/map-styles.ts` include OpenStreetMap (`osm` — default), Google (`google_hybrid`, `google_satellite`, `google_terrain`, `google_dark`), and OpenTopoMap (`opentopo`). Offline downloads pre-cache one primary URL template per tile (`tiles[0]`, e.g. `https://mt0.google.com/vt/...`); the Service Worker matches the `mt1`–`mt3` / `a`–`c` subdomain variants on read and overzooms cached parent tiles beyond the saved max zoom.
+- **`VITE_MAP_TILE_URL` override:** Setting `VITE_MAP_TILE_URL` (for example in `web-admin/.env.local`) replaces the template used by the default `osm` / "Street Map" style for both live rendering and offline area downloads. To switch the Google styles to a different provider (e.g. MapTiler), update their `tiles` templates in `web-admin/src/lib/map-styles.ts` (keeping `{z}`, `{x}`, `{y}` placeholders) and select that style before downloading an area.
+- **Google Maps Platform terms:** Bulk downloading or pre-caching Google map tiles for offline use may conflict with the Google Maps Platform Terms of Service. OpenStreetMap (`osm`) is the app's default runtime provider; the Google styles remain available for live rendering. Before enabling production offline map downloads, configure a tile provider whose license permits offline caching (such as MapTiler or self-hosted tiles) via `VITE_MAP_TILE_URL` / `map-styles.ts`.
 
 ---
 

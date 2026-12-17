@@ -6,7 +6,10 @@ interface AudioEqualizerIconProps {
 }
 
 /** Shows static Music2 icon when idle and 3 smooth equalizer bars when playing (never spins upside-down). */
-export function AudioEqualizerIcon({ playing, className = "size-3.5" }: AudioEqualizerIconProps) {
+export function AudioEqualizerIcon({
+  playing,
+  className = "size-3.5",
+}: AudioEqualizerIconProps) {
   if (!playing) {
     return <Music2 className={className} />
   }

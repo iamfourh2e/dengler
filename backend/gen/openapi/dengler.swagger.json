@@ -22,6 +22,9 @@
     },
     {
       "name": "SubmissionService"
+    },
+    {
+      "name": "UserCheckpointService"
     }
   ],
   "consumes": [
@@ -296,7 +299,22 @@
               "PROVINCE_KAMPONG_SPEU",
               "PROVINCE_PHNOM_PENH",
               "PROVINCE_BATTAMBANG",
-              "PROVINCE_OTHER"
+              "PROVINCE_OTHER",
+              "PROVINCE_BANTEAY_MEANCHEY",
+              "PROVINCE_ODDAR_MEANCHEY",
+              "PROVINCE_PAILIN",
+              "PROVINCE_PREAH_VIHEAR",
+              "PROVINCE_KAMPONG_THOM",
+              "PROVINCE_PURSAT",
+              "PROVINCE_KAMPONG_CHHNANG",
+              "PROVINCE_KAMPONG_CHAM",
+              "PROVINCE_TBOUNG_KHMUM",
+              "PROVINCE_KANDAL",
+              "PROVINCE_TAKEO",
+              "PROVINCE_PREY_VENG",
+              "PROVINCE_SVAY_RIENG",
+              "PROVINCE_KRATIE",
+              "PROVINCE_STUNG_TRENG"
             ],
             "default": "PROVINCE_UNSPECIFIED"
           },
@@ -316,7 +334,23 @@
               "CHECKPOINT_CATEGORY_POLICE_TOURIST",
               "CHECKPOINT_CATEGORY_WATER_SOURCE",
               "CHECKPOINT_CATEGORY_FUEL_CHARGING",
-              "CHECKPOINT_CATEGORY_HAZARD"
+              "CHECKPOINT_CATEGORY_HAZARD",
+              "CHECKPOINT_CATEGORY_WATERFALL",
+              "CHECKPOINT_CATEGORY_VIEWPOINT",
+              "CHECKPOINT_CATEGORY_TEMPLE_PAGODA",
+              "CHECKPOINT_CATEGORY_BEACH_ISLAND",
+              "CHECKPOINT_CATEGORY_FOOD_CAFE",
+              "CHECKPOINT_CATEGORY_LODGING",
+              "CHECKPOINT_CATEGORY_REPAIR_GARAGE",
+              "CHECKPOINT_CATEGORY_BORDER_GATE",
+              "CHECKPOINT_CATEGORY_PHARMACY",
+              "CHECKPOINT_CATEGORY_RESORT",
+              "CHECKPOINT_CATEGORY_MARKET_MART",
+              "CHECKPOINT_CATEGORY_ATM_BANK",
+              "CHECKPOINT_CATEGORY_PARKING",
+              "CHECKPOINT_CATEGORY_RESTROOM",
+              "CHECKPOINT_CATEGORY_BOAT_PIER",
+              "CHECKPOINT_CATEGORY_BUS_TRANSPORT"
             ],
             "default": "CHECKPOINT_CATEGORY_UNSPECIFIED"
           },
@@ -629,13 +663,170 @@
               "PROVINCE_KAMPONG_SPEU",
               "PROVINCE_PHNOM_PENH",
               "PROVINCE_BATTAMBANG",
-              "PROVINCE_OTHER"
+              "PROVINCE_OTHER",
+              "PROVINCE_BANTEAY_MEANCHEY",
+              "PROVINCE_ODDAR_MEANCHEY",
+              "PROVINCE_PAILIN",
+              "PROVINCE_PREAH_VIHEAR",
+              "PROVINCE_KAMPONG_THOM",
+              "PROVINCE_PURSAT",
+              "PROVINCE_KAMPONG_CHHNANG",
+              "PROVINCE_KAMPONG_CHAM",
+              "PROVINCE_TBOUNG_KHMUM",
+              "PROVINCE_KANDAL",
+              "PROVINCE_TAKEO",
+              "PROVINCE_PREY_VENG",
+              "PROVINCE_SVAY_RIENG",
+              "PROVINCE_KRATIE",
+              "PROVINCE_STUNG_TRENG"
             ],
             "default": "PROVINCE_UNSPECIFIED"
           }
         ],
         "tags": [
           "MapService"
+        ]
+      }
+    },
+    "/v1/me/checkpoints": {
+      "get": {
+        "operationId": "UserCheckpointService_ListMyCheckpoints",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListMyCheckpointsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "updatedSince",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "name": "pageToken",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "UserCheckpointService"
+        ]
+      }
+    },
+    "/v1/me/checkpoints/{clientId}": {
+      "delete": {
+        "operationId": "UserCheckpointService_DeleteMyCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeleteMyCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "UserCheckpointService"
+        ]
+      },
+      "put": {
+        "operationId": "UserCheckpointService_UpsertMyCheckpoint",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1UpsertMyCheckpointResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "clientId",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/UserCheckpointServiceUpsertMyCheckpointBody"
+            }
+          }
+        ],
+        "tags": [
+          "UserCheckpointService"
+        ]
+      }
+    },
+    "/v1/me/checkpoints:sync": {
+      "post": {
+        "operationId": "UserCheckpointService_SyncMyCheckpoints",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1SyncMyCheckpointsResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1SyncMyCheckpointsRequest"
+            }
+          }
+        ],
+        "tags": [
+          "UserCheckpointService"
         ]
       }
     },
@@ -674,7 +865,22 @@
               "PROVINCE_KAMPONG_SPEU",
               "PROVINCE_PHNOM_PENH",
               "PROVINCE_BATTAMBANG",
-              "PROVINCE_OTHER"
+              "PROVINCE_OTHER",
+              "PROVINCE_BANTEAY_MEANCHEY",
+              "PROVINCE_ODDAR_MEANCHEY",
+              "PROVINCE_PAILIN",
+              "PROVINCE_PREAH_VIHEAR",
+              "PROVINCE_KAMPONG_THOM",
+              "PROVINCE_PURSAT",
+              "PROVINCE_KAMPONG_CHHNANG",
+              "PROVINCE_KAMPONG_CHAM",
+              "PROVINCE_TBOUNG_KHMUM",
+              "PROVINCE_KANDAL",
+              "PROVINCE_TAKEO",
+              "PROVINCE_PREY_VENG",
+              "PROVINCE_SVAY_RIENG",
+              "PROVINCE_KRATIE",
+              "PROVINCE_STUNG_TRENG"
             ],
             "default": "PROVINCE_UNSPECIFIED"
           },
@@ -898,7 +1104,22 @@
               "PROVINCE_KAMPONG_SPEU",
               "PROVINCE_PHNOM_PENH",
               "PROVINCE_BATTAMBANG",
-              "PROVINCE_OTHER"
+              "PROVINCE_OTHER",
+              "PROVINCE_BANTEAY_MEANCHEY",
+              "PROVINCE_ODDAR_MEANCHEY",
+              "PROVINCE_PAILIN",
+              "PROVINCE_PREAH_VIHEAR",
+              "PROVINCE_KAMPONG_THOM",
+              "PROVINCE_PURSAT",
+              "PROVINCE_KAMPONG_CHHNANG",
+              "PROVINCE_KAMPONG_CHAM",
+              "PROVINCE_TBOUNG_KHMUM",
+              "PROVINCE_KANDAL",
+              "PROVINCE_TAKEO",
+              "PROVINCE_PREY_VENG",
+              "PROVINCE_SVAY_RIENG",
+              "PROVINCE_KRATIE",
+              "PROVINCE_STUNG_TRENG"
             ],
             "default": "PROVINCE_UNSPECIFIED"
           },
@@ -1132,6 +1353,61 @@
         }
       }
     },
+    "UserCheckpointServiceUpsertMyCheckpointBody": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "notes": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "category": {
+          "$ref": "#/definitions/v1CheckpointCategory"
+        },
+        "location": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "safetyLevel": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "safetySummary": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "accessTypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1AccessType"
+          }
+        },
+        "facilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1Facility"
+          }
+        },
+        "signalCoverage": {
+          "$ref": "#/definitions/v1SignalCoverage"
+        },
+        "emergencyContacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1EmergencyContact"
+          }
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Photo"
+          }
+        }
+      }
+    },
     "protobufAny": {
       "type": "object",
       "properties": {
@@ -1139,7 +1415,7 @@
           "type": "string"
         }
       },
-      "additionalProperties": {}
+      "additionalProperties": true
     },
     "rpcStatus": {
       "type": "object",
@@ -1273,7 +1549,23 @@
         "CHECKPOINT_CATEGORY_POLICE_TOURIST",
         "CHECKPOINT_CATEGORY_WATER_SOURCE",
         "CHECKPOINT_CATEGORY_FUEL_CHARGING",
-        "CHECKPOINT_CATEGORY_HAZARD"
+        "CHECKPOINT_CATEGORY_HAZARD",
+        "CHECKPOINT_CATEGORY_WATERFALL",
+        "CHECKPOINT_CATEGORY_VIEWPOINT",
+        "CHECKPOINT_CATEGORY_TEMPLE_PAGODA",
+        "CHECKPOINT_CATEGORY_BEACH_ISLAND",
+        "CHECKPOINT_CATEGORY_FOOD_CAFE",
+        "CHECKPOINT_CATEGORY_LODGING",
+        "CHECKPOINT_CATEGORY_REPAIR_GARAGE",
+        "CHECKPOINT_CATEGORY_BORDER_GATE",
+        "CHECKPOINT_CATEGORY_PHARMACY",
+        "CHECKPOINT_CATEGORY_RESORT",
+        "CHECKPOINT_CATEGORY_MARKET_MART",
+        "CHECKPOINT_CATEGORY_ATM_BANK",
+        "CHECKPOINT_CATEGORY_PARKING",
+        "CHECKPOINT_CATEGORY_RESTROOM",
+        "CHECKPOINT_CATEGORY_BOAT_PIER",
+        "CHECKPOINT_CATEGORY_BUS_TRANSPORT"
       ],
       "default": "CHECKPOINT_CATEGORY_UNSPECIFIED"
     },
@@ -1454,6 +1746,14 @@
       }
     },
     "v1DeleteCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        }
+      }
+    },
+    "v1DeleteMyCheckpointResponse": {
       "type": "object",
       "properties": {
         "deleted": {
@@ -1647,6 +1947,25 @@
         }
       }
     },
+    "v1ListMyCheckpointsResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1UserCheckpoint"
+          }
+        },
+        "nextPageToken": {
+          "type": "string"
+        },
+        "totalCount": {
+          "type": "string",
+          "format": "int64"
+        }
+      }
+    },
     "v1ListSafetyZonesResponse": {
       "type": "object",
       "properties": {
@@ -1751,7 +2070,22 @@
         "PROVINCE_KAMPONG_SPEU",
         "PROVINCE_PHNOM_PENH",
         "PROVINCE_BATTAMBANG",
-        "PROVINCE_OTHER"
+        "PROVINCE_OTHER",
+        "PROVINCE_BANTEAY_MEANCHEY",
+        "PROVINCE_ODDAR_MEANCHEY",
+        "PROVINCE_PAILIN",
+        "PROVINCE_PREAH_VIHEAR",
+        "PROVINCE_KAMPONG_THOM",
+        "PROVINCE_PURSAT",
+        "PROVINCE_KAMPONG_CHHNANG",
+        "PROVINCE_KAMPONG_CHAM",
+        "PROVINCE_TBOUNG_KHMUM",
+        "PROVINCE_KANDAL",
+        "PROVINCE_TAKEO",
+        "PROVINCE_PREY_VENG",
+        "PROVINCE_SVAY_RIENG",
+        "PROVINCE_KRATIE",
+        "PROVINCE_STUNG_TRENG"
       ],
       "default": "PROVINCE_UNSPECIFIED"
     },
@@ -2038,6 +2372,46 @@
         }
       }
     },
+    "v1SyncMyCheckpointsRequest": {
+      "type": "object",
+      "properties": {
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1UserCheckpoint"
+          }
+        },
+        "deletedClientIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "v1SyncMyCheckpointsResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1UserCheckpoint"
+          }
+        },
+        "deletedClientIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "syncedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
     "v1TrustLevel": {
       "type": "string",
       "enum": [
@@ -2062,6 +2436,88 @@
           "$ref": "#/definitions/v1SafetyZone"
         }
       }
+    },
+    "v1UpsertMyCheckpointResponse": {
+      "type": "object",
+      "properties": {
+        "checkpoint": {
+          "$ref": "#/definitions/v1UserCheckpoint"
+        }
+      }
+    },
+    "v1UserCheckpoint": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "notes": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "province": {
+          "$ref": "#/definitions/v1Province"
+        },
+        "category": {
+          "$ref": "#/definitions/v1CheckpointCategory"
+        },
+        "location": {
+          "$ref": "#/definitions/v1GeoPoint"
+        },
+        "safetyLevel": {
+          "$ref": "#/definitions/v1SafetyLevel"
+        },
+        "safetySummary": {
+          "$ref": "#/definitions/v1LocalizedText"
+        },
+        "accessTypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1AccessType"
+          }
+        },
+        "facilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/v1Facility"
+          }
+        },
+        "signalCoverage": {
+          "$ref": "#/definitions/v1SignalCoverage"
+        },
+        "emergencyContacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1EmergencyContact"
+          }
+        },
+        "photos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Photo"
+          }
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deletedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "UserCheckpoint is a private personal checkpoint owned by a single account.\nIt is never exposed through public map/checkpoint endpoints."
     },
     "v1UserProfile": {
       "type": "object",

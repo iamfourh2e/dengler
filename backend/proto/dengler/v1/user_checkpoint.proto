@@ -1,0 +1,106 @@
+syntax = "proto3";
+
+package dengler.v1;
+
+option go_package = "github.com/dengler/backend/gen/go/dengler/v1;denglerv1";
+
+import "dengler/v1/common.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+// UserCheckpoint is a private personal checkpoint owned by a single account.
+// It is never exposed through public map/checkpoint endpoints.
+message UserCheckpoint {
+  string id = 1;
+  string client_id = 2;
+  LocalizedText name = 3;
+  LocalizedText notes = 4;
+  Province province = 5;
+  CheckpointCategory category = 6;
+  GeoPoint location = 7;
+  SafetyLevel safety_level = 8;
+  LocalizedText safety_summary = 9;
+  repeated AccessType access_types = 10;
+  repeated Facility facilities = 11;
+  SignalCoverage signal_coverage = 12;
+  repeated EmergencyContact emergency_contacts = 13;
+  repeated Photo photos = 14;
+  google.protobuf.Timestamp created_at = 15;
+  google.protobuf.Timestamp updated_at = 16;
+  google.protobuf.Timestamp deleted_at = 17;
+}
+
+message ListMyCheckpointsRequest {
+  google.protobuf.Timestamp updated_since = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListMyCheckpointsResponse {
+  repeated UserCheckpoint checkpoints = 1;
+  string next_page_token = 2;
+  int64 total_count = 3;
+}
+
+message UpsertMyCheckpointRequest {
+  string client_id = 1;
+  LocalizedText name = 2;
+  LocalizedText notes = 3;
+  Province province = 4;
+  CheckpointCategory category = 5;
+  GeoPoint location = 6;
+  SafetyLevel safety_level = 7;
+  LocalizedText safety_summary = 8;
+  repeated AccessType access_types = 9;
+  repeated Facility facilities = 10;
+  SignalCoverage signal_coverage = 11;
+  repeated EmergencyContact emergency_contacts = 12;
+  repeated Photo photos = 13;
+}
+
+message UpsertMyCheckpointResponse {
+  UserCheckpoint checkpoint = 1;
+}
+
+message DeleteMyCheckpointRequest {
+  string client_id = 1;
+}
+
+message DeleteMyCheckpointResponse {
+  bool deleted = 1;
+}
+
+message SyncMyCheckpointsRequest {
+  repeated UserCheckpoint changed = 1;
+  repeated string deleted_client_ids = 2;
+}
+
+message SyncMyCheckpointsResponse {
+  repeated UserCheckpoint checkpoints = 1;
+  repeated string deleted_client_ids = 2;
+  google.protobuf.Timestamp synced_at = 3;
+}
+
+service UserCheckpointService {
+  rpc ListMyCheckpoints(ListMyCheckpointsRequest) returns (ListMyCheckpointsResponse) {
+    option (google.api.http) = {get: "/v1/me/checkpoints"};
+  }
+
+  rpc UpsertMyCheckpoint(UpsertMyCheckpointRequest) returns (UpsertMyCheckpointResponse) {
+    option (google.api.http) = {
+      put: "/v1/me/checkpoints/{client_id}"
+      body: "*"
+    };
+  }
+
+  rpc DeleteMyCheckpoint(DeleteMyCheckpointRequest) returns (DeleteMyCheckpointResponse) {
+    option (google.api.http) = {delete: "/v1/me/checkpoints/{client_id}"};
+  }
+
+  rpc SyncMyCheckpoints(SyncMyCheckpointsRequest) returns (SyncMyCheckpointsResponse) {
+    option (google.api.http) = {
+      post: "/v1/me/checkpoints:sync"
+      body: "*"
+    };
+  }
+}

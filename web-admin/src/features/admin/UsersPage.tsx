@@ -5,7 +5,13 @@ import { formatEnumLabel, type UserRole } from "@/api/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
   Select,
@@ -15,7 +21,11 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-const ROLES: UserRole[] = ["USER_ROLE_USER", "USER_ROLE_APPROVER", "USER_ROLE_ADMIN"]
+const ROLES: UserRole[] = [
+  "USER_ROLE_USER",
+  "USER_ROLE_APPROVER",
+  "USER_ROLE_ADMIN",
+]
 
 export function UsersPage() {
   const { data: me } = useMe()
@@ -67,7 +77,9 @@ export function UsersPage() {
       await updateUser.mutateAsync({ id: userId, is_active: nextActive })
       setFeedback(nextActive ? "Account reactivated." : "Account suspended.")
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Failed to update status")
+      setFeedback(
+        err instanceof Error ? err.message : "Failed to update status"
+      )
     }
   }
 
@@ -80,7 +92,8 @@ export function UsersPage() {
             User Accounts &amp; Roles
           </h1>
           <p className="text-sm text-muted-foreground">
-            Manage registered, guest, approver, and admin accounts ({users.length} total).
+            Manage registered, guest, approver, and admin accounts (
+            {users.length} total).
           </p>
         </div>
       </div>
@@ -104,7 +117,8 @@ export function UsersPage() {
             <div>
               <CardTitle className="text-base">Directory</CardTitle>
               <CardDescription>
-                Assign <code>APPROVER</code> or <code>ADMIN</code> roles, or suspend accounts.
+                Assign <code>APPROVER</code> or <code>ADMIN</code> roles, or
+                suspend accounts.
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -117,10 +131,15 @@ export function UsersPage() {
                   className="pl-9"
                 />
               </div>
-              <Select value={roleFilter} onValueChange={(v) => setRoleFilter(v ?? "ALL")}>
+              <Select
+                value={roleFilter}
+                onValueChange={(v) => setRoleFilter(v ?? "ALL")}
+              >
                 <SelectTrigger className="w-40">
                   <SelectValue>
-                    {roleFilter === "ALL" ? "All Roles" : formatEnumLabel(roleFilter)}
+                    {roleFilter === "ALL"
+                      ? "All Roles"
+                      : formatEnumLabel(roleFilter)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -138,9 +157,13 @@ export function UsersPage() {
 
         <CardContent>
           {isLoading ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Loading users...</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              Loading users...
+            </p>
           ) : filteredUsers.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No matching accounts found.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              No matching accounts found.
+            </p>
           ) : (
             <div className="divide-y">
               {filteredUsers.map((u) => {
@@ -153,7 +176,9 @@ export function UsersPage() {
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">{u.display_name || "Unnamed"}</span>
+                        <span className="font-medium">
+                          {u.display_name || "Unnamed"}
+                        </span>
                         {isSelf && (
                           <Badge variant="secondary" className="text-[10px]">
                             You
@@ -173,7 +198,9 @@ export function UsersPage() {
                       </div>
                       <p className="truncate text-xs text-muted-foreground">
                         {u.email}
-                        {u.created_at ? ` · Joined ${new Date(u.created_at).toLocaleDateString()}` : ""}
+                        {u.created_at
+                          ? ` · Joined ${new Date(u.created_at).toLocaleDateString()}`
+                          : ""}
                       </p>
                     </div>
 
@@ -206,7 +233,9 @@ export function UsersPage() {
                         size="sm"
                         variant={u.is_active ? "outline" : "default"}
                         disabled={isSelf || updateUser.isPending}
-                        onClick={() => void handleToggleActive(u.id, !u.is_active)}
+                        onClick={() =>
+                          void handleToggleActive(u.id, !u.is_active)
+                        }
                       >
                         {u.is_active ? (
                           <>

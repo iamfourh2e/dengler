@@ -3,7 +3,8 @@ import type { Locale } from "@/api/types"
 
 export type SocialPlatform = "facebook" | "youtube" | "tiktok"
 
-export type SocialSyncStatus = "empty" | "valid_direct" | "needs_resolve" | "invalid"
+export type SocialSyncStatus =
+  "empty" | "valid_direct" | "needs_resolve" | "invalid"
 
 export interface SocialSyncValidation {
   status: SocialSyncStatus
@@ -22,7 +23,9 @@ export interface SocialReelsCheckResult {
 function normalizeUrlInput(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ""
-  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`
   try {
     const u = new URL(candidate)
     if (u.protocol !== "http:" && u.protocol !== "https:") return ""
@@ -40,11 +43,18 @@ export function extractYouTubeVideoId(url: string): string | null {
       const id = u.pathname.split("/").filter(Boolean)[0]
       return id && /^[a-zA-Z0-9_-]{6,}$/.test(id) ? id : null
     }
-    if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
       const v = u.searchParams.get("v")
       if (v && /^[a-zA-Z0-9_-]{6,}$/.test(v)) return v
       const parts = u.pathname.split("/").filter(Boolean)
-      if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) {
+      if (
+        parts.length >= 2 &&
+        ["shorts", "embed", "live", "v"].includes(parts[0])
+      ) {
         return /^[a-zA-Z0-9_-]{6,}$/.test(parts[1]) ? parts[1] : null
       }
     }
@@ -61,13 +71,28 @@ export function extractTikTokVideoId(url: string): string | null {
 
 function detectPlatformFromHost(host: string): SocialPlatform | null {
   const h = host.toLowerCase().replace(/^www\./, "")
-  if (h === "facebook.com" || h === "web.facebook.com" || h === "m.facebook.com" || h === "fb.watch") {
+  if (
+    h === "facebook.com" ||
+    h === "web.facebook.com" ||
+    h === "m.facebook.com" ||
+    h === "fb.watch"
+  ) {
     return "facebook"
   }
-  if (h === "youtube.com" || h === "m.youtube.com" || h === "youtu.be" || h === "youtube-nocookie.com") {
+  if (
+    h === "youtube.com" ||
+    h === "m.youtube.com" ||
+    h === "youtu.be" ||
+    h === "youtube-nocookie.com"
+  ) {
     return "youtube"
   }
-  if (h === "tiktok.com" || h === "m.tiktok.com" || h === "vt.tiktok.com" || h === "vm.tiktok.com") {
+  if (
+    h === "tiktok.com" ||
+    h === "m.tiktok.com" ||
+    h === "vt.tiktok.com" ||
+    h === "vm.tiktok.com"
+  ) {
     return "tiktok"
   }
   return null
@@ -148,7 +173,11 @@ export function validateSocialLinkSync(
     if (extractTikTokVideoId(u.pathname)) {
       return { status: "valid_direct", normalizedUrl: normalized }
     }
-    if (host === "vt.tiktok.com" || host === "vm.tiktok.com" || /^\/t\/[a-z0-9]+/i.test(u.pathname)) {
+    if (
+      host === "vt.tiktok.com" ||
+      host === "vm.tiktok.com" ||
+      /^\/t\/[a-z0-9]+/i.test(u.pathname)
+    ) {
       return { status: "needs_resolve", normalizedUrl: normalized }
     }
     return {
@@ -165,11 +194,16 @@ export function validateSocialLinkSync(
   const host = u.hostname.toLowerCase().replace(/^www\./, "")
   if (
     /^\/([^?#]+\/videos\/\d+|reel\/\d+|reels\/\d+)/i.test(u.pathname) ||
-    (/^\/watch\/?$/i.test(u.pathname) && /^\d+$/.test(u.searchParams.get("v") ?? ""))
+    (/^\/watch\/?$/i.test(u.pathname) &&
+      /^\d+$/.test(u.searchParams.get("v") ?? ""))
   ) {
     return { status: "valid_direct", normalizedUrl: normalized }
   }
-  if (host === "fb.watch" || /^\/share\/(r|v|p)\//i.test(u.pathname) || /^\/share\//i.test(u.pathname)) {
+  if (
+    host === "fb.watch" ||
+    /^\/share\/(r|v|p)\//i.test(u.pathname) ||
+    /^\/share\//i.test(u.pathname)
+  ) {
     return { status: "needs_resolve", normalizedUrl: normalized }
   }
   return {
