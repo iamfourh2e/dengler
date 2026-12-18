@@ -662,7 +662,7 @@ export function OfflineMapDialog({
           </Button>
           <Button
             type="button"
-            className="flex-[2] rounded-full sm:flex-none"
+            className="flex-2 rounded-full sm:flex-none"
             disabled={
               starting ||
               overCap ||

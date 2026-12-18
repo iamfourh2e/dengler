@@ -2800,6 +2800,8 @@ export function ExplorerPage() {
           : "bg-background"
       }`}
     >
+
+
       {/* Top Bar: full-bleed map underneath + floating pill below safe-area on mobile (< md); docked bar on desktop */}
       <div
         role="banner"
@@ -2844,14 +2846,14 @@ export function ExplorerPage() {
               Dengler
             </h1>
           </Link>
-          <div className="hidden items-center gap-2 xl:flex">
+          <div className="items-start gap-1 flex flex-col">
             <Badge
               variant="secondary"
-              className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+              className="hidden rounded-full px-2 py-0.5 text-xs text-black font-medium lg:inline"
             >
               {t(locale, "badgeRegion")}
             </Badge>
-            <span className="hidden text-xs text-muted-foreground 2xl:inline">
+            <span className="hidden text-xs text-muted-foreground lg:inline ml-1 -mt-2">
               · {t(locale, "appSubtitle")}
             </span>
           </div>
@@ -2906,7 +2908,7 @@ export function ExplorerPage() {
             <MapPinPlus className="size-3.5 lg:mr-1.5" />
             <span className="hidden lg:inline">{t(locale, "suggestSpot")}</span>
           </Button>
-          <Button
+          {/* <Button
             type="button"
             size="sm"
             variant="outline"
@@ -2931,7 +2933,7 @@ export function ExplorerPage() {
             <span className="hidden lg:inline">
               {t(locale, "saveOfflineMap")}
             </span>
-          </Button>
+          </Button> */}
           {me ? (
             <Button
               variant="outline"
@@ -2987,6 +2989,8 @@ export function ExplorerPage() {
         </div>
       </div>
 
+
+
       {/* iOS Safari Add-to-Home-Screen Hint Banner */}
       {installHintVisible && !isInstalled && (
         <div className="absolute top-[calc(env(safe-area-inset-top)+4.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] z-30 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-blue-500/30 bg-background/95 px-3 py-2 text-xs text-blue-900 shadow-lg backdrop-blur-md md:static md:inset-auto md:rounded-none md:border-x-0 md:border-t-0 md:border-blue-500/20 md:bg-blue-600/10 md:px-4 md:shadow-none dark:text-blue-100">
@@ -3006,6 +3010,8 @@ export function ExplorerPage() {
           </Button>
         </div>
       )}
+
+
 
       {/* Main Split View */}
       <div

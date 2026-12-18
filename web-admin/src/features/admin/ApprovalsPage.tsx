@@ -520,7 +520,7 @@ export function ApprovalsPage() {
                         {formatEnumLabel(sub.type)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="max-w-[200px] truncate font-medium">
+                    <TableCell className="max-w-50 truncate font-medium">
                       <span className="inline-flex items-center gap-1.5">
                         {sub.payload?.category && (
                           <CategoryPinIcon
@@ -555,7 +555,7 @@ export function ApprovalsPage() {
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="max-w-[180px] truncate text-xs text-muted-foreground">
+                    <TableCell className="max-w-45 truncate text-xs text-muted-foreground">
                       {sub.submitter?.name || "Anonymous"}
                       {sub.submitter?.contact
                         ? ` · ${sub.submitter.contact}`
