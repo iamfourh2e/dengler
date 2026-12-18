@@ -15,7 +15,7 @@ export function AudioEqualizerIcon({
   }
   return (
     <span
-      className={`inline-flex items-end justify-center gap-[2px] ${className}`}
+      className={`inline-flex items-end justify-center gap-0.5 ${className}`}
       aria-hidden="true"
     >
       <span className="dengler-eq-bar-1 h-full w-[2.5px] origin-bottom rounded-full bg-current" />

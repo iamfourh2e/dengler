@@ -1624,7 +1624,7 @@ export function CambodiaMap({
     <div className={`relative ${className}`}>
       <div ref={containerRef} className="h-full w-full" />
       {topToolbarSlot && (
-        <div className="explorer-map-toolbar pointer-events-none absolute top-2.5 right-[max(0.625rem,env(safe-area-inset-right))] left-[calc(3rem+env(safe-area-inset-left))] z-[19] flex flex-wrap items-center gap-1.5 sm:right-auto sm:left-[calc(3.5rem+env(safe-area-inset-left))] md:left-14">
+        <div className="explorer-map-toolbar pointer-events-none absolute top-2.5 right-[max(0.625rem,env(safe-area-inset-right))] left-[calc(3rem+env(safe-area-inset-left))] z-19 flex flex-wrap items-center gap-1.5 sm:right-auto sm:left-[calc(3.5rem+env(safe-area-inset-left))] md:left-14">
           <div className="pointer-events-auto min-w-0 flex-1 sm:flex-initial">
             {topToolbarSlot}
           </div>

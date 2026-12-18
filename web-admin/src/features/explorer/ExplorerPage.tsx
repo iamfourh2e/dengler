@@ -607,7 +607,7 @@ function SocialVideoPreview({
           controls
           playsInline
           preload="metadata"
-          className="max-h-[420px] w-full rounded-xl border bg-black object-contain"
+          className="max-h-105 w-full rounded-xl border bg-black object-contain"
         />
         <a
           href={externalUrl}
@@ -630,11 +630,11 @@ function SocialVideoPreview({
     return (
       <div className="space-y-1.5">
         {platform === "tiktok" ? (
-          <div className="mx-auto max-w-[280px] overflow-hidden rounded-xl border bg-black">
+          <div className="mx-auto max-w-70 overflow-hidden rounded-xl border bg-black">
             <iframe
               src={embedUrl}
               title="TikTok video"
-              className="h-[420px] w-full"
+              className="h-105 w-full"
               allow="encrypted-media;"
               allowFullScreen
             />
@@ -673,7 +673,7 @@ function SocialVideoPreview({
         href={externalUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-gradient-to-r from-zinc-950 via-zinc-900 to-rose-950/60 p-3 text-white transition hover:opacity-95"
+        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-linear-to-r from-zinc-950 via-zinc-900 to-rose-950/60 p-3 text-white transition hover:opacity-95"
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sm font-bold">
@@ -699,7 +699,7 @@ function SocialVideoPreview({
       href={externalUrl}
       target="_blank"
       rel="noopener noreferrer"
-      className="block overflow-hidden rounded-xl border border-blue-500/30 bg-gradient-to-r from-blue-950/90 via-blue-900/70 to-indigo-950/90 text-white transition hover:opacity-95"
+      className="block overflow-hidden rounded-xl border border-blue-500/30 bg-linear-to-r from-blue-950/90 via-blue-900/70 to-indigo-950/90 text-white transition hover:opacity-95"
     >
       {resolved?.thumbnail_url && (
         <div className="relative h-40 w-full overflow-hidden bg-black">
@@ -2887,7 +2887,7 @@ export function ExplorerPage() {
           <Button
             size="sm"
             variant="secondary"
-            className="hidden h-9 shrink-0 rounded-full bg-gradient-to-r from-orange-500/15 to-rose-500/15 px-3 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 sm:inline-flex lg:px-3.5 dark:text-orange-400"
+            className="hidden h-9 shrink-0 rounded-full bg-linear-to-r from-orange-500/15 to-rose-500/15 px-3 text-xs font-semibold text-orange-600 hover:from-orange-500/25 hover:to-rose-500/25 sm:inline-flex lg:px-3.5 dark:text-orange-400"
             onClick={() => {
               setReelsInitialId(null)
               setReelsOpen(true)
@@ -2955,7 +2955,7 @@ export function ExplorerPage() {
                   {(me.display_name || "U").slice(0, 1).toUpperCase()}
                 </span>
               )}
-              <span className="max-w-[78px] truncate text-xs sm:max-w-[110px] sm:text-sm">
+              <span className="max-w-19.5 truncate text-xs sm:max-w-27.5 sm:text-sm">
                 {me.display_name}
               </span>
               {me.email.endsWith("@guest.dengler.local") && (
@@ -3386,11 +3386,11 @@ export function ExplorerPage() {
                               loading="lazy"
                             />
                           ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-blue-600/80 to-indigo-800/90">
+                            <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-blue-600/80 to-indigo-800/90">
                               <Compass className="size-6 text-white/80" />
                             </div>
                           )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+                          <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/20 to-transparent" />
                           <div className="absolute inset-x-2 bottom-2 space-y-0.5">
                             <p className="line-clamp-2 text-[11px] leading-tight font-semibold text-white">
                               {localize(itemCp.name, locale)}
@@ -3543,7 +3543,7 @@ export function ExplorerPage() {
                         setMapFilterOpen((o) => !o)
                         setMapSearchOpen(false)
                       }}
-                      className={`inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-2xl px-2.5 text-[11px] font-medium shadow-md ring-1 backdrop-blur-md transition sm:h-[32px] sm:px-3 sm:text-xs ${
+                      className={`inline-flex h-7.5 cursor-pointer items-center gap-1.5 rounded-2xl px-2.5 text-[11px] font-medium shadow-md ring-1 backdrop-blur-md transition sm:h-8 sm:px-3 sm:text-xs ${
                         activeFilterCount > 0 || mapFilterOpen
                           ? "bg-primary text-primary-foreground ring-primary"
                           : "bg-card/90 text-foreground ring-border hover:bg-card"
@@ -3855,7 +3855,7 @@ export function ExplorerPage() {
                         }
                         mapSearchInputRef.current?.blur()
                       }}
-                      className="flex h-[30px] items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 shadow-md ring-1 ring-border backdrop-blur-md transition focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/50 sm:h-[32px]"
+                      className="flex h-7.5 items-center gap-1.5 rounded-2xl bg-card/90 px-2.5 shadow-md ring-1 ring-border backdrop-blur-md transition focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/50 sm:h-8"
                     >
                       <Search className="size-3.5 shrink-0 text-muted-foreground" />
                       <input
@@ -4029,7 +4029,7 @@ export function ExplorerPage() {
                   <button
                     type="button"
                     onClick={() => openMyCheckpointDialog(null)}
-                    className="inline-flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-card/90 text-violet-600 shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card sm:size-[32px] dark:text-violet-300"
+                    className="inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-card/90 text-violet-600 shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card sm:size-8 dark:text-violet-300"
                     title={t(locale, "addMyCheckpoint")}
                     aria-label={t(locale, "addMyCheckpoint")}
                   >
@@ -4038,7 +4038,7 @@ export function ExplorerPage() {
                   <button
                     type="button"
                     onClick={() => setOfflineDialogOpen(true)}
-                    className="inline-flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-card/90 text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card sm:size-[32px]"
+                    className="inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-card/90 text-foreground shadow-md ring-1 ring-border backdrop-blur-md transition hover:bg-card sm:size-8"
                     title={t(locale, "saveOfflineMap")}
                     aria-label={t(locale, "saveOfflineMap")}
                   >
@@ -4084,7 +4084,7 @@ export function ExplorerPage() {
                 ) : activeRoute ? (
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 font-semibold">
-                      <span className="max-w-[130px] truncate sm:max-w-[200px]">
+                      <span className="max-w-32.5 truncate sm:max-w-50">
                         {activeRoute.destinationName}
                       </span>
                       <span className="shrink-0 text-blue-600">
@@ -4371,7 +4371,7 @@ export function ExplorerPage() {
               bundle?.is_offline_cache ||
               containingHazardZones.length > 0) && (
               <div
-                className={`pointer-events-auto absolute bottom-[calc(3.1rem+env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-[18] flex flex-wrap items-center gap-1.5 sm:bottom-[calc(3.4rem+env(safe-area-inset-bottom))] sm:left-[max(1rem,env(safe-area-inset-left))] ${
+                className={`pointer-events-auto absolute bottom-[calc(3.1rem+env(safe-area-inset-bottom))] left-[max(0.75rem,env(safe-area-inset-left))] z-18 flex flex-wrap items-center gap-1.5 sm:bottom-[calc(3.4rem+env(safe-area-inset-bottom))] sm:left-[max(1rem,env(safe-area-inset-left))] ${
                   sidebarOpen
                     ? "md:left-4"
                     : "md:left-[max(1rem,env(safe-area-inset-left))]"
@@ -4389,7 +4389,7 @@ export function ExplorerPage() {
                 {containingHazardZones.length > 0 && (
                   <div className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-600/90 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm">
                     <AlertTriangle className="size-3 shrink-0" />
-                    <span className="max-w-[200px] truncate">
+                    <span className="max-w-50 truncate">
                       {localize(containingHazardZones[0].name, locale)}
                     </span>
                   </div>
@@ -4443,7 +4443,7 @@ export function ExplorerPage() {
                   ? "h-[84%] max-h-[calc(100%-env(safe-area-inset-top)-4.25rem)]"
                   : detailSheetDetent === "half"
                     ? "h-[52%]"
-                    : "h-[164px]"
+                    : "h-41"
               }`}
             >
               {/* Mobile Drag Zone (Handle + Header) */}
@@ -5961,7 +5961,7 @@ export function ExplorerPage() {
                 variant="ghost"
                 title={t(locale, "popularReels")}
                 aria-label={t(locale, "popularReels")}
-                className="size-8 rounded-full bg-gradient-to-tr from-orange-500/15 to-rose-500/15 text-orange-500 hover:from-orange-500/25 hover:to-rose-500/25 hover:text-orange-600"
+                className="size-8 rounded-full bg-linear-to-tr from-orange-500/15 to-rose-500/15 text-orange-500 hover:from-orange-500/25 hover:to-rose-500/25 hover:text-orange-600"
                 onClick={() => {
                   setReelsInitialId(null)
                   setReelsOpen(true)
@@ -6008,7 +6008,7 @@ export function ExplorerPage() {
         <DialogContent
           className={`flex flex-col gap-0 overflow-hidden p-0 ${
             subMapExpanded
-              ? "h-[100dvh] max-h-[100dvh] w-screen max-w-none rounded-none border-0 sm:max-w-none"
+              ? "h-dvh max-h-dvh w-screen max-w-none rounded-none border-0 sm:max-w-none"
               : "max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)+env(safe-area-inset-bottom)+1rem))] w-[calc(100%-0.75rem)] sm:max-w-4xl"
           }`}
         >
@@ -6667,7 +6667,7 @@ export function ExplorerPage() {
                   className={`relative overflow-hidden rounded-2xl border ${
                     subMapExpanded
                       ? "min-h-0 flex-1"
-                      : "h-[210px] shrink-0 sm:h-[320px] lg:min-h-[420px] lg:flex-1"
+                      : "h-52.5 shrink-0 sm:h-80 lg:min-h-105 lg:flex-1"
                   }`}
                 >
                   <CambodiaMap
@@ -6804,7 +6804,7 @@ export function ExplorerPage() {
               )}
             <Button
               type="button"
-              className="flex-[2] rounded-full sm:flex-none"
+              className="flex-2 rounded-full sm:flex-none"
               disabled={
                 createSubmission.isPending ||
                 !subNameEn.trim() ||
@@ -7486,7 +7486,7 @@ export function ExplorerPage() {
       )}
 
       {personalNotice && (
-        <div className="pointer-events-none fixed top-[max(4.25rem,calc(env(safe-area-inset-top)+3.25rem))] left-1/2 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 px-2">
+        <div className="pointer-events-none fixed top-[max(4.25rem,calc(env(safe-area-inset-top)+3.25rem))] left-1/2 z-60 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 px-2">
           <div className="rounded-full border border-violet-500/30 bg-background/95 px-3.5 py-1.5 text-center text-xs font-medium shadow-lg backdrop-blur-md">
             {personalNotice}
           </div>

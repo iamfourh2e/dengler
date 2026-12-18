@@ -357,7 +357,7 @@ export function KhmerSongPicker({
           {isUploadedStorageUrl && (
             <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="size-3 shrink-0" />
-              <span className="max-w-[240px] truncate">
+              <span className="max-w-60 truncate">
                 {effectiveTitle ||
                   (locale === "km"
                     ? "បានផ្ទុក MP3 រួចរាល់ (សូមបញ្ចូលឈ្មោះបទ)"

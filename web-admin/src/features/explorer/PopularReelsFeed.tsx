@@ -268,14 +268,14 @@ function SocialEmbedFrame({
 }: SocialEmbedFrameProps) {
   if (!item.embedUrl) {
     return (
-      <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 bg-gradient-to-br from-zinc-900 via-zinc-950 to-black p-4 text-center">
+      <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 bg-linear-to-br from-zinc-900 via-zinc-950 to-black p-4 text-center">
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${platformBadgeClasses(item.kind, true)}`}
         >
           <Play className="size-3.5 fill-current" />
           {item.label}
         </span>
-        <p className="max-w-[240px] text-[11px] text-white/75">
+        <p className="max-w-60 text-[11px] text-white/75">
           {locale === "km"
             ? `ចុចដើម្បីមើលវីដេអូ ${item.label} ផ្ទាល់`
             : `Tap to watch this ${item.label} video`}
@@ -525,14 +525,14 @@ function ReelSlide({
   return (
     <section
       data-checkpoint-id={cp.id}
-      className="relative flex h-[100dvh] w-full shrink-0 snap-start snap-always items-center justify-center overflow-hidden bg-zinc-950"
+      className="relative flex h-dvh w-full shrink-0 snap-start snap-always items-center justify-center overflow-hidden bg-zinc-950"
     >
       {/* Centered 9:16 theatre stage on desktop, full-bleed on mobile (100% edge-to-edge in cleanFullscreen) */}
       <div
         className={`relative h-full w-full overflow-hidden bg-zinc-950 ${
           cleanFullscreen
             ? "max-w-none rounded-none border-0"
-            : "md:max-w-[460px] md:rounded-2xl md:border md:border-white/10 md:shadow-2xl"
+            : "md:max-w-115 md:rounded-2xl md:border md:border-white/10 md:shadow-2xl"
         }`}
         onPointerDown={(e) => {
           setPaused(true)
@@ -759,9 +759,9 @@ function ReelSlide({
         {/* Top, right-rail & bottom readability scrims (hidden in clean fullscreen) */}
         {!cleanFullscreen && (
           <>
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-36 bg-gradient-to-b from-black/85 via-black/45 to-transparent" />
-            <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-gradient-to-l from-black/55 via-black/20 to-transparent" />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 bg-gradient-to-t from-black/95 via-black/65 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-36 bg-linear-to-b from-black/85 via-black/45 to-transparent" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-24 bg-linear-to-l from-black/55 via-black/20 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-80 bg-linear-to-t from-black/95 via-black/65 to-transparent" />
           </>
         )}
 
@@ -786,7 +786,7 @@ function ReelSlide({
                         ? "w-full duration-150"
                         : idx === activeMediaIdx
                           ? m.kind === "photo"
-                            ? "w-full duration-[4200ms] ease-linear"
+                            ? "w-full duration-4200 ease-linear"
                             : "w-full duration-300"
                           : "w-0 duration-0"
                     }`}
@@ -813,7 +813,7 @@ function ReelSlide({
               <span
                 className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
                   isLiked
-                    ? "bg-gradient-to-br from-rose-500 via-pink-500 to-red-600 text-white shadow-[0_6px_20px_rgba(244,63,94,0.55)] ring-1 ring-white/40"
+                    ? "bg-linear-to-br from-rose-500 via-pink-500 to-red-600 text-white shadow-[0_6px_20px_rgba(244,63,94,0.55)] ring-1 ring-white/40"
                     : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
                 }`}
               >
@@ -874,7 +874,7 @@ function ReelSlide({
               <span
                 className={`flex size-11 items-center justify-center rounded-full backdrop-blur-xl transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-9 ${
                   isBookmarked
-                    ? "bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-[0_6px_20px_rgba(245,158,11,0.55)] ring-1 ring-white/40"
+                    ? "bg-linear-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-[0_6px_20px_rgba(245,158,11,0.55)] ring-1 ring-white/40"
                     : "bg-white/15 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] ring-1 ring-white/25 hover:bg-white/25"
                 }`}
               >
@@ -931,10 +931,10 @@ function ReelSlide({
               className="group flex cursor-pointer flex-col items-center gap-1 text-white transition active:scale-90"
               aria-label={t(locale, "goNow")}
             >
-              <span className="flex size-12 items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-10">
+              <span className="flex size-12 items-center justify-center rounded-full bg-linear-to-br from-emerald-400 via-teal-500 to-blue-600 text-white shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/45 transition-all duration-200 group-hover:scale-105 [@media(max-height:520px)]:size-10">
                 <svg
                   viewBox="0 0 24 24"
-                  className="size-5.5 translate-x-[0.5px] -translate-y-[0.5px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
+                  className="size-5.5 translate-x-[0.5px] translate-y-[-0.5px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
                   aria-hidden="true"
                 >
                   <path
@@ -1086,7 +1086,7 @@ function ReelSlide({
                     e.stopPropagation()
                     onToggleMute()
                   }}
-                  className="inline-flex h-8 max-w-[180px] items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
+                  className="inline-flex h-8 max-w-45 items-center gap-1.5 rounded-full border border-white/20 bg-black/60 px-3 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/80"
                 >
                   <AudioEqualizerIcon
                     playing={isActive && !muted}
@@ -1101,7 +1101,7 @@ function ReelSlide({
 
         {/* Compact Source & Multi-View Switcher in Clean Fullscreen mode (transparent + auto-hides after 3s) */}
         {cleanFullscreen && socialLinks.length > 0 && (
-          <div className="pointer-events-none absolute top-[max(0.65rem,env(safe-area-inset-top))] right-[5.25rem] left-2 z-40 flex items-center">
+          <div className="pointer-events-none absolute top-[max(0.65rem,env(safe-area-inset-top))] right-21 left-2 z-40 flex items-center">
             <div
               onPointerEnter={onRevealFsControls}
               onPointerDown={onRevealFsControls}
@@ -1622,14 +1622,14 @@ export function PopularReelsFeed({
       {/* Vertical Snap Scroll Feed */}
       <div
         ref={scrollContainerRef}
-        className="h-[100dvh] w-full snap-y snap-mandatory overflow-y-auto scroll-smooth"
+        className="h-dvh w-full snap-y snap-mandatory overflow-y-auto scroll-smooth"
       >
         {isLoading && items.length === 0 ? (
-          <div className="flex h-[100dvh] items-center justify-center text-sm text-white/75">
+          <div className="flex h-dvh items-center justify-center text-sm text-white/75">
             {t(locale, "loading")}
           </div>
         ) : items.length === 0 ? (
-          <div className="flex h-[100dvh] flex-col items-center justify-center gap-3 px-6 text-center">
+          <div className="flex h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
             <Compass className="size-10 text-white/50" />
             <p className="text-sm text-white/75">
               {t(locale, "noCheckpoints")}
@@ -1731,7 +1731,7 @@ export function PopularReelsFeed({
           }}
         >
           <div
-            className="flex max-h-[calc(100%-env(safe-area-inset-top)-1rem)] w-full flex-col rounded-t-3xl bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground shadow-2xl md:max-w-[460px] md:px-0"
+            className="flex max-h-[calc(100%-env(safe-area-inset-top)-1rem)] w-full flex-col rounded-t-3xl bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground shadow-2xl md:max-w-115 md:px-0"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drag Handle */}
@@ -1775,7 +1775,7 @@ export function PopularReelsFeed({
                   <div className="flex size-11 items-center justify-center rounded-full bg-muted">
                     <MessageCircle className="size-5 text-muted-foreground" />
                   </div>
-                  <p className="max-w-[240px] text-xs text-muted-foreground">
+                  <p className="max-w-60 text-xs text-muted-foreground">
                     {t(locale, "noCommentsYet")}
                   </p>
                 </div>
@@ -1810,7 +1810,7 @@ export function PopularReelsFeed({
                                   referrerPolicy="no-referrer"
                                 />
                               ) : (
-                                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500/20 to-indigo-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-400">
+                                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-blue-500/20 to-indigo-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-400">
                                   {(c.user_name || "U")
                                     .slice(0, 1)
                                     .toUpperCase()}

@@ -623,7 +623,7 @@ export function MyCheckpointDialog({
               <Crosshair className="size-3.5 text-muted-foreground" />
               {t(locale, "pickExactLocation")}
             </Label>
-            <div className="relative h-[190px] overflow-hidden rounded-xl border sm:h-[240px]">
+            <div className="relative h-47.5 overflow-hidden rounded-xl border sm:h-60">
               <CambodiaMap
                 locale={locale}
                 defaultStyle={mapStyle}
@@ -651,7 +651,7 @@ export function MyCheckpointDialog({
                 )}
                 {t(locale, "useMyLocation")}
               </Button>
-              <div className="min-w-[96px] flex-1 space-y-0.5">
+              <div className="min-w-24 flex-1 space-y-0.5">
                 <Label className="text-[10px] text-muted-foreground">
                   {t(locale, "latitude")}
                 </Label>
@@ -681,7 +681,7 @@ export function MyCheckpointDialog({
                   className="h-8 text-base sm:text-xs"
                 />
               </div>
-              <div className="min-w-[96px] flex-1 space-y-0.5">
+              <div className="min-w-24 flex-1 space-y-0.5">
                 <Label className="text-[10px] text-muted-foreground">
                   {t(locale, "longitude")}
                 </Label>
@@ -893,7 +893,7 @@ export function MyCheckpointDialog({
           </Button>
           <Button
             type="button"
-            className="flex-[2] rounded-full sm:flex-none"
+            className="flex-2 rounded-full sm:flex-none"
             disabled={
               saving || photoBusy || !isPointInCambodia(point.lng, point.lat)
             }
