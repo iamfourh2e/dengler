@@ -364,12 +364,14 @@ const dict = {
     offlineMapAreaLabel: "Area name",
     offlineMapAreaLabelPlaceholder: "e.g. Kampot coast",
     offlineMapZoomRange: "Zoom levels",
+    offlineMapMinZoom: "Min",
+    offlineMapMaxZoom: "Max",
     offlineMapTiles: "Tiles",
     offlineMapEstimate: "Estimated size",
     offlineMapTooManyTiles:
-      "Too many tiles. Reduce the zoom range or zoom the map in.",
+      "Too many tiles (25,000 max per area). Reduce the zoom range or zoom the map in.",
     offlineMapCapHint:
-      "Limit: 1,500 tiles per area. Keep the area small for faster downloads.",
+      "Limit: 25,000 tiles per area. Large areas can use ~439 MB and take a long time.",
     offlineMapDownload: "Download area",
     offlineMapDownloading: "Downloading tiles",
     offlineMapStop: "Stop",
@@ -382,7 +384,7 @@ const dict = {
     offlineMapDelete: "Delete area",
     offlineMapCurrentView: "Current map view",
     offlineMapProviderHint:
-      "Tiles are cached locally on this device for offline use. Respect the tile provider's terms (Google Maps Platform) — set VITE_MAP_TILE_URL to use another provider in production.",
+      "Tiles are cached locally on this device for offline use. Respect the tile provider's terms — public OpenStreetMap tile servers forbid bulk downloads and Google Maps Platform restricts offline pre-caching. Set VITE_MAP_TILE_URL to a provider licensed for offline packs in production.",
     offlineMapUnavailable:
       "Service worker is not available. Reload the app while online to enable offline map downloads.",
     offlineMapCurrentZoom: "Map zoom",
@@ -408,6 +410,24 @@ const dict = {
     useMyLocation: "Use my location",
     offlineMapUseCurrentView: "Use current view",
     offlineMapStopped: "Download stopped",
+    offlineMapPickOnMap: "Pick on map",
+    offlineMapHidePicker: "Hide map picker",
+    offlineMapPickerHint:
+      "Pan or zoom the map to choose the offline area. Tap the map to move the center.",
+    offlineMapNameFromMap: "Auto-filled from map — edit to rename",
+    offlineMapSuggestedName: "Suggested from map",
+    offlineMapUseSuggestedName: "Use suggested name",
+    offlineMapStorageWarning:
+      "Large areas can use around 440 MB or more. Check free device storage before downloading and reduce the zoom range if storage is low.",
+    offlineMapLargeDownloadConfirm:
+      "This download is very large and can take a long time. Continue?",
+    offlineMapStorageInsufficient:
+      "Not enough free storage for this area. Free up space or reduce the zoom range.",
+    offlineMapQuotaExceeded:
+      "Device storage is full. The download paused — free up space and resume.",
+    offlineMapPaused: "Paused — partial tiles saved",
+    offlineMapResume: "Resume download",
+    offlineMapContinue: "Continue",
   },
   km: {
     appSubtitle: "ចំណុចទេសចរណ៍ តំបន់សុវត្ថិភាព និងលេខសង្គ្រោះបន្ទាន់នៅកម្ពុជា",
@@ -696,10 +716,14 @@ const dict = {
     offlineMapAreaLabel: "ឈ្មោះតំបន់",
     offlineMapAreaLabelPlaceholder: "ឧ. ឆ្នេរកំពត",
     offlineMapZoomRange: "កម្រិតពង្រីក",
+    offlineMapMinZoom: "ទាប",
+    offlineMapMaxZoom: "ខ្ពស់",
     offlineMapTiles: "ក្រឡា",
     offlineMapEstimate: "ទំហំប៉ាន់ស្មាន",
-    offlineMapTooManyTiles: "ក្រឡាច្រើនពេក។ សូមបន្ថយកម្រិតពង្រីក ឬពង្រីកផែនទី។",
-    offlineMapCapHint: "កំណត់៖ 1,500 ក្រឡាក្នុងមួយតំបន់។ រក្សាតំបន់ឱ្យតូចដើម្បីទាញយកលឿន។",
+    offlineMapTooManyTiles:
+      "ក្រឡាច្រើនពេក (អតិបរមា 25,000 ក្នុងមួយតំបន់)។ សូមបន្ថយកម្រិតពង្រីក ឬពង្រីកផែនទី។",
+    offlineMapCapHint:
+      "កំណត់៖ 25,000 ក្រឡាក្នុងមួយតំបន់។ តំបន់ធំៗអាចប្រើប្រាស់ប្រហែល 439 MB និងចំណាយពេលយូរ។",
     offlineMapDownload: "ទាញយកតំបន់",
     offlineMapDownloading: "កំពុងទាញយកក្រឡា",
     offlineMapStop: "ឈប់",
@@ -712,7 +736,7 @@ const dict = {
     offlineMapDelete: "លុបតំបន់",
     offlineMapCurrentView: "ទិដ្ឋភាពផែនទីបច្ចុប្បន្ន",
     offlineMapProviderHint:
-      "ក្រឡាត្រូវបានរក្សាទុកក្នុងឧបករណ៍នេះសម្រាប់ប្រើក្រៅបណ្តាញ។ សូមគោរពលក្ខខណ្ឌអ្នកផ្តល់សេវា (Google Maps Platform) — កំណត់ VITE_MAP_TILE_URL ដើម្បីប្តូរអ្នកផ្តល់សេវាក្នុងផលិតកម្ម។",
+      "ក្រឡាត្រូវបានរក្សាទុកក្នុងឧបករណ៍នេះសម្រាប់ប្រើក្រៅបណ្តាញ។ សូមគោរពលក្ខខណ្ឌអ្នកផ្តល់សេវា — ម៉ាស៊ីនមេ OpenStreetMap សាធារណៈហាមឃាត់ការទាញយកជាបាច់ ហើយ Google Maps Platform កំណត់ការស្តុកទុកក្រៅបណ្តាញ។ កំណត់ VITE_MAP_TILE_URL ទៅអ្នកផ្តល់សេវាដែលមានអាជ្ញាបណ្ណសម្រាប់កញ្ចប់ក្រៅបណ្តាញក្នុងផលិតកម្ម។",
     offlineMapUnavailable:
       "Service worker មិនអាចប្រើបានទេ។ សូមផ្ទុកកម្មវិធីឡើងវិញពេលមានអ៊ីនធឺណិត ដើម្បីបើកការទាញយកផែនទីក្រៅបណ្តាញ។",
     offlineMapCurrentZoom: "កម្រិតពង្រីកបច្ចុប្បន្ន",
@@ -738,6 +762,24 @@ const dict = {
     useMyLocation: "ប្រើទីតាំងរបស់ខ្ញុំ",
     offlineMapUseCurrentView: "ប្រើទិដ្ឋភាពបច្ចុប្បន្ន",
     offlineMapStopped: "បានឈប់ទាញយក",
+    offlineMapPickOnMap: "ជ្រើសរើសលើផែនទី",
+    offlineMapHidePicker: "លាក់ផែនទីជ្រើសរើស",
+    offlineMapPickerHint:
+      "រំកិល ឬពង្រីកផែនទី ដើម្បីជ្រើសរើសតំបន់ក្រៅបណ្តាញ។ ចុចលើផែនទី ដើម្បីផ្លាស់ទីចំណុចកណ្តាល។",
+    offlineMapNameFromMap: "បំពេញដោយស្វ័យប្រវត្តិពីផែនទី — កែបាន",
+    offlineMapSuggestedName: "ឈ្មោះស្នើពីផែនទី",
+    offlineMapUseSuggestedName: "ប្រើឈ្មោះដែលស្នើ",
+    offlineMapStorageWarning:
+      "តំបន់ធំៗអាចប្រើប្រាស់ប្រហែល 440 MB ឬច្រើនជាងនេះ។ សូមពិនិត្យទំហំផ្ទុកទំនេរមុននឹងទាញយក ហើយបន្ថយកម្រិតពង្រីក ប្រសិនបើទំហំផ្ទុកទាប។",
+    offlineMapLargeDownloadConfirm:
+      "ការទាញយកនេះមានទំហំធំខ្លាំង ហើយអាចចំណាយពេលយូរ។ បន្តឬ?",
+    offlineMapStorageInsufficient:
+      "ទំហំផ្ទុកទំនេរមិនគ្រប់គ្រាន់សម្រាប់តំបន់នេះទេ។ សូមបង្កើនទំហំទំនេរ ឬបន្ថយកម្រិតពង្រីក។",
+    offlineMapQuotaExceeded:
+      "ទំហំផ្ទុកឧបករណ៍ពេញហើយ។ ការទាញយកបានផ្អាក — សូមបង្កើនទំហំទំនេរ ហើយបន្ត។",
+    offlineMapPaused: "ផ្អាក — ក្រឡាមួយផ្នែកបានរក្សាទុក",
+    offlineMapResume: "បន្តការទាញយក",
+    offlineMapContinue: "បន្ត",
   },
 } as const
 

@@ -6,12 +6,15 @@ import {
   idbPut,
 } from "@/lib/offline-map-store"
 
-export const OFFLINE_AREA_MAX_TILES = 1500
+export const OFFLINE_AREA_MAX_TILES = 25_000
 export const OFFLINE_AREA_MIN_ZOOM = 6
 export const OFFLINE_AREA_MAX_ZOOM = 17
-export const OFFLINE_AREA_MAX_ZOOM_LEVELS = 8
+export const OFFLINE_AREA_MAX_ZOOM_LEVELS =
+  OFFLINE_AREA_MAX_ZOOM - OFFLINE_AREA_MIN_ZOOM + 1
 export const OFFLINE_TILE_ESTIMATE_BYTES = 18 * 1024
 export const OFFLINE_TILE_CONCURRENCY = 6
+export const OFFLINE_TILE_BATCH_SIZE = 400
+export const OFFLINE_TILE_PROGRESS_INTERVAL = 25
 
 /** Fallback bounds (Cambodia) when the map view has not reported yet. */
 export const DEFAULT_CAMBODIA_BOUNDS = {
@@ -28,6 +31,12 @@ export interface OfflineAreaBounds {
   north: number
 }
 
+export type OfflineAreaDownloadState =
+  | "idle"
+  | "downloading"
+  | "paused"
+  | "complete"
+
 export interface OfflineArea {
   id: string
   label: string
@@ -40,6 +49,8 @@ export interface OfflineArea {
   created_at: string
   updated_at?: string
   downloaded_tiles?: number
+  download_cursor?: number
+  download_state?: OfflineAreaDownloadState
 }
 
 export interface TileCoord {
@@ -306,31 +317,75 @@ export async function getActiveServiceWorker(
   }
 }
 
-export async function postTilePrecache(message: {
+export interface TilePrecacheProgressBase {
+  done: number
+  total: number
+  succeeded: number
+  failed: number
+  bytes: number
+}
+
+export async function postBeginTilePrecache(
   areaId: string
+): Promise<boolean> {
+  try {
+    const worker = await getActiveServiceWorker()
+    if (!worker) return false
+    worker.postMessage({ type: "BEGIN_TILE_PRECACHE", areaId })
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function postTilePrecacheBatch(message: {
+  areaId: string
+  batchId: string
   urls: string[]
   concurrency?: number
+  base: TilePrecacheProgressBase
 }): Promise<boolean> {
-  const worker = await getActiveServiceWorker()
-  if (!worker) return false
-  worker.postMessage({
-    type: "PRECACHE_TILES",
-    areaId: message.areaId,
-    urls: message.urls,
-    concurrency: message.concurrency ?? OFFLINE_TILE_CONCURRENCY,
-  })
-  return true
+  try {
+    const worker = await getActiveServiceWorker()
+    if (!worker) return false
+    worker.postMessage({
+      type: "PRECACHE_TILE_BATCH",
+      areaId: message.areaId,
+      batchId: message.batchId,
+      urls: message.urls,
+      concurrency: message.concurrency ?? OFFLINE_TILE_CONCURRENCY,
+      base: message.base,
+    })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export async function postCancelTilePrecache(areaId: string): Promise<void> {
-  const worker = await getActiveServiceWorker()
-  worker?.postMessage({ type: "CANCEL_TILE_PRECACHE", areaId })
+  try {
+    const worker = await getActiveServiceWorker()
+    worker?.postMessage({ type: "CANCEL_TILE_PRECACHE", areaId })
+  } catch {
+    // ignore unavailable worker
+  }
 }
 
 export async function postDeleteTileCacheUrls(urls: string[]): Promise<void> {
   if (urls.length === 0) return
-  const worker = await getActiveServiceWorker()
-  worker?.postMessage({ type: "DELETE_TILE_CACHE_URLS", urls })
+  try {
+    const worker = await getActiveServiceWorker()
+    if (!worker) return
+    const chunkSize = 2000
+    for (let i = 0; i < urls.length; i += chunkSize) {
+      worker.postMessage({
+        type: "DELETE_TILE_CACHE_URLS",
+        urls: urls.slice(i, i + chunkSize),
+      })
+    }
+  } catch {
+    // ignore unavailable worker
+  }
 }
 
 export async function postGetTileCacheStats(

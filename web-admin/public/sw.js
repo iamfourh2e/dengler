@@ -286,99 +286,182 @@ async function fetchTileForPrecache(url) {
   return null
 }
 
-async function runTilePrecache({ areaId, urls, concurrency, source }) {
-  const cache = await caches.open(TILE_CACHE_NAME)
-  const job = { cancelled: false }
+const TILE_PROGRESS_INTERVAL = 25
+const TILE_DELETE_CONCURRENCY = 32
+
+function isQuotaError(err) {
+  if (!err) return false
+  const name = String(err.name || "")
+  const message = String(err.message || "")
+  const code = err.code
+  return (
+    name === "QuotaExceededError" ||
+    code === 22 ||
+    code === 1014 ||
+    /quota/i.test(message)
+  )
+}
+
+async function runTilePrecacheBatch({
+  areaId,
+  batchId,
+  urls,
+  concurrency,
+  base,
+  source,
+}) {
+  const job =
+    tilePrecacheJobs.get(areaId) || { cancelled: false, quotaExceeded: false }
   tilePrecacheJobs.set(areaId, job)
 
-  const total = urls.length
-  let nextIndex = 0
-  let done = 0
-  let failed = 0
-  let succeeded = 0
-  let bytes = 0
+  const baseDone = Number(base?.done) || 0
+  const baseTotal = Number(base?.total) || urls.length
+  const baseSucceeded = Number(base?.succeeded) || 0
+  const baseFailed = Number(base?.failed) || 0
+  const baseBytes = Number(base?.bytes) || 0
 
-  const report = async (finished) => {
+  let batchDone = 0
+  let batchSucceeded = 0
+  let batchFailed = 0
+  let batchBytes = 0
+  let lastReportAt = 0
+
+  const report = async () => {
     if (tilePrecacheJobs.get(areaId) !== job) return
     await broadcastToClients(
       {
         type: "TILE_PRECACHE_PROGRESS",
         areaId,
-        done,
-        total,
-        failed,
-        succeeded,
-        bytes,
-        finished,
+        batchId,
+        done: baseDone + batchDone,
+        total: baseTotal,
+        failed: baseFailed + batchFailed,
+        succeeded: baseSucceeded + batchSucceeded,
+        bytes: baseBytes + batchBytes,
+        finished: false,
         cancelled: job.cancelled,
+        paused: false,
+        error: job.quotaExceeded ? "quota_exceeded" : null,
       },
       source
     )
   }
 
-  await report(false)
+  try {
+    const cache = await caches.open(TILE_CACHE_NAME)
+    await report()
 
-  const workerCount = Math.max(1, Math.min(Math.min(Number(concurrency) || 6, 12), total || 1))
-  const workers = Array.from({ length: workerCount }, async () => {
-    while (!job.cancelled) {
-      const idx = nextIndex++
-      if (idx >= total) return
-      const url = urls[idx]
-      let ok = false
-      try {
-        const existing = await matchTileWithSubdomains(cache, url)
-        if (existing) {
-          ok = true
-        } else {
-          const res = await fetchTileForPrecache(url)
-          if (job.cancelled) return
-          if (res) {
-            const len = Number(res.headers.get("content-length"))
-            await cache.put(url, res.clone())
-            if (Number.isFinite(len) && len > 0) bytes += len
+    const total = urls.length
+    let nextIndex = 0
+    const workerCount = Math.max(
+      1,
+      Math.min(Math.min(Number(concurrency) || 6, 12), total || 1)
+    )
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (!job.cancelled && !job.quotaExceeded) {
+        const idx = nextIndex++
+        if (idx >= total) return
+        const url = urls[idx]
+        let ok = false
+        try {
+          const existing = await matchTileWithSubdomains(cache, url)
+          if (existing) {
             ok = true
+          } else {
+            const res = await fetchTileForPrecache(url)
+            if (res) {
+              const len = Number(res.headers.get("content-length"))
+              try {
+                await cache.put(url, res.clone())
+                if (Number.isFinite(len) && len > 0) batchBytes += len
+                ok = true
+              } catch (putErr) {
+                if (isQuotaError(putErr)) job.quotaExceeded = true
+                ok = false
+              }
+            }
           }
+        } catch (err) {
+          if (isQuotaError(err)) job.quotaExceeded = true
+          ok = false
         }
-      } catch {
-        ok = false
+        if (ok) {
+          batchSucceeded++
+        } else {
+          batchFailed++
+        }
+        batchDone++
+        const now = Date.now()
+        if (
+          batchDone === total ||
+          batchDone % TILE_PROGRESS_INTERVAL === 0 ||
+          now - lastReportAt > 400
+        ) {
+          lastReportAt = now
+          await report()
+        }
       }
-      if (ok) {
-        succeeded++
-      } else {
-        failed++
-      }
-      done++
-      if (done % 4 === 0 || done === total) {
-        await report(false)
-      }
-    }
-  })
+    })
 
-  await Promise.all(workers)
-
-  if (tilePrecacheJobs.get(areaId) === job) {
-    await report(true)
-    if (tilePrecacheJobs.get(areaId) === job) {
-      tilePrecacheJobs.delete(areaId)
-    }
+    await Promise.all(workers)
+    await report()
+    await broadcastToClients(
+      {
+        type: "TILE_PRECACHE_BATCH_RESULT",
+        areaId,
+        batchId,
+        succeeded: batchSucceeded,
+        failed: batchFailed,
+        bytes: batchBytes,
+        cancelled: job.cancelled,
+        quotaExceeded: job.quotaExceeded,
+      },
+      source
+    )
+  } catch (err) {
+    const quota = isQuotaError(err)
+    if (quota) job.quotaExceeded = true
+    await broadcastToClients(
+      {
+        type: "TILE_PRECACHE_BATCH_RESULT",
+        areaId,
+        batchId,
+        succeeded: batchSucceeded,
+        failed: batchFailed,
+        bytes: batchBytes,
+        cancelled: job.cancelled,
+        quotaExceeded: quota,
+        error: quota ? "quota_exceeded" : "batch_failed",
+      },
+      source
+    )
   }
 }
 
 async function deleteTileCacheUrls(urls) {
   const cache = await caches.open(TILE_CACHE_NAME)
-  for (const rawUrl of urls) {
-    if (typeof rawUrl !== "string" || !rawUrl) continue
-    try {
-      await cache.delete(rawUrl)
-      for (const variant of buildSubdomainVariants(rawUrl)) {
-        if (variant !== rawUrl) {
-          await cache.delete(variant)
+  const valid = urls.filter((u) => typeof u === "string" && u.length > 0)
+  if (valid.length === 0) return
+  let nextIndex = 0
+  const workerCount = Math.min(TILE_DELETE_CONCURRENCY, valid.length)
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (true) {
+      const idx = nextIndex++
+      if (idx >= valid.length) return
+      const rawUrl = valid[idx]
+      try {
+        await cache.delete(rawUrl)
+        for (const variant of buildSubdomainVariants(rawUrl)) {
+          if (variant !== rawUrl) {
+            await cache.delete(variant)
+          }
         }
+      } catch {
+        // ignore individual delete errors
       }
-    } catch {
-      // ignore individual delete errors
     }
-  }
+  })
+  await Promise.all(workers)
 }
 
 self.addEventListener("message", (event) => {
@@ -404,17 +487,26 @@ self.addEventListener("message", (event) => {
     return
   }
 
-  if (data && data.type === "PRECACHE_TILES" && Array.isArray(data.urls)) {
-    const areaId = String(data.areaId || `area_${Date.now()}`)
-    const urls = data.urls.filter((u) => typeof u === "string" && u.length > 0)
-    // Cancel any stale job with the same id before starting a new one.
+  if (data && data.type === "BEGIN_TILE_PRECACHE") {
+    const areaId = String(data.areaId || "")
+    if (!areaId) return
     const existingJob = tilePrecacheJobs.get(areaId)
     if (existingJob) existingJob.cancelled = true
+    tilePrecacheJobs.set(areaId, { cancelled: false, quotaExceeded: false })
+    return
+  }
+
+  if (data && data.type === "PRECACHE_TILE_BATCH" && Array.isArray(data.urls)) {
+    const areaId = String(data.areaId || `area_${Date.now()}`)
+    const batchId = String(data.batchId || `batch_${Date.now()}`)
+    const urls = data.urls.filter((u) => typeof u === "string" && u.length > 0)
     event.waitUntil(
-      runTilePrecache({
+      runTilePrecacheBatch({
         areaId,
+        batchId,
         urls,
         concurrency: data.concurrency,
+        base: data.base,
         source: event.source,
       })
     )
@@ -424,7 +516,11 @@ self.addEventListener("message", (event) => {
   if (data && data.type === "CANCEL_TILE_PRECACHE") {
     const areaId = String(data.areaId || "")
     const job = tilePrecacheJobs.get(areaId)
-    if (job) job.cancelled = true
+    if (job) {
+      job.cancelled = true
+    } else if (areaId) {
+      tilePrecacheJobs.set(areaId, { cancelled: true, quotaExceeded: false })
+    }
     return
   }
 

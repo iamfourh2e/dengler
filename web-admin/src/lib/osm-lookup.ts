@@ -1,4 +1,9 @@
-import type { CheckpointCategory, GeoPoint, Province } from "@/api/types"
+import type {
+  CheckpointCategory,
+  GeoPoint,
+  Locale,
+  Province,
+} from "@/api/types"
 
 export interface NearbyPlaceInfo {
   nameEn: string
@@ -194,11 +199,21 @@ export function inferProvinceFromCoords(lng: number, lat: number): Province {
 
 const lookupCache = new Map<string, NearbyPlaceInfo>()
 
+export interface LookupNearbyPlaceOptions {
+  /** Nominatim reverse-geocoding zoom (default 18 for POI-level lookup). */
+  zoom?: number
+  /** Preferred response language; also included in the cache key. */
+  locale?: Locale
+}
+
 export async function lookupNearbyPlace(
   pt: GeoPoint,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: LookupNearbyPlaceOptions
 ): Promise<NearbyPlaceInfo> {
-  const cacheKey = `${pt.lat.toFixed(4)},${pt.lng.toFixed(4)}`
+  const zoom = options?.zoom ?? 18
+  const locale = options?.locale
+  const cacheKey = `${pt.lat.toFixed(4)},${pt.lng.toFixed(4)}|z${zoom}|${locale ?? "default"}`
   const cached = lookupCache.get(cacheKey)
   if (cached) return cached
 
@@ -220,13 +235,24 @@ export async function lookupNearbyPlace(
   }
 
   try {
+    const params = new URLSearchParams({
+      format: "jsonv2",
+      lat: String(pt.lat),
+      lon: String(pt.lng),
+      zoom: String(zoom),
+      addressdetails: "1",
+      namedetails: "1",
+    })
+    const headers: HeadersInit | undefined = locale
+      ? { "Accept-Language": locale === "km" ? "km,en" : "en,km" }
+      : undefined
     const nomRes = await fetch(
-      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${pt.lat}&lon=${pt.lng}&zoom=18&addressdetails=1`,
-      { signal: controller.signal }
+      `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
+      { signal: controller.signal, headers }
     )
 
     let nameEn = ""
-    const nameKm = ""
+    let nameKm = ""
     const category: CheckpointCategory = "CHECKPOINT_CATEGORY_ATTRACTION"
     let address = ""
     let resolvedProvince = province
@@ -239,6 +265,7 @@ export async function lookupNearbyPlace(
       const nomJson = (await nomRes.json()) as {
         name?: string
         display_name?: string
+        namedetails?: Record<string, string>
         address?: {
           suburb?: string
           quarter?: string
@@ -259,8 +286,15 @@ export async function lookupNearbyPlace(
         }
       }
       const addr = nomJson.address
-      if (!nameEn && nomJson.name) {
-        nameEn = nomJson.name.trim()
+      const rawName = nomJson.name?.trim() ?? ""
+      const detailEn = nomJson.namedetails?.["name:en"]?.trim() ?? ""
+      const detailKm = nomJson.namedetails?.["name:km"]?.trim() ?? ""
+      if (locale === "km") {
+        nameEn = detailEn || (rawName && !detailKm ? rawName : "")
+        nameKm = detailKm || rawName
+      } else {
+        nameEn = detailEn || rawName
+        nameKm = detailKm
       }
       if (nomJson.display_name) {
         address = nomJson.display_name
@@ -313,7 +347,7 @@ export async function lookupNearbyPlace(
       inCambodia,
       country,
     }
-    if (address || nameEn) {
+    if (address || nameEn || nameKm) {
       if (lookupCache.size > 200) lookupCache.clear()
       lookupCache.set(cacheKey, result)
     }

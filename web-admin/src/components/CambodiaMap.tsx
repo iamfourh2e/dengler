@@ -280,6 +280,41 @@ function buildPreviewGeoJSON(
   }
 }
 
+function buildOfflineBoundsGeoJSON(
+  bounds: MapBounds | null | undefined
+) {
+  if (
+    !bounds ||
+    ![bounds.west, bounds.south, bounds.east, bounds.north].every((v) =>
+      Number.isFinite(v)
+    )
+  ) {
+    return { type: "FeatureCollection" as const, features: [] }
+  }
+  const { west, south, east, north } = bounds
+  return {
+    type: "FeatureCollection" as const,
+    features: [
+      {
+        type: "Feature" as const,
+        properties: {},
+        geometry: {
+          type: "Polygon" as const,
+          coordinates: [
+            [
+              [west, south],
+              [east, south],
+              [east, north],
+              [west, north],
+              [west, south],
+            ],
+          ],
+        },
+      },
+    ],
+  }
+}
+
 function computeGeoBearing(
   fromLng: number,
   fromLat: number,
@@ -426,16 +461,18 @@ function buildRouteGeoJSON(
   return { type: "FeatureCollection" as const, features }
 }
 
+export interface MapBounds {
+  west: number
+  south: number
+  east: number
+  north: number
+}
+
 export interface MapViewInfo {
   lng: number
   lat: number
   zoom: number
-  bounds: {
-    west: number
-    south: number
-    east: number
-    north: number
-  }
+  bounds: MapBounds
 }
 
 export interface CambodiaMapProps {
@@ -459,6 +496,18 @@ export interface CambodiaMapProps {
   } | null
   selectedCheckpoint?: Checkpoint | null
   focusTarget?: { lng: number; lat: number; zoom?: number } | null
+  recenterTarget?: { lng: number; lat: number; nonce?: number } | null
+  highlightBounds?: MapBounds | null
+  fitBoundsTarget?: {
+    bounds: MapBounds
+    padding?: number
+    maxZoom?: number
+    duration?: number
+    nonce?: number
+  } | null
+  disablePitch?: boolean
+  showControls?: boolean
+  onUserInteraction?: () => void
   bottomSheetOpen?: boolean
   bottomSheetDetent?: "peek" | "half" | "full"
   topToolbarSlot?: React.ReactNode
@@ -487,6 +536,12 @@ export function CambodiaMap({
   navigationCamera,
   selectedCheckpoint = null,
   focusTarget,
+  recenterTarget,
+  highlightBounds,
+  fitBoundsTarget,
+  disablePitch = false,
+  showControls = true,
+  onUserInteraction,
   bottomSheetOpen = false,
   bottomSheetDetent = "half",
   topToolbarSlot,
@@ -536,6 +591,10 @@ export function CambodiaMap({
   const onSelectRef = useRef(onSelectCheckpoint)
   const onStyleChangeRef = useRef(onStyleChange)
   const onViewChangeRef = useRef(onViewChange)
+  const onUserInteractionRef = useRef(onUserInteraction)
+  const highlightBoundsRef = useRef(highlightBounds)
+  const disablePitchRef = useRef(disablePitch)
+  const showControlsRef = useRef(showControls)
   const initialFocusRef = useRef(focusTarget)
   const skipInitialFlyRef = useRef(Boolean(focusTarget))
   const checkpointByIdRef = useRef<Map<string, Checkpoint>>(new Map())
@@ -554,6 +613,10 @@ export function CambodiaMap({
     onSelectRef.current = onSelectCheckpoint
     onStyleChangeRef.current = onStyleChange
     onViewChangeRef.current = onViewChange
+    onUserInteractionRef.current = onUserInteraction
+    highlightBoundsRef.current = highlightBounds
+    disablePitchRef.current = disablePitch
+    showControlsRef.current = showControls
     checkpointsRef.current = checkpoints
     localeRef.current = locale
     safetyZonesRef.current = safetyZones
@@ -568,6 +631,10 @@ export function CambodiaMap({
     onSelectCheckpoint,
     onStyleChange,
     onViewChange,
+    onUserInteraction,
+    highlightBounds,
+    disablePitch,
+    showControls,
     checkpoints,
     locale,
     safetyZones,
@@ -662,6 +729,10 @@ export function CambodiaMap({
             ),
             cluster: false,
           },
+          "offline-bounds": {
+            type: "geojson",
+            data: buildOfflineBoundsGeoJSON(highlightBoundsRef.current),
+          },
         },
         layers: [
           {
@@ -683,6 +754,25 @@ export function CambodiaMap({
             paint: { "background-color": "#111827" },
           },
           ...basemapLayers,
+          {
+            id: "offline-bounds-fill",
+            type: "fill",
+            source: "offline-bounds",
+            paint: {
+              "fill-color": "#2563eb",
+              "fill-opacity": 0.08,
+            },
+          },
+          {
+            id: "offline-bounds-line",
+            type: "line",
+            source: "offline-bounds",
+            paint: {
+              "line-color": "#2563eb",
+              "line-width": 2,
+              "line-dasharray": [2, 1],
+            },
+          },
           {
             id: "safety-zones-fill",
             type: "fill",
@@ -930,7 +1020,10 @@ export function CambodiaMap({
       attributionControl: false,
       pitch: 0,
       bearing: 0,
-      maxPitch: 75,
+      maxPitch: disablePitchRef.current ? 0 : 75,
+      dragRotate: !disablePitchRef.current,
+      touchPitch: !disablePitchRef.current,
+      pitchWithRotate: !disablePitchRef.current,
       pixelRatio:
         typeof window !== "undefined"
           ? Math.min(window.devicePixelRatio || 1, 2)
@@ -941,39 +1034,41 @@ export function CambodiaMap({
       refreshExpiredTiles: false,
     })
 
-    map.addControl(
-      new maplibregl.NavigationControl({
-        showCompass: true,
-        visualizePitch: true,
-      }),
-      "top-left"
-    )
-    const isTouchDevice =
-      typeof window !== "undefined" &&
-      window.matchMedia("(pointer: coarse)").matches
-    map.addControl(
-      new maplibregl.GeolocateControl({
-        positionOptions: {
-          enableHighAccuracy: isTouchDevice,
-          timeout: 10_000,
-          maximumAge: 30_000,
-        },
-        trackUserLocation: true,
-        showUserLocation: true,
-      }),
-      "top-left"
-    )
+    if (showControlsRef.current) {
+      map.addControl(
+        new maplibregl.NavigationControl({
+          showCompass: true,
+          visualizePitch: true,
+        }),
+        "top-left"
+      )
+      const isTouchDevice =
+        typeof window !== "undefined" &&
+        window.matchMedia("(pointer: coarse)").matches
+      map.addControl(
+        new maplibregl.GeolocateControl({
+          positionOptions: {
+            enableHighAccuracy: isTouchDevice,
+            timeout: 10_000,
+            maximumAge: 30_000,
+          },
+          trackUserLocation: true,
+          showUserLocation: true,
+        }),
+        "top-left"
+      )
 
-    const layersHost = document.createElement("div")
-    layersHost.className = "maplibregl-ctrl relative"
-    const layersControl: maplibregl.IControl = {
-      onAdd: () => layersHost,
-      onRemove: () => {
-        layersHost.remove()
-      },
+      const layersHost = document.createElement("div")
+      layersHost.className = "maplibregl-ctrl relative"
+      const layersControl: maplibregl.IControl = {
+        onAdd: () => layersHost,
+        onRemove: () => {
+          layersHost.remove()
+        },
+      }
+      map.addControl(layersControl, "top-left")
+      setLayersCtrlHost(layersHost)
     }
-    map.addControl(layersControl, "top-left")
-    setLayersCtrlHost(layersHost)
 
     // Re-sync once style finishes initializing in case props arrived mid-init
     map.on("style.load", () => {
@@ -1023,18 +1118,22 @@ export function CambodiaMap({
         selectedCheckpointIdRef.current
       )
       // Enable 3D terrain & extrusions only when pitched (> 1 deg); keep top-down 2D fast when pitch === 0
-      syncTerrainForPitch(map, true, pendingForce3dRef.current)
+      if (disablePitchRef.current) {
+        syncTerrainForPitch(map, true, false)
+      } else {
+        syncTerrainForPitch(map, true, pendingForce3dRef.current)
+      }
       pendingForce3dRef.current = false
     })
 
     const onPitch = () => {
-      if (!styleLoadedRef.current) return
+      if (!styleLoadedRef.current || disablePitchRef.current) return
       if (map.getPitch() > 1 && !map.getTerrain()) {
         syncTerrainForPitch(map, true, true)
       }
     }
     const onPitchEnd = () => {
-      if (!styleLoadedRef.current) return
+      if (!styleLoadedRef.current || disablePitchRef.current) return
       syncTerrainForPitch(map, true)
     }
     map.on("pitch", onPitch)
@@ -1103,6 +1202,12 @@ export function CambodiaMap({
       emitView()
     })
     map.on("moveend", emitView)
+    map.on("dragstart", () => {
+      onUserInteractionRef.current?.()
+    })
+    map.on("zoomstart", (e) => {
+      if (e.originalEvent) onUserInteractionRef.current?.()
+    })
     map.on("error", () => {
       // Prevent unhandled tile/glyph errors from breaking map rendering while offline
     })
@@ -1499,6 +1604,76 @@ export function CambodiaMap({
     }
   }, [navActive, navVehicle, routeOrigin, routePath, navBearing])
 
+  // Update highlighted offline-area rectangle
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const src = map.getSource("offline-bounds") as
+      maplibregl.GeoJSONSource | undefined
+    src?.setData(buildOfflineBoundsGeoJSON(highlightBounds))
+  }, [highlightBounds])
+
+  // Frame an offline-area bounds selection (picker open / "Use current view")
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !fitBoundsTarget) return
+    const { bounds } = fitBoundsTarget
+    if (
+      ![bounds.west, bounds.south, bounds.east, bounds.north].every((v) =>
+        Number.isFinite(v)
+      )
+    ) {
+      return
+    }
+    try {
+      const lngLatBounds = new maplibregl.LngLatBounds(
+        [bounds.west, bounds.south],
+        [bounds.east, bounds.north]
+      )
+      map.fitBounds(lngLatBounds, {
+        padding: fitBoundsTarget.padding ?? 16,
+        maxZoom: fitBoundsTarget.maxZoom ?? 17,
+        duration: fitBoundsTarget.duration ?? 250,
+      })
+    } catch {
+      // Ignore invalid bounds
+    }
+  }, [fitBoundsTarget])
+
+  // Recenter picker on tap while keeping the current zoom/span
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !recenterTarget) return
+    if (
+      !Number.isFinite(recenterTarget.lng) ||
+      !Number.isFinite(recenterTarget.lat)
+    ) {
+      return
+    }
+    map.flyTo({
+      center: [recenterTarget.lng, recenterTarget.lat],
+      pitch: disablePitchRef.current ? 0 : map.getPitch(),
+      bearing: disablePitchRef.current ? 0 : map.getBearing(),
+      duration: 300,
+      essential: true,
+    })
+  }, [recenterTarget])
+
+  // Dynamically turn off 3D pitch when flat picker mode is enabled
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !disablePitch) return
+    try {
+      map.setMaxPitch(0)
+      map.dragRotate.disable()
+      map.touchPitch.disable()
+      map.easeTo({ pitch: 0, bearing: 0, duration: 0 })
+      syncTerrainForPitch(map, styleLoadedRef.current, false)
+    } catch {
+      // Ignore if map is not fully ready
+    }
+  }, [disablePitch])
+
   // Fly to focusTarget
   useEffect(() => {
     const map = mapRef.current
@@ -1519,9 +1694,18 @@ export function CambodiaMap({
           ? Math.round(containerH * 0.76)
           : Math.round(containerH * 0.52)
     const targetZoom = focusTarget.zoom ?? 11
-    const targetPitch = targetZoom >= 13 ? 48 : 0
-    pendingForce3dRef.current = targetPitch > 1
-    syncTerrainForPitch(map, styleLoadedRef.current, targetPitch > 1)
+    const targetPitch = disablePitchRef.current
+      ? 0
+      : targetZoom >= 13
+        ? 48
+        : 0
+    if (disablePitchRef.current) {
+      pendingForce3dRef.current = false
+      syncTerrainForPitch(map, styleLoadedRef.current, false)
+    } else {
+      pendingForce3dRef.current = targetPitch > 1
+      syncTerrainForPitch(map, styleLoadedRef.current, targetPitch > 1)
+    }
     map.flyTo({
       center: [focusTarget.lng, focusTarget.lat],
       zoom: targetZoom,

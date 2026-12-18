@@ -66,7 +66,7 @@
   - Offline banner adds a count: e.g. "Offline mode · 2 my checkpoints saved on this device".
 - **Explicit offline map download ("Save offline map area")** (new):
   - Button in the map toolbar / offline sheet: chooses the **current map viewport** (or current province), the active map style, and a zoom range (default e.g. z 7–15, optional "high detail" up to 16–17).
-  - Shows estimated tile count and approximate size (e.g. ≈ 18 KB/tile), warns above a cap (default 1,500 tiles per area), lets the user start/cancel, shows live progress.
+  - Shows estimated tile count and approximate size (e.g. ≈ 18 KB/tile), asks for confirmation above 10,000 tiles / 200 MB, enforces a cap of 25,000 tiles per area across all selected zoom levels, lets the user start/stop/resume, shows live progress, and auto-fills the editable area name from the current view or embedded map picker.
   - Tiles are stored in the existing SW tile cache and the area metadata in IndexedDB; saved areas are listed with label/size/date and can be re-downloaded or deleted.
   - Works offline: map tiles come from the SW cache; user checkpoints (and official bundle data) render on top. Outside saved areas the existing `offline-base-bg` shows (no crash, no error spam).
   - **Tile provider decision (confirmed):** the offline downloader supports the **Google tile styles** (`google_terrain`, `google_hybrid`, `google_satellite`, `google_dark`) plus OpenStreetMap (`osm` — current default) and OpenTopoMap (`opentopo`) using the existing templates in `lib/map-styles.ts` (`mt0.google.com/vt?...`). Keep the download URL template env-configurable (`VITE_MAP_TILE_URL` / style override) so it can be swapped to MapTiler in production. Pre-cache one primary host (`mt0`); the SW already matches `mt1–mt3` variants via `matchTileWithSubdomains`. (Note: bulk tile caching may conflict with Google Maps Platform terms — document this in README and make the provider swappable.)
@@ -273,22 +273,25 @@ Add EN + KM keys (follow existing flat-key style) for: My Checkpoints, Add My Ch
 - Pure utilities: `lngLatToTile(lng, lat, z)` → `{ x, y }`, `tilesForBounds(bounds, minZoom, maxZoom)` generator, `countTiles`, `estimateBytes(count)` (~18 KB/tile average), `primaryTileUrl(template, z, x, y)`.
 - Use the active style's tile template from `MAP_STYLES` (`lib/map-styles.ts`). **Confirmed scope:** OpenStreetMap (`osm` — default, env-configurable via `VITE_MAP_TILE_URL`), OpenTopoMap (`opentopo`), and Google tile styles (`google_hybrid`, `google_satellite`, `google_terrain`, `google_dark`). Use **one primary URL** per tile (e.g. the `mt0.google.com` template for Google styles); SW's `matchTileWithSubdomains` already matches `mt1..mt3` / `a..c` variants on read.
 - Provider resolution: add a small `getDownloadableTileTemplate(styleId)` helper returning the primary template for the active style; keep Google templates in `map-styles.ts` as-is so both map rendering and offline download use the same URLs. Document in README that production can override to MapTiler to comply with provider terms.
-- Caps: default max 1,500 tiles per area, min zoom 6, max zoom 17, zoom range limited to keep downloads bounded (e.g. max 8 zoom levels).
+- Caps: max 25,000 tiles per area across all selected zoom levels, min zoom 6, max zoom 17, up to 12 zoom levels (full range; tile cap is the hard guard). Large downloads (25k tiles ≈ 439 MB estimated, potentially 1 GB+ for imagery) use the batched/resumable protocol below with quota precheck, explicit confirmation, and pause/resume.
 
 ### 5.2 Service Worker additions (`web-admin/public/sw.js`)
-- Extend the existing `message` listener:
-  - `PRECACHE_TILES`: `{ areaId, urls, concurrency? }` → open `TILE_CACHE_NAME` (keep name or bump to `dengler-map-tiles-v3` if cache layout changes), fetch each URL if not already cached, throttle (e.g. 6 concurrent), `cache.put(url, response.clone())` when `ok`/`opaque`; post progress `{ type: "TILE_PRECACHE_PROGRESS", areaId, done, total, failed, bytes? }` to `event.source`/all clients; support cancellation (`CANCEL_TILE_PRECACHE`).
-  - `DELETE_TILE_CACHE_URLS`: `{ urls }` → delete those keys from the tile cache (client computes URLs to remove = URLs of the deleted area minus URLs still needed by other saved areas).
-  - Optionally `GET_TILE_CACHE_STATS` → return approximate entries count / estimate for UI.
-- Bump `SHELL_CACHE_NAME` version and add the new SW file to shell cache; no change to tile request handling (`handleTileRequest` is already cache-first, so pre-cached tiles work offline, and `overzoomCachedTile` zooms beyond saved max zoom).
-- Make sure deleting an area also handles variant URLs (`buildSubdomainVariants`) if different subdomain was fetched; simplest: only ever store the primary URL from template, and SW matches variants on read.
+- Implemented batched/resumable message protocol:
+  - `BEGIN_TILE_PRECACHE`: `{ areaId }` → reset the job state for an area before starting/resuming.
+  - `PRECACHE_TILE_BATCH`: `{ areaId, batchId, urls, concurrency?, base }` (400 URLs per page-driven batch) → open `TILE_CACHE_NAME`, fetch each URL if not already cached (6 concurrent, max 12), `cache.put(url, response.clone())` when `ok`/`opaque`; report throttled `TILE_PRECACHE_PROGRESS` (every ~25 tiles or ~400 ms) and a `TILE_PRECACHE_BATCH_RESULT` reply (`succeeded`, `failed`, `bytes`, `cancelled`, `quotaExceeded`). `QuotaExceededError` on `cache.put`/open sets a quota flag and stops the batch early.
+  - `CANCEL_TILE_PRECACHE`: marks the area job cancelled between/within batches.
+  - `DELETE_TILE_CACHE_URLS`: `{ urls }` batches (chunked client messages, parallel deletion with concurrency 32; client computes URLs to remove = URLs of the deleted area minus URLs still needed by other saved areas).
+  - `GET_TILE_CACHE_STATS` → approximate entries count / estimate for UI.
+- The page orchestrator (`lib/offline-area-jobs.ts`) awaits each batch, persists `downloaded_tiles`/`download_cursor`/`download_state` in IndexedDB after each batch, keeps partial tiles on interruption, and resumes from the saved cursor (SW skips already-cached tiles).
+- No change to tile request handling (`handleTileRequest` is already cache-first, so pre-cached tiles work offline, and `overzoomCachedTile` zooms beyond saved max zoom); cache name stays `dengler-map-tiles-v2`.
 
 ### 5.3 UI + storage
-- IDB store `offline_areas` in `dengler_offline_v1` (version 2): `{ id, label, styleId, bounds, minZoom, maxZoom, tileCount, urlTemplate, created_at }`.
+- IDB store `offline_areas` in `dengler_offline_v1` (version 2): `{ id, label, styleId, bounds, minZoom, maxZoom, tileCount, urlTemplate, created_at, updated_at?, downloaded_tiles?, download_cursor?, download_state? }`.
 - Button "Save offline map" in map toolbar / sidebar offline sheet opens `OfflineMapDialog`:
-  - Shows current map bounds (from `onViewChange`/`mainMapViewRef`), style name, zoom range sliders, tile estimate, warning if over cap or if provider tile URL is not configured.
-  - Download → postMessage `PRECACHE_TILES` with enumerated URLs → progress bar driven by `navigator.serviceWorker` message events → save area record on success (even partial success with count).
-  - Saved areas list with "Center map", "Update", "Delete" (delete removes tile URLs not shared by other areas + area record).
+  - Shows current map bounds (from `onViewChange`/`mainMapViewRef`), style name, editable area name auto-filled from the map center (offline province/coordinate fallback + debounced locality reverse geocode; manual text never overwritten, with "Use suggested name" action), and a collapsible embedded flat map picker (pan/zoom updates bounds/name; tap recenters keeping span; "Use current view" resets).
+  - Zoom range sliders (full z6–17 range, max 12 levels), tile count vs 25,000 cap, size estimate, warning if over cap or provider tile URL unavailable, storage quota precheck (`navigator.storage.estimate()`) + storage warning + explicit confirmation for large selections (> 10,000 tiles or 200 MB).
+  - Download → page-driven batches (`PRECACHE_TILE_BATCH`) with persisted cursor/progress, throttled progress UI, pause/resume/stop, early stop on `QuotaExceededError`; saved area record updated per batch.
+  - Saved areas list with paused/partial state + "Resume download", "Center map", "Update", "Delete" (batched cache deletion only removes tile URLs not shared by other areas + area record).
   - Offline banner/pill can show "Offline map: N area(s)".
 - Optional stretch: when creating a user checkpoint online, offer a small one-tap "Save map around this checkpoint" (e.g. ~200 m radius, z 14–16, ≤ ~60 tiles) so personal checkpoints automatically have offline tiles around them.
 
