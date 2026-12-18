@@ -15,7 +15,14 @@ import {
 } from "@/lib/firebase"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
@@ -25,15 +32,23 @@ export function LoginPage() {
   const qc = useQueryClient()
   const [mode, setMode] = useState<"login" | "register">("login")
   const [displayName, setDisplayName] = useState("")
-  const [email, setEmail] = useState(import.meta.env.DEV ? "admin@dengler.app" : "")
-  const [password, setPassword] = useState(import.meta.env.DEV ? "Admin123!ChangeMe" : "")
+  const [email, setEmail] = useState(
+    import.meta.env.DEV ? "admin@dengler.app" : ""
+  )
+  const [password, setPassword] = useState(
+    import.meta.env.DEV ? "Admin123!ChangeMe" : ""
+  )
   const [phone, setPhone] = useState("")
   const [otp, setOtp] = useState("")
-  const [phoneConfirm, setPhoneConfirm] = useState<ConfirmationResult | null>(null)
+  const [phoneConfirm, setPhoneConfirm] = useState<ConfirmationResult | null>(
+    null
+  )
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [socialLoading, setSocialLoading] = useState<"google" | "phone" | "guest" | null>(null)
+  const [socialLoading, setSocialLoading] = useState<
+    "google" | "phone" | "guest" | null
+  >(null)
 
   const resetPhoneState = () => {
     clearPhoneRecaptcha()
@@ -50,7 +65,10 @@ export function LoginPage() {
     try {
       const res = await api.login(email, password)
       qc.setQueryData(queryKeys.me, res.user)
-      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+      if (
+        res.user.role === "USER_ROLE_ADMIN" ||
+        res.user.role === "USER_ROLE_APPROVER"
+      ) {
         await navigate({ to: "/admin/approvals" })
       } else {
         await navigate({ to: "/" })
@@ -95,7 +113,10 @@ export function LoginPage() {
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
       resetPhoneState()
-      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+      if (
+        res.user.role === "USER_ROLE_ADMIN" ||
+        res.user.role === "USER_ROLE_APPROVER"
+      ) {
         await navigate({ to: "/admin/approvals" })
       } else {
         await navigate({ to: "/" })
@@ -115,7 +136,10 @@ export function LoginPage() {
       if (!idToken) return // Redirect flow started smoothly
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
-      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+      if (
+        res.user.role === "USER_ROLE_ADMIN" ||
+        res.user.role === "USER_ROLE_APPROVER"
+      ) {
         await navigate({ to: "/admin/approvals" })
       } else {
         await navigate({ to: "/" })
@@ -158,7 +182,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-muted/30 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
+    <div className="flex min-h-dvh items-center justify-center bg-muted/30 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="space-y-2 text-center">
           <img
@@ -168,7 +192,8 @@ export function LoginPage() {
           />
           <CardTitle className="text-xl">Dengler Reviewer & Admin</CardTitle>
           <CardDescription>
-            Sign in with your authorized <code>APPROVER</code> or <code>ADMIN</code> account to manage safety checkpoints.
+            Sign in with your authorized <code>APPROVER</code> or{" "}
+            <code>ADMIN</code> account to manage safety checkpoints.
           </CardDescription>
         </CardHeader>
 
@@ -188,7 +213,9 @@ export function LoginPage() {
                   setMode("login")
                 }}
                 className={`rounded-lg py-1.5 text-xs font-medium transition ${
-                  mode === "login" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  mode === "login"
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Sign In
@@ -201,7 +228,9 @@ export function LoginPage() {
                   setMode("register")
                 }}
                 className={`rounded-lg py-1.5 text-xs font-medium transition ${
-                  mode === "register" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  mode === "register"
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 Create Account
@@ -210,16 +239,21 @@ export function LoginPage() {
             {mode === "register" ? (
               <div className="space-y-3">
                 <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                  New accounts must be verified with a Google account or personal phone number (SMS OTP).
+                  New accounts must be verified with a Google account or
+                  personal phone number (SMS OTP).
                 </p>
                 <Button
                   type="button"
                   className="w-full"
-                  disabled={loading || socialLoading !== null || !isFirebaseConfigured}
+                  disabled={
+                    loading || socialLoading !== null || !isFirebaseConfigured
+                  }
                   onClick={handleGoogleSignIn}
                 >
                   <ShieldCheck className="mr-1.5 size-4" />
-                  {socialLoading === "google" ? "Connecting to Google..." : "Verify with Google Account"}
+                  {socialLoading === "google"
+                    ? "Connecting to Google..."
+                    : "Verify with Google Account"}
                 </Button>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Separator className="flex-1" />
@@ -251,17 +285,27 @@ export function LoginPage() {
                       type="button"
                       variant="outline"
                       className="w-full"
-                      disabled={loading || socialLoading !== null || !isFirebaseConfigured || !phone.trim()}
+                      disabled={
+                        loading ||
+                        socialLoading !== null ||
+                        !isFirebaseConfigured ||
+                        !phone.trim()
+                      }
                       onClick={handleSendOtp}
                     >
                       <Phone className="mr-1.5 size-4" />
-                      {socialLoading === "phone" ? "Sending OTP..." : "Send SMS OTP Code"}
+                      {socialLoading === "phone"
+                        ? "Sending OTP..."
+                        : "Send SMS OTP Code"}
                     </Button>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
                     <p className="text-xs text-muted-foreground">
-                      SMS code sent to <span className="font-semibold text-foreground">{otpSentTo}</span>
+                      SMS code sent to{" "}
+                      <span className="font-semibold text-foreground">
+                        {otpSentTo}
+                      </span>
                     </p>
                     <div className="space-y-1.5">
                       <Label htmlFor="reg-otp">6-Digit OTP Code</Label>
@@ -270,18 +314,24 @@ export function LoginPage() {
                         inputMode="numeric"
                         maxLength={6}
                         value={otp}
-                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                        onChange={(e) =>
+                          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
                         placeholder="Enter 6-digit code"
                       />
                     </div>
                     <Button
                       type="button"
                       className="w-full"
-                      disabled={loading || socialLoading !== null || otp.length < 6}
+                      disabled={
+                        loading || socialLoading !== null || otp.length < 6
+                      }
                       onClick={handleVerifyOtp}
                     >
                       <ShieldCheck className="mr-1.5 size-4" />
-                      {socialLoading === "phone" ? "Verifying..." : "Verify & Create Account"}
+                      {socialLoading === "phone"
+                        ? "Verifying..."
+                        : "Verify & Create Account"}
                     </Button>
                     <Button
                       type="button"
@@ -320,7 +370,8 @@ export function LoginPage() {
                   />
                 </div>
                 <p className="rounded-2xl bg-muted/60 p-3 text-xs text-muted-foreground">
-                  Local seed accounts: <code>admin@dengler.app</code> (ADMIN) or <code>ranger@dengler.app</code> (APPROVER).
+                  Local seed accounts: <code>admin@dengler.app</code> (ADMIN) or{" "}
+                  <code>ranger@dengler.app</code> (APPROVER).
                 </p>
               </>
             )}
@@ -328,7 +379,11 @@ export function LoginPage() {
 
           <CardFooter className="flex flex-col gap-2">
             {mode === "login" && (
-              <Button type="submit" className="w-full" disabled={loading || socialLoading !== null}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={loading || socialLoading !== null}
+              >
                 <Lock className="mr-1.5 size-4" />
                 {loading ? "Please wait..." : "Sign In"}
               </Button>
@@ -341,7 +396,9 @@ export function LoginPage() {
               onClick={handleGuestSignIn}
             >
               <Users className="mr-1.5 size-4" />
-              {socialLoading === "guest" ? "Entering as Guest..." : "Continue as Guest"}
+              {socialLoading === "guest"
+                ? "Entering as Guest..."
+                : "Continue as Guest"}
             </Button>
             {mode === "login" && isFirebaseConfigured && (
               <>
@@ -357,7 +414,9 @@ export function LoginPage() {
                   disabled={loading || socialLoading !== null}
                   onClick={handleGoogleSignIn}
                 >
-                  {socialLoading === "google" ? "Connecting to Google..." : "Continue with Google"}
+                  {socialLoading === "google"
+                    ? "Connecting to Google..."
+                    : "Continue with Google"}
                 </Button>
               </>
             )}

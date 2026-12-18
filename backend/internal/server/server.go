@@ -28,6 +28,7 @@ import (
 	"github.com/dengler/backend/internal/popularity"
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/submission"
+	"github.com/dengler/backend/internal/usercheckpoint"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -37,18 +38,22 @@ import (
 )
 
 type Dependencies struct {
-	Config       config.Config
-	Logger       *slog.Logger
-	AuthSvc      *auth.Service
-	CheckpointSvc *checkpoint.Service
-	SafetyZoneSvc *safetyzone.Service
-	SubmissionSvc *submission.Service
-	BookmarkRepo   bookmark.Repository
-	CommentRepo    comment.Repository
-	PopularityRepo popularity.Repository
-	MediaStorage   media.MediaStorage
-	MediaHandler http.Handler
-	ReadyCheck   func(ctx context.Context) error
+	Config             config.Config
+	Logger             *slog.Logger
+	AuthSvc            *auth.Service
+	CheckpointSvc      *checkpoint.Service
+	SafetyZoneSvc      *safetyzone.Service
+	SubmissionSvc      *submission.Service
+	BookmarkRepo       bookmark.Repository
+	UserCheckpointRepo usercheckpoint.Repository
+	CommentRepo        comment.Repository
+	PopularityRepo     popularity.Repository
+	MediaStorage       media.MediaStorage
+	MediaHandler       http.Handler
+	ReadyCheck         func(ctx context.Context) error
+	// AuthVerifier reports how Firebase/Google ID tokens are verified
+	// (e.g. "firebase-emulator", "firebase-admin", "google", "unconfigured").
+	AuthVerifier string
 }
 
 // App bundles the gRPC server and loopback gRPC-Gateway HTTP server.
@@ -81,6 +86,11 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	denglerv1.RegisterSubmissionServiceServer(grpcServer, submission.NewHandler(deps.SubmissionSvc))
 	denglerv1.RegisterMapServiceServer(grpcServer, mapbundle.NewHandler(deps.CheckpointSvc, deps.SafetyZoneSvc))
 	denglerv1.RegisterBookmarkServiceServer(grpcServer, bookmark.NewHandler(deps.BookmarkRepo))
+	ucRepo := deps.UserCheckpointRepo
+	if ucRepo == nil {
+		ucRepo = usercheckpoint.NewMemoryRepository()
+	}
+	denglerv1.RegisterUserCheckpointServiceServer(grpcServer, usercheckpoint.NewHandler(usercheckpoint.NewService(ucRepo)))
 
 	grpcLis, err := net.Listen("tcp", deps.Config.GRPCAddr)
 	if err != nil {
@@ -164,11 +174,18 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	if err := denglerv1.RegisterBookmarkServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
 		return nil, fmt.Errorf("register bookmark gateway: %w", err)
 	}
+	if err := denglerv1.RegisterUserCheckpointServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register user checkpoint gateway: %w", err)
+	}
 
 	rootMux := http.NewServeMux()
 	rootMux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		payload := struct {
+			Status       string `json:"status"`
+			AuthVerifier string `json:"auth_verifier,omitempty"`
+		}{Status: "ok", AuthVerifier: deps.AuthVerifier}
+		_ = json.NewEncoder(w).Encode(payload)
 	})
 	rootMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		if deps.ReadyCheck != nil {
@@ -284,7 +301,7 @@ func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.H
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
 				w.Header().Set("Access-Control-Expose-Headers", "ETag, Cache-Control")
 			}

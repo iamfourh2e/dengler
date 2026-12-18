@@ -1,8 +1,21 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CheckCircle2, ChevronLeft, ChevronRight, Eye, ShieldCheck, Sparkles, Users, XCircle } from "lucide-react"
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  XCircle,
+} from "lucide-react"
 import { API_BASE, api } from "@/api/client"
-import { useApproveSubmission, useRejectSubmission, useSubmissions } from "@/api/queries"
+import {
+  useApproveSubmission,
+  useRejectSubmission,
+  useSubmissions,
+} from "@/api/queries"
 import {
   CATEGORIES,
   PROVINCES,
@@ -29,7 +42,13 @@ import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import {
   Dialog,
   DialogContent,
@@ -96,7 +115,9 @@ export function ApprovalsPage() {
   const qc = useQueryClient()
   const { locale } = useLocale()
   const isKm = locale === "km"
-  const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "ALL">("ALL")
+  const [statusFilter, setStatusFilter] = useState<SubmissionStatus | "ALL">(
+    "ALL"
+  )
   const [typeFilter, setTypeFilter] = useState<SubmissionType | "ALL">("ALL")
   const [provinceFilter, setProvinceFilter] = useState<Province | "ALL">("ALL")
   const [pageSize, setPageSize] = useState<number>(25)
@@ -129,13 +150,19 @@ export function ApprovalsPage() {
 
   const [reviewing, setReviewing] = useState<Submission | null>(null)
   const [reviewNote, setReviewNote] = useState("")
-  const [trustLevel, setTrustLevel] = useState<TrustLevel>("TRUST_LEVEL_COMMUNITY_REPORTED")
+  const [trustLevel, setTrustLevel] = useState<TrustLevel>(
+    "TRUST_LEVEL_COMMUNITY_REPORTED"
+  )
 
   // Editable checkpoint/zone fields pre-populated from submission payload
   const [editNameEn, setEditNameEn] = useState("")
   const [editNameKm, setEditNameKm] = useState("")
-  const [editCategory, setEditCategory] = useState<CheckpointCategory>("CHECKPOINT_CATEGORY_ATTRACTION")
-  const [editSafety, setEditSafety] = useState<SafetyLevel>("SAFETY_LEVEL_CAUTION")
+  const [editCategory, setEditCategory] = useState<CheckpointCategory>(
+    "CHECKPOINT_CATEGORY_ATTRACTION"
+  )
+  const [editSafety, setEditSafety] = useState<SafetyLevel>(
+    "SAFETY_LEVEL_CAUTION"
+  )
   const [editSummaryEn, setEditSummaryEn] = useState("")
   const [editNotesEn, setEditNotesEn] = useState("")
   const [editFacebook, setEditFacebook] = useState("")
@@ -178,17 +205,22 @@ export function ApprovalsPage() {
     setEditFacilities(sub.payload?.facilities ?? [])
     setEditSignal({
       smart: sub.payload?.signal_coverage?.smart ?? "SIGNAL_STRENGTH_NONE",
-      cellcard: sub.payload?.signal_coverage?.cellcard ?? "SIGNAL_STRENGTH_NONE",
+      cellcard:
+        sub.payload?.signal_coverage?.cellcard ?? "SIGNAL_STRENGTH_NONE",
       metfone: sub.payload?.signal_coverage?.metfone ?? "SIGNAL_STRENGTH_NONE",
     })
   }
 
   const toggleAccess = (val: AccessType) => {
-    setEditAccess((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]))
+    setEditAccess((prev) =>
+      prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]
+    )
   }
 
   const toggleFacility = (val: Facility) => {
-    setEditFacilities((prev) => (prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]))
+    setEditFacilities((prev) =>
+      prev.includes(val) ? prev.filter((x) => x !== val) : [...prev, val]
+    )
   }
 
   const handleApprove = async () => {
@@ -268,7 +300,9 @@ export function ApprovalsPage() {
       ])
       setReviewing(null)
     } catch (err) {
-      setReviewError(err instanceof Error ? err.message : "Failed to save changes")
+      setReviewError(
+        err instanceof Error ? err.message : "Failed to save changes"
+      )
     } finally {
       setSavingLive(false)
     }
@@ -319,7 +353,8 @@ export function ApprovalsPage() {
             className="gap-1.5"
           >
             <Sparkles className="size-3.5" />
-            {isKm ? "អនុម័តស្វ័យប្រវត្តិ" : "Auto-Approve"}: {autoApproveEnabled ? "ON" : "OFF"}
+            {isKm ? "អនុម័តស្វ័យប្រវត្តិ" : "Auto-Approve"}:{" "}
+            {autoApproveEnabled ? "ON" : "OFF"}
           </Button>
           <Select
             value={statusFilter}
@@ -332,10 +367,18 @@ export function ApprovalsPage() {
               <SelectValue>{STATUS_LABELS[statusFilter]}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">{isKm ? "សំណើទាំងអស់" : "All Requests"}</SelectItem>
-              <SelectItem value="SUBMISSION_STATUS_PENDING">{isKm ? "រង់ចាំត្រួតពិនិត្យ" : "Pending Review"}</SelectItem>
-              <SelectItem value="SUBMISSION_STATUS_APPROVED">{isKm ? "បានអនុម័ត" : "Approved"}</SelectItem>
-              <SelectItem value="SUBMISSION_STATUS_REJECTED">{isKm ? "បានបដិសេធ" : "Rejected"}</SelectItem>
+              <SelectItem value="ALL">
+                {isKm ? "សំណើទាំងអស់" : "All Requests"}
+              </SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_PENDING">
+                {isKm ? "រង់ចាំត្រួតពិនិត្យ" : "Pending Review"}
+              </SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_APPROVED">
+                {isKm ? "បានអនុម័ត" : "Approved"}
+              </SelectItem>
+              <SelectItem value="SUBMISSION_STATUS_REJECTED">
+                {isKm ? "បានបដិសេធ" : "Rejected"}
+              </SelectItem>
             </SelectContent>
           </Select>
 
@@ -356,10 +399,18 @@ export function ApprovalsPage() {
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">{isKm ? "គ្រប់ប្រភេទសំណើ" : "All Types"}</SelectItem>
-              <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">{isKm ? "ទីតាំងថ្មី" : "New Checkpoint"}</SelectItem>
-              <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">{isKm ? "កែប្រែទីតាំង" : "Update Checkpoint"}</SelectItem>
-              <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">{isKm ? "តំបន់សុវត្ថិភាពថ្មី" : "New Safety Zone"}</SelectItem>
+              <SelectItem value="ALL">
+                {isKm ? "គ្រប់ប្រភេទសំណើ" : "All Types"}
+              </SelectItem>
+              <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">
+                {isKm ? "ទីតាំងថ្មី" : "New Checkpoint"}
+              </SelectItem>
+              <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">
+                {isKm ? "កែប្រែទីតាំង" : "Update Checkpoint"}
+              </SelectItem>
+              <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">
+                {isKm ? "តំបន់សុវត្ថិភាពថ្មី" : "New Safety Zone"}
+              </SelectItem>
             </SelectContent>
           </Select>
 
@@ -377,13 +428,21 @@ export function ApprovalsPage() {
                     ? "គ្រប់ខេត្ត/រាជធានី"
                     : "All Provinces"
                   : (() => {
-                      const p = PROVINCES.find((x) => x.value === provinceFilter)
-                      return p ? (isKm ? p.km : p.label) : formatEnumLabel(provinceFilter)
+                      const p = PROVINCES.find(
+                        (x) => x.value === provinceFilter
+                      )
+                      return p
+                        ? isKm
+                          ? p.km
+                          : p.label
+                        : formatEnumLabel(provinceFilter)
                     })()}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">{isKm ? "គ្រប់ខេត្ត/រាជធានី" : "All Provinces"}</SelectItem>
+              <SelectItem value="ALL">
+                {isKm ? "គ្រប់ខេត្ត/រាជធានី" : "All Provinces"}
+              </SelectItem>
               {PROVINCES.map((p) => (
                 <SelectItem key={p.value} value={p.value}>
                   {isKm ? p.km : p.label}
@@ -398,12 +457,15 @@ export function ApprovalsPage() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">
-              {isKm ? "សំណើដែលទទួលបាន" : "Incoming Submissions"} ({submissions.length}
+              {isKm ? "សំណើដែលទទួលបាន" : "Incoming Submissions"} (
+              {submissions.length}
               {nextPageToken ? "+" : ""})
             </CardTitle>
             <CardDescription>
               {isKm
-                ? "ទំព័រទី " + pageNumber + " · ប្រើ Cursor Pagination ដើម្បីគ្រប់គ្រងទិន្នន័យរាប់លានបានលឿន។"
+                ? "ទំព័រទី " +
+                  pageNumber +
+                  " · ប្រើ Cursor Pagination ដើម្បីគ្រប់គ្រងទិន្នន័យរាប់លានបានលឿន។"
                 : `Page ${pageNumber} · Keyset cursor pagination keeps queries fast even at 1,000,000+ records.`}
             </CardDescription>
           </div>
@@ -438,44 +500,66 @@ export function ApprovalsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>{isKm ? "ប្រភេទ" : "Type"}</TableHead>
-                  <TableHead>{isKm ? "ឈ្មោះទីតាំង / តំបន់" : "Proposed Name / Area"}</TableHead>
+                  <TableHead>
+                    {isKm ? "ឈ្មោះទីតាំង / តំបន់" : "Proposed Name / Area"}
+                  </TableHead>
                   <TableHead>{isKm ? "ខេត្ត/រាជធានី" : "Province"}</TableHead>
                   <TableHead>{isKm ? "សុវត្ថិភាព" : "Safety"}</TableHead>
                   <TableHead>{isKm ? "អ្នកស្នើ" : "Submitter"}</TableHead>
                   <TableHead>{isKm ? "ស្ថានភាព" : "Status"}</TableHead>
-                  <TableHead className="text-right">{isKm ? "សកម្មភាព" : "Action"}</TableHead>
+                  <TableHead className="text-right">
+                    {isKm ? "សកម្មភាព" : "Action"}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {submissions.map((sub) => (
                   <TableRow key={sub.id}>
                     <TableCell className="whitespace-nowrap">
-                      <Badge variant="outline">{formatEnumLabel(sub.type)}</Badge>
+                      <Badge variant="outline">
+                        {formatEnumLabel(sub.type)}
+                      </Badge>
                     </TableCell>
-                    <TableCell className="max-w-[200px] truncate font-medium">
+                    <TableCell className="max-w-50 truncate font-medium">
                       <span className="inline-flex items-center gap-1.5">
                         {sub.payload?.category && (
-                          <CategoryPinIcon category={sub.payload.category} size={16} />
+                          <CategoryPinIcon
+                            category={sub.payload.category}
+                            size={16}
+                          />
                         )}
-                        <span className="truncate">{sub.payload?.name?.en || "(Safety Update)"}</span>
+                        <span className="truncate">
+                          {sub.payload?.name?.en || "(Safety Update)"}
+                        </span>
                       </span>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {(() => {
-                        const p = PROVINCES.find((x) => x.value === sub.province)
-                        return p ? (isKm ? p.km : p.label) : formatEnumLabel(sub.province)
+                        const p = PROVINCES.find(
+                          (x) => x.value === sub.province
+                        )
+                        return p
+                          ? isKm
+                            ? p.km
+                            : p.label
+                          : formatEnumLabel(sub.province)
                       })()}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {sub.payload?.safety_level ? (
-                        <SafetyBadge level={sub.payload.safety_level} locale={locale} />
+                        <SafetyBadge
+                          level={sub.payload.safety_level}
+                          locale={locale}
+                        />
                       ) : (
                         "—"
                       )}
                     </TableCell>
-                    <TableCell className="max-w-[180px] truncate text-xs text-muted-foreground">
+                    <TableCell className="max-w-45 truncate text-xs text-muted-foreground">
                       {sub.submitter?.name || "Anonymous"}
-                      {sub.submitter?.contact ? ` · ${sub.submitter.contact}` : ""}
+                      {sub.submitter?.contact
+                        ? ` · ${sub.submitter.contact}`
+                        : ""}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <Badge
@@ -491,7 +575,11 @@ export function ApprovalsPage() {
                       </Badge>
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
-                      <Button size="sm" variant="outline" onClick={() => openReview(sub)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => openReview(sub)}
+                      >
                         <Eye className="mr-1.5 size-3.5" />
                         {isKm ? "ពិនិត្យ" : "Review"}
                       </Button>
@@ -500,8 +588,13 @@ export function ApprovalsPage() {
                 ))}
                 {!isLoading && submissions.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                      {isKm ? "មិនមានសំណើនៅក្នុងជួរនេះទេ។" : "No submissions in this queue."}
+                    <TableCell
+                      colSpan={7}
+                      className="py-10 text-center text-muted-foreground"
+                    >
+                      {isKm
+                        ? "មិនមានសំណើនៅក្នុងជួរនេះទេ។"
+                        : "No submissions in this queue."}
                     </TableCell>
                   </TableRow>
                 )}
@@ -521,7 +614,11 @@ export function ApprovalsPage() {
                 size="sm"
                 variant="outline"
                 disabled={pageNumber <= 1 || isFetching}
-                onClick={() => setTokenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))}
+                onClick={() =>
+                  setTokenStack((prev) =>
+                    prev.length > 1 ? prev.slice(0, -1) : prev
+                  )
+                }
               >
                 <ChevronLeft className="mr-1 size-3.5" />
                 {isKm ? "មុន" : "Previous"}
@@ -532,7 +629,8 @@ export function ApprovalsPage() {
                 variant="outline"
                 disabled={!nextPageToken || isFetching}
                 onClick={() => {
-                  if (nextPageToken) setTokenStack((prev) => [...prev, nextPageToken])
+                  if (nextPageToken)
+                    setTokenStack((prev) => [...prev, nextPageToken])
                 }}
               >
                 {isKm ? "បន្ទាប់" : "Next"}
@@ -543,46 +641,60 @@ export function ApprovalsPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={!!reviewing} onOpenChange={(open) => !open && setReviewing(null)}>
+      <Dialog
+        open={!!reviewing}
+        onOpenChange={(open) => !open && setReviewing(null)}
+      >
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
           {reviewing && (
             <>
               <DialogHeader>
                 <DialogTitle>Review & Edit Submission</DialogTitle>
                 <DialogDescription>
-                  {formatEnumLabel(reviewing.type)} · {formatEnumLabel(reviewing.province)} · Submitted by{" "}
+                  {formatEnumLabel(reviewing.type)} ·{" "}
+                  {formatEnumLabel(reviewing.province)} · Submitted by{" "}
                   {reviewing.submitter?.name || "Anonymous"}
-                  {reviewing.submitter?.contact ? ` (${reviewing.submitter.contact})` : ""}
+                  {reviewing.submitter?.contact
+                    ? ` (${reviewing.submitter.contact})`
+                    : ""}
                 </DialogDescription>
               </DialogHeader>
 
               <div className="space-y-4">
                 {reviewError && (
                   <Alert variant="destructive" className="rounded-2xl">
-                    <AlertDescription className="text-xs">{reviewError}</AlertDescription>
+                    <AlertDescription className="text-xs">
+                      {reviewError}
+                    </AlertDescription>
                   </Alert>
                 )}
                 {reviewing.submitter?.note && (
                   <div className="rounded-2xl bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
-                    <strong>Submitter note:</strong> “{reviewing.submitter.note}”
+                    <strong>Submitter note:</strong> “{reviewing.submitter.note}
+                    ”
                   </div>
                 )}
 
-                {reviewing.payload?.photos && reviewing.payload.photos.length > 0 && (
-                  <div className="space-y-1.5">
-                    <Label>Submitted Photo Evidence</Label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {reviewing.payload.photos.map((ph, idx) => (
-                        <img
-                          key={idx}
-                          src={ph.url.startsWith("http") ? ph.url : `${API_BASE}${ph.url}`}
-                          alt={ph.caption?.en || "Submitted evidence"}
-                          className="h-32 w-full rounded-2xl border object-cover"
-                        />
-                      ))}
+                {reviewing.payload?.photos &&
+                  reviewing.payload.photos.length > 0 && (
+                    <div className="space-y-1.5">
+                      <Label>Submitted Photo Evidence</Label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {reviewing.payload.photos.map((ph, idx) => (
+                          <img
+                            key={idx}
+                            src={
+                              ph.url.startsWith("http")
+                                ? ph.url
+                                : `${API_BASE}${ph.url}`
+                            }
+                            alt={ph.caption?.en || "Submitted evidence"}
+                            className="h-32 w-full rounded-2xl border object-cover"
+                          />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
                 {/* Editable Checkpoint / Zone Fields */}
                 <div className="grid grid-cols-2 gap-3">
@@ -611,13 +723,19 @@ export function ApprovalsPage() {
                       <Select
                         disabled={!canEdit}
                         value={editCategory}
-                        onValueChange={(v) => v && setEditCategory(v as CheckpointCategory)}
+                        onValueChange={(v) =>
+                          v && setEditCategory(v as CheckpointCategory)
+                        }
                       >
                         <SelectTrigger className="w-full">
                           <SelectValue>
                             <span className="inline-flex items-center gap-2">
-                              <CategoryPinIcon category={editCategory} size={16} />
-                              {CATEGORIES.find((c) => c.value === editCategory)?.label ?? formatEnumLabel(editCategory)}
+                              <CategoryPinIcon
+                                category={editCategory}
+                                size={16}
+                              />
+                              {CATEGORIES.find((c) => c.value === editCategory)
+                                ?.label ?? formatEnumLabel(editCategory)}
                             </span>
                           </SelectValue>
                         </SelectTrigger>
@@ -640,15 +758,21 @@ export function ApprovalsPage() {
                     <Select
                       disabled={!canEdit}
                       value={editSafety}
-                      onValueChange={(v) => v && setEditSafety(v as SafetyLevel)}
+                      onValueChange={(v) =>
+                        v && setEditSafety(v as SafetyLevel)
+                      }
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue>{SAFETY_LABELS[editSafety]}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
-                        <SelectItem value="SAFETY_LEVEL_CAUTION">Caution</SelectItem>
-                        <SelectItem value="SAFETY_LEVEL_RESTRICTED">Restricted</SelectItem>
+                        <SelectItem value="SAFETY_LEVEL_CAUTION">
+                          Caution
+                        </SelectItem>
+                        <SelectItem value="SAFETY_LEVEL_RESTRICTED">
+                          Restricted
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -724,7 +848,11 @@ export function ApprovalsPage() {
                             type="button"
                             size="sm"
                             disabled={!canEdit}
-                            variant={editAccess.includes(opt.value) ? "default" : "outline"}
+                            variant={
+                              editAccess.includes(opt.value)
+                                ? "default"
+                                : "outline"
+                            }
                             onClick={() => toggleAccess(opt.value)}
                           >
                             {opt.label}
@@ -741,7 +869,11 @@ export function ApprovalsPage() {
                             type="button"
                             size="sm"
                             disabled={!canEdit}
-                            variant={editFacilities.includes(opt.value) ? "default" : "outline"}
+                            variant={
+                              editFacilities.includes(opt.value)
+                                ? "default"
+                                : "outline"
+                            }
                             onClick={() => toggleFacility(opt.value)}
                           >
                             {opt.label}
@@ -764,7 +896,9 @@ export function ApprovalsPage() {
                 {editLocation && (
                   <div className="space-y-1.5">
                     <Label>
-                      Satellite &amp; Terrain Verification ({editLocation.lat.toFixed(5)}, {editLocation.lng.toFixed(5)})
+                      Satellite &amp; Terrain Verification (
+                      {editLocation.lat.toFixed(5)},{" "}
+                      {editLocation.lng.toFixed(5)})
                       {canEdit ? " — click map to adjust pin" : ""}
                     </Label>
                     <div className="h-52 overflow-hidden rounded-2xl border">
@@ -790,7 +924,10 @@ export function ApprovalsPage() {
                       <Select
                         value={trustLevel}
                         onValueChange={(v) =>
-                          setTrustLevel((v ?? "TRUST_LEVEL_COMMUNITY_REPORTED") as TrustLevel)
+                          setTrustLevel(
+                            (v ??
+                              "TRUST_LEVEL_COMMUNITY_REPORTED") as TrustLevel
+                          )
                         }
                       >
                         <SelectTrigger className="w-full">
@@ -799,12 +936,14 @@ export function ApprovalsPage() {
                         <SelectContent>
                           <SelectItem value="TRUST_LEVEL_COMMUNITY_REPORTED">
                             <span className="inline-flex items-center gap-1.5">
-                              <Users className="size-3.5 text-blue-600" /> Community Reported
+                              <Users className="size-3.5 text-blue-600" />{" "}
+                              Community Reported
                             </span>
                           </SelectItem>
                           <SelectItem value="TRUST_LEVEL_VERIFIED">
                             <span className="inline-flex items-center gap-1.5">
-                              <ShieldCheck className="size-3.5 text-emerald-600" /> Officially Verified
+                              <ShieldCheck className="size-3.5 text-emerald-600" />{" "}
+                              Officially Verified
                             </span>
                           </SelectItem>
                         </SelectContent>
@@ -834,18 +973,27 @@ export function ApprovalsPage() {
                       <XCircle className="mr-1.5 size-4" />
                       Reject
                     </Button>
-                    <Button disabled={approveMut.isPending} onClick={handleApprove}>
+                    <Button
+                      disabled={approveMut.isPending}
+                      onClick={handleApprove}
+                    >
                       <CheckCircle2 className="mr-1.5 size-4" />
                       Approve & Publish
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button variant="outline" onClick={() => setReviewing(null)}>
+                    <Button
+                      variant="outline"
+                      onClick={() => setReviewing(null)}
+                    >
                       Close
                     </Button>
                     {canEditLive && (
-                      <Button disabled={savingLive || !editNameEn.trim()} onClick={handleSaveApprovedCheckpoint}>
+                      <Button
+                        disabled={savingLive || !editNameEn.trim()}
+                        onClick={handleSaveApprovedCheckpoint}
+                      >
                         <CheckCircle2 className="mr-1.5 size-4" />
                         {savingLive ? "Saving..." : "Save Changes to Live Map"}
                       </Button>

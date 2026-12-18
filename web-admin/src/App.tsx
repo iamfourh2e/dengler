@@ -61,13 +61,17 @@ export function App() {
         queryClient.setQueryData(queryKeys.me, res.user)
         if (result.intent === "login") {
           const dest =
-            res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER"
+            res.user.role === "USER_ROLE_ADMIN" ||
+            res.user.role === "USER_ROLE_APPROVER"
               ? "/admin/approvals"
               : "/"
           await router.navigate({ to: dest })
         }
       } catch (err) {
-        console.error("Failed to complete Google redirect sign-in with backend:", err)
+        console.error(
+          "Failed to complete Google redirect sign-in with backend:",
+          err
+        )
       }
     })()
     return () => {

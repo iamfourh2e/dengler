@@ -24,7 +24,10 @@ export default defineConfig({
           groups: [
             { name: "maplibre", test: /node_modules\/maplibre-gl/ },
             { name: "firebase", test: /node_modules\/(@firebase|firebase)/ },
-            { name: "react-vendor", test: /node_modules\/(react|react-dom|@tanstack)/ },
+            {
+              name: "react-vendor",
+              test: /node_modules\/(react|react-dom|@tanstack)/,
+            },
           ],
         },
       },

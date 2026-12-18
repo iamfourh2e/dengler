@@ -20,6 +20,7 @@ import (
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/server"
 	"github.com/dengler/backend/internal/submission"
+	"github.com/dengler/backend/internal/usercheckpoint"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
@@ -57,6 +58,8 @@ func main() {
 
 	authRepo := auth.NewMongoRepository(database)
 	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.FirebaseProjectID, cfg.GoogleClientID, logger)
+	authVerifier := auth.VerifierKind(verifier)
+	logger.Info("auth token verifier configured", "kind", authVerifier)
 	authSvc := auth.NewService(authRepo, cfg.JWTSecret, cfg.JWTExpiry, verifier)
 
 	cpSvc := checkpoint.NewService(checkpoint.NewMongoRepository(database))
@@ -66,22 +69,25 @@ func main() {
 	bmRepo := bookmark.NewMongoRepository(database)
 	cmRepo := comment.NewMongoRepository(database)
 	popRepo := popularity.NewMongoRepository(database)
+	ucRepo := usercheckpoint.NewMongoRepository(database)
 
 	deps := server.Dependencies{
-		Config:         cfg,
-		Logger:         logger,
-		AuthSvc:        authSvc,
-		CheckpointSvc:  cpSvc,
-		SafetyZoneSvc:  szSvc,
-		SubmissionSvc:  subSvc,
-		BookmarkRepo:   bmRepo,
-		CommentRepo:    cmRepo,
-		PopularityRepo: popRepo,
-		MediaStorage:  mediaStorage,
-		MediaHandler:  localMedia.FileServer(),
+		Config:             cfg,
+		Logger:             logger,
+		AuthSvc:            authSvc,
+		CheckpointSvc:      cpSvc,
+		SafetyZoneSvc:      szSvc,
+		SubmissionSvc:      subSvc,
+		BookmarkRepo:       bmRepo,
+		UserCheckpointRepo: ucRepo,
+		CommentRepo:        cmRepo,
+		PopularityRepo:     popRepo,
+		MediaStorage:       mediaStorage,
+		MediaHandler:       localMedia.FileServer(),
 		ReadyCheck: func(c context.Context) error {
 			return mongoClient.Ping(c, readpref.Primary())
 		},
+		AuthVerifier: authVerifier,
 	}
 
 	var app *server.App

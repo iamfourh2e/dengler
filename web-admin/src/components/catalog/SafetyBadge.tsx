@@ -31,7 +31,8 @@ export function SafetyBadge({
       return (
         <Badge className="gap-1 border border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
           <CheckCircle2 className="size-3" />
-          {t(locale, "safe")}{isStale ? ` (${t(locale, "unverified")})` : ""}
+          {t(locale, "safe")}
+          {isStale ? ` (${t(locale, "unverified")})` : ""}
         </Badge>
       )
     case "SAFETY_LEVEL_CAUTION":

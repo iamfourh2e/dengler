@@ -113,8 +113,14 @@ export function EmergencyContactsCard({
   const [showAdminList, setShowAdminList] = useState(false)
   const isKm = locale === "km"
 
-  const provinceObj = province ? PROVINCES.find((p) => p.value === province) : undefined
-  const provinceLabel = provinceObj ? (isKm ? provinceObj.km : provinceObj.label) : undefined
+  const provinceObj = province
+    ? PROVINCES.find((p) => p.value === province)
+    : undefined
+  const provinceLabel = provinceObj
+    ? isKm
+      ? provinceObj.km
+      : provinceObj.label
+    : undefined
 
   const dial = (phone: string) => {
     if (onAction) {
@@ -132,7 +138,9 @@ export function EmergencyContactsCard({
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-xs font-semibold tracking-wide text-emerald-700 dark:text-emerald-300">
               <UserRound className="size-3.5" />
-              {isKm ? "លេខទំនាក់ទំនងម្ចាស់ទីតាំង / អ្នកបង្កើត" : "Place & Creator Contacts"}
+              {isKm
+                ? "លេខទំនាក់ទំនងម្ចាស់ទីតាំង / អ្នកបង្កើត"
+                : "Place & Creator Contacts"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -142,7 +150,9 @@ export function EmergencyContactsCard({
                 className="flex items-center justify-between gap-2 rounded-2xl bg-background/85 px-3 py-2 ring-1 ring-border"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{localize(c.label, locale)}</p>
+                  <p className="truncate text-sm font-semibold">
+                    {localize(c.label, locale)}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     {c.phone} · {formatEnumLabel(c.type)}
                   </p>

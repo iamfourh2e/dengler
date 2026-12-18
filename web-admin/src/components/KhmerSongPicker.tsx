@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react"
-import { CheckCircle2, Link2, Music2, Pencil, Play, Square, Upload, X } from "lucide-react"
+import {
+  CheckCircle2,
+  Link2,
+  Music2,
+  Pencil,
+  Play,
+  Square,
+  Upload,
+  X,
+} from "lucide-react"
 import { api } from "@/api/client"
 import type { Locale } from "@/api/types"
 import { Button } from "@/components/ui/button"
@@ -30,7 +39,9 @@ interface KhmerSongPickerProps {
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024
 
 function formatUploadedTitle(filename: string): string {
-  return filename.replace(/\.(mp3|m4a|wav|ogg|aac|flac)$/i, "").trim() || filename
+  return (
+    filename.replace(/\.(mp3|m4a|wav|ogg|aac|flac)$/i, "").trim() || filename
+  )
 }
 
 export function KhmerSongPicker({
@@ -99,7 +110,10 @@ export function KhmerSongPicker({
     if (!file) return
     setUploadError(null)
     if (file.size > MAX_AUDIO_BYTES) {
-      const msg = locale === "km" ? "ឯកសារ MP3 ធំជាង 50MB" : "Audio file exceeds 50 MB limit"
+      const msg =
+        locale === "km"
+          ? "ឯកសារ MP3 ធំជាង 50MB"
+          : "Audio file exceeds 50 MB limit"
       setUploadError(msg)
       onError?.(msg)
       return
@@ -172,16 +186,23 @@ export function KhmerSongPicker({
                   {(() => {
                     if (showCustom) {
                       if (effectiveTitle) return effectiveTitle
-                      return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
+                      return locale === "km"
+                        ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)"
+                        : "Custom Khmer Song"
                     }
                     if (!value) {
                       return locale === "km"
                         ? "ស្វ័យប្រវត្តិ (រនាតឯក — មន្តស្នេហ៍អង្គរ)"
                         : "Auto (Angkor Roneat)"
                     }
-                    const found = TRAILER_SONG_PRESETS.find((p) => p.id === value)
-                    if (found) return locale === "km" ? found.labelKm : found.labelEn
-                    return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
+                    const found = TRAILER_SONG_PRESETS.find(
+                      (p) => p.id === value
+                    )
+                    if (found)
+                      return locale === "km" ? found.labelKm : found.labelEn
+                    return locale === "km"
+                      ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)"
+                      : "Custom Khmer Song"
                   })()}
                 </span>
               </SelectValue>
@@ -318,7 +339,11 @@ export function KhmerSongPicker({
                 setUploadError(null)
                 const nextUrl = e.target.value
                 const nameToKeep = effectiveTitle.trim()
-                onChange(nameToKeep && nextUrl.trim() ? encodeSongWithTitle(nextUrl, nameToKeep) : nextUrl)
+                onChange(
+                  nameToKeep && nextUrl.trim()
+                    ? encodeSongWithTitle(nextUrl, nameToKeep)
+                    : nextUrl
+                )
               }}
               placeholder={
                 locale === "km"
@@ -332,8 +357,11 @@ export function KhmerSongPicker({
           {isUploadedStorageUrl && (
             <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="size-3 shrink-0" />
-              <span className="max-w-[240px] truncate">
-                {effectiveTitle || (locale === "km" ? "បានផ្ទុក MP3 រួចរាល់ (សូមបញ្ចូលឈ្មោះបទ)" : "MP3 uploaded (enter song name above)")}
+              <span className="max-w-60 truncate">
+                {effectiveTitle ||
+                  (locale === "km"
+                    ? "បានផ្ទុក MP3 រួចរាល់ (សូមបញ្ចូលឈ្មោះបទ)"
+                    : "MP3 uploaded (enter song name above)")}
               </span>
             </div>
           )}
@@ -341,7 +369,9 @@ export function KhmerSongPicker({
       )}
 
       {uploadError && (
-        <p className="text-[11px] font-medium text-destructive">{uploadError}</p>
+        <p className="text-[11px] font-medium text-destructive">
+          {uploadError}
+        </p>
       )}
     </div>
   )

@@ -33,19 +33,22 @@ export function SignalCoveragePicker({
       value: "SIGNAL_STRENGTH_GOOD",
       label: t(locale, "signalGood"),
       icon: Signal,
-      activeClass: "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-600/90 hover:text-white",
+      activeClass:
+        "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-600/90 hover:text-white",
     },
     {
       value: "SIGNAL_STRENGTH_WEAK",
       label: t(locale, "signalWeak"),
       icon: SignalLow,
-      activeClass: "border-amber-500 bg-amber-500 text-white hover:bg-amber-500/90 hover:text-white",
+      activeClass:
+        "border-amber-500 bg-amber-500 text-white hover:bg-amber-500/90 hover:text-white",
     },
     {
       value: "SIGNAL_STRENGTH_NONE",
       label: t(locale, "signalNone"),
       icon: WifiOff,
-      activeClass: "border-slate-600 bg-slate-600 text-white hover:bg-slate-600/90 hover:text-white",
+      activeClass:
+        "border-slate-600 bg-slate-600 text-white hover:bg-slate-600/90 hover:text-white",
     },
   ]
 
@@ -60,7 +63,9 @@ export function SignalCoveragePicker({
               key={carrier.key}
               className="flex flex-wrap items-center justify-between gap-2"
             >
-              <span className="min-w-16 text-xs font-medium">{carrier.label}</span>
+              <span className="min-w-16 text-xs font-medium">
+                {carrier.label}
+              </span>
               <div className="flex flex-wrap gap-1.5">
                 {strengths.map((opt) => {
                   const Icon = opt.icon

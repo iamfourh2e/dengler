@@ -37,7 +37,7 @@ func NewDefaultGoogleVerifier(clientID string) *DefaultGoogleVerifier {
 
 func (v *DefaultGoogleVerifier) Verify(ctx context.Context, rawToken string) (*GoogleIdentity, error) {
 	if v.clientID == "" {
-		return nil, fmt.Errorf("google sign-in is not configured (GOOGLE_CLIENT_ID is empty)")
+		return nil, fmt.Errorf("google sign-in is not configured: restart the backend with FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 for the local Firebase Auth Emulator, or set GOOGLE_CLIENT_ID")
 	}
 	payload, err := idtoken.Validate(ctx, rawToken, v.clientID)
 	if err != nil {

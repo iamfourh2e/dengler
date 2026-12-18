@@ -24,7 +24,8 @@ export function AdminLayout() {
   const { locale, toggleLocale } = useLocale()
   const isKm = locale === "km"
   const { data: me, isLoading } = useMe()
-  const isAuthorized = me && (me.role === "USER_ROLE_ADMIN" || me.role === "USER_ROLE_APPROVER")
+  const isAuthorized =
+    me && (me.role === "USER_ROLE_ADMIN" || me.role === "USER_ROLE_APPROVER")
   const { data: subs } = useSubmissions(
     { status: "SUBMISSION_STATUS_PENDING", pageSize: 1 },
     Boolean(isAuthorized)
@@ -47,9 +48,12 @@ export function AdminLayout() {
   if (!isAuthorized) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-4 p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center">
-        <h2 className="text-lg font-semibold">Authorized Reviewer or Admin Required</h2>
+        <h2 className="text-lg font-semibold">
+          Authorized Reviewer or Admin Required
+        </h2>
         <p className="max-w-sm text-sm text-muted-foreground">
-          Please sign in with an <code>APPROVER</code> or <code>ADMIN</code> account to access the Dengler operations console.
+          Please sign in with an <code>APPROVER</code> or <code>ADMIN</code>{" "}
+          account to access the Dengler operations console.
         </p>
         <div className="flex gap-2">
           <Link to="/login">
@@ -67,7 +71,7 @@ export function AdminLayout() {
 
   return (
     <div className="grid min-h-dvh grid-cols-1 bg-background md:grid-cols-[240px_1fr] lg:grid-cols-[260px_1fr]">
-      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))] md:pr-4">
+      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pr-4 md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))]">
         <div className="flex items-center justify-between gap-2.5 px-1 py-1 md:px-2">
           <div className="flex items-center gap-2.5">
             <img
@@ -112,7 +116,10 @@ export function AdminLayout() {
               {isKm ? "ជួរត្រួតពិនិត្យ" : "Approval Queue"}
             </span>
             {pendingCount > 0 && (
-              <Badge variant="destructive" className="min-h-5 min-w-5 justify-center px-1.5 text-[11px]">
+              <Badge
+                variant="destructive"
+                className="min-h-5 min-w-5 justify-center px-1.5 text-[11px]"
+              >
                 {pendingCount}
               </Badge>
             )}
@@ -177,14 +184,19 @@ export function AdminLayout() {
               {formatEnumLabel(me.role)}
             </Badge>
           </div>
-          <Button variant="outline" size="sm" className="w-full" onClick={handleLogout}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={handleLogout}
+          >
             <LogOut className="mr-1.5 size-3.5" />
             {isKm ? "ចាកចេញ" : "Sign Out"}
           </Button>
         </div>
       </aside>
 
-      <main className="min-w-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pt-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:p-6 md:pt-[max(1.5rem,env(safe-area-inset-top))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pr-[max(1.5rem,env(safe-area-inset-right))]">
+      <main className="min-w-0 pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pt-4 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] md:p-6 md:pt-[max(1.5rem,env(safe-area-inset-top))] md:pr-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <Outlet />
       </main>
     </div>

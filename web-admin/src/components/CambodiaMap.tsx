@@ -3,8 +3,23 @@ import { createPortal } from "react-dom"
 import * as maplibregl from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { Check, Compass, Layers, Map as MapIcon, Moon, Mountain, Satellite } from "lucide-react"
-import type { Checkpoint, CheckpointCategory, GeoPoint, Locale, SafetyLevel, SafetyZone } from "@/api/types"
+import {
+  Check,
+  Compass,
+  Layers,
+  Map as MapIcon,
+  Moon,
+  Mountain,
+  Satellite,
+} from "lucide-react"
+import type {
+  Checkpoint,
+  CheckpointCategory,
+  GeoPoint,
+  Locale,
+  SafetyLevel,
+  SafetyZone,
+} from "@/api/types"
 import {
   buildCategoryPinElement,
   buildSelectedCategoryPinElement,
@@ -13,6 +28,8 @@ import {
   getCategoryPinImageId,
   registerCategoryMapIcons,
   SELECTED_PIN_WIDTH,
+  USER_CHECKPOINT_PIN_COLOR,
+  USER_CHECKPOINT_PIN_IMAGE_ID,
   type NavVehicleType,
 } from "@/lib/category-icons"
 import { t, type TranslationKey } from "@/lib/i18n"
@@ -38,9 +55,15 @@ const STYLE_ICONS: Record<MapStyleId, typeof Layers> = {
   google_dark: Moon,
 }
 
-const STYLE_I18N: Record<MapStyleId, { label: TranslationKey; sublabel: TranslationKey }> = {
+const STYLE_I18N: Record<
+  MapStyleId,
+  { label: TranslationKey; sublabel: TranslationKey }
+> = {
   osm: { label: "mapStyleStreet", sublabel: "mapStyleStreetSub" },
-  google_satellite: { label: "mapStyleSatellite", sublabel: "mapStyleSatelliteSub" },
+  google_satellite: {
+    label: "mapStyleSatellite",
+    sublabel: "mapStyleSatelliteSub",
+  },
   google_hybrid: { label: "mapStyleHybrid", sublabel: "mapStyleHybridSub" },
   google_terrain: { label: "mapStyleTerrain", sublabel: "mapStyleTerrainSub" },
   opentopo: { label: "mapStyleTopo", sublabel: "mapStyleTopoSub" },
@@ -49,7 +72,11 @@ const STYLE_I18N: Record<MapStyleId, { label: TranslationKey; sublabel: Translat
 
 const CAMBODIA_CENTER: [number, number] = [104.9, 12.1]
 
-function circlePolygon(center: GeoPoint, radiusMeters: number, points = 36): number[][] {
+function circlePolygon(
+  center: GeoPoint,
+  radiusMeters: number,
+  points = 36
+): number[][] {
   const coords: number[][] = []
   const earthRadius = 6371008.8
   const latRad = (center.lat * Math.PI) / 180
@@ -93,9 +120,12 @@ function checkpointPriority(cp: Checkpoint): number {
       : cp.safety.status === "SAFETY_LEVEL_CAUTION"
         ? 10
         : 20
-  const verifiedBonus = cp.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? 1 : 0
+  const verifiedBonus =
+    cp.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED" ? 1 : 0
   const confirmBonus = Math.min(cp.safety.confirm_count ?? 0, 5) * 0.1
-  return base - verifiedBonus - confirmBonus
+  // Personal checkpoints sort ahead of official pins so they are easy to spot.
+  const userBonus = cp.is_user_checkpoint ? 100 : 0
+  return base - verifiedBonus - confirmBonus - userBonus
 }
 
 function syncTerrainForPitch(
@@ -150,11 +180,17 @@ function setSelectedCheckpointLayerFilter(
   const filterExpr: maplibregl.FilterSpecification | null = excludeId
     ? ["!=", ["get", "id"], excludeId]
     : null
+  const haloFilter: maplibregl.FilterSpecification = excludeId
+    ? ["all", ["==", ["get", "user"], true], ["!=", ["get", "id"], excludeId]]
+    : ["==", ["get", "user"], true]
   try {
     for (const layerId of ["checkpoints-far", "checkpoints-near"]) {
       if (map.getLayer(layerId)) {
         map.setFilter(layerId, filterExpr)
       }
+    }
+    if (map.getLayer("user-checkpoints-halo")) {
+      map.setFilter("user-checkpoints-halo", haloFilter)
     }
   } catch {
     // Ignore if style is not ready yet
@@ -165,22 +201,34 @@ function buildCheckpointsGeoJSON(list: Checkpoint[], locale: Locale = "en") {
   return {
     type: "FeatureCollection" as const,
     features: list
-      .filter((cp) => cp.location && Number.isFinite(cp.location.lng) && Number.isFinite(cp.location.lat))
-      .map((cp) => ({
-        type: "Feature" as const,
-        properties: {
-          id: cp.id,
-          name: cp.name.en,
-          label: locale === "km" && cp.name.km?.trim() ? cp.name.km : cp.name.en,
-          color: getCategoryColor(cp.category),
-          pinId: getCategoryPinImageId(cp.category),
-          priority: checkpointPriority(cp),
-        },
-        geometry: {
-          type: "Point" as const,
-          coordinates: [cp.location.lng, cp.location.lat],
-        },
-      })),
+      .filter(
+        (cp) =>
+          cp.location &&
+          Number.isFinite(cp.location.lng) &&
+          Number.isFinite(cp.location.lat)
+      )
+      .map((cp) => {
+        const isUser = Boolean(cp.is_user_checkpoint)
+        return {
+          type: "Feature" as const,
+          properties: {
+            id: cp.id,
+            name: cp.name.en,
+            label:
+              locale === "km" && cp.name.km?.trim() ? cp.name.km : cp.name.en,
+            color: isUser
+              ? USER_CHECKPOINT_PIN_COLOR
+              : getCategoryColor(cp.category),
+            pinId: getCategoryPinImageId(cp.category),
+            user: isUser,
+            priority: checkpointPriority(cp),
+          },
+          geometry: {
+            type: "Point" as const,
+            coordinates: [cp.location.lng, cp.location.lat],
+          },
+        }
+      }),
   }
 }
 
@@ -188,7 +236,13 @@ function buildZonesGeoJSON(list: SafetyZone[]) {
   return {
     type: "FeatureCollection" as const,
     features: list
-      .filter((z) => z.center && Number.isFinite(z.center.lng) && Number.isFinite(z.center.lat) && z.radius_m > 0)
+      .filter(
+        (z) =>
+          z.center &&
+          Number.isFinite(z.center.lng) &&
+          Number.isFinite(z.center.lat) &&
+          z.radius_m > 0
+      )
       .map((z) => ({
         type: "Feature" as const,
         properties: {
@@ -204,7 +258,10 @@ function buildZonesGeoJSON(list: SafetyZone[]) {
   }
 }
 
-function buildPreviewGeoJSON(pt: GeoPoint | null | undefined, radius: number | undefined) {
+function buildPreviewGeoJSON(
+  pt: GeoPoint | null | undefined,
+  radius: number | undefined
+) {
   if (!pt || !radius || radius < 10) {
     return { type: "FeatureCollection" as const, features: [] }
   }
@@ -223,7 +280,47 @@ function buildPreviewGeoJSON(pt: GeoPoint | null | undefined, radius: number | u
   }
 }
 
-function computeGeoBearing(fromLng: number, fromLat: number, toLng: number, toLat: number): number {
+function buildOfflineBoundsGeoJSON(
+  bounds: MapBounds | null | undefined
+) {
+  if (
+    !bounds ||
+    ![bounds.west, bounds.south, bounds.east, bounds.north].every((v) =>
+      Number.isFinite(v)
+    )
+  ) {
+    return { type: "FeatureCollection" as const, features: [] }
+  }
+  const { west, south, east, north } = bounds
+  return {
+    type: "FeatureCollection" as const,
+    features: [
+      {
+        type: "Feature" as const,
+        properties: {},
+        geometry: {
+          type: "Polygon" as const,
+          coordinates: [
+            [
+              [west, south],
+              [east, south],
+              [east, north],
+              [west, north],
+              [west, south],
+            ],
+          ],
+        },
+      },
+    ],
+  }
+}
+
+function computeGeoBearing(
+  fromLng: number,
+  fromLat: number,
+  toLng: number,
+  toLat: number
+): number {
   const lat1 = (fromLat * Math.PI) / 180
   const lat2 = (toLat * Math.PI) / 180
   const dLng = ((toLng - fromLng) * Math.PI) / 180
@@ -245,7 +342,10 @@ function snapToRouteWithBearing(
   }
 
   const metersPerDegLat = 111320
-  const metersPerDegLng = Math.max(1, Math.cos((origin.lat * Math.PI) / 180) * 111320)
+  const metersPerDegLng = Math.max(
+    1,
+    Math.cos((origin.lat * Math.PI) / 180) * 111320
+  )
 
   let bestSegIdx = 0
   let bestT = 0
@@ -261,7 +361,8 @@ function snapToRouteWithBearing(
     const dx = bx - ax
     const dy = by - ay
     const lenSq = dx * dx + dy * dy
-    const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0
+    const t =
+      lenSq > 1e-6 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq)) : 0
     const px = ax + t * dx
     const py = ay + t * dy
     const distSqM = px * px + py * py
@@ -343,26 +444,35 @@ function buildRouteGeoJSON(
       geometry: { type: "LineString", coordinates: routePath },
     })
   }
-  if (routeOrigin && Number.isFinite(routeOrigin.lng) && Number.isFinite(routeOrigin.lat)) {
+  if (
+    routeOrigin &&
+    Number.isFinite(routeOrigin.lng) &&
+    Number.isFinite(routeOrigin.lat)
+  ) {
     features.push({
       type: "Feature",
       properties: { kind: "origin" },
-      geometry: { type: "Point", coordinates: [routeOrigin.lng, routeOrigin.lat] },
+      geometry: {
+        type: "Point",
+        coordinates: [routeOrigin.lng, routeOrigin.lat],
+      },
     })
   }
   return { type: "FeatureCollection" as const, features }
+}
+
+export interface MapBounds {
+  west: number
+  south: number
+  east: number
+  north: number
 }
 
 export interface MapViewInfo {
   lng: number
   lat: number
   zoom: number
-  bounds: {
-    west: number
-    south: number
-    east: number
-    north: number
-  }
+  bounds: MapBounds
 }
 
 export interface CambodiaMapProps {
@@ -377,9 +487,27 @@ export interface CambodiaMapProps {
   navActive?: boolean
   navVehicle?: NavVehicleType
   navBearing?: number
-  navigationCamera?: { lng: number; lat: number; bearing?: number; pitch?: number; zoom?: number } | null
+  navigationCamera?: {
+    lng: number
+    lat: number
+    bearing?: number
+    pitch?: number
+    zoom?: number
+  } | null
   selectedCheckpoint?: Checkpoint | null
   focusTarget?: { lng: number; lat: number; zoom?: number } | null
+  recenterTarget?: { lng: number; lat: number; nonce?: number } | null
+  highlightBounds?: MapBounds | null
+  fitBoundsTarget?: {
+    bounds: MapBounds
+    padding?: number
+    maxZoom?: number
+    duration?: number
+    nonce?: number
+  } | null
+  disablePitch?: boolean
+  showControls?: boolean
+  onUserInteraction?: () => void
   bottomSheetOpen?: boolean
   bottomSheetDetent?: "peek" | "half" | "full"
   topToolbarSlot?: React.ReactNode
@@ -408,6 +536,12 @@ export function CambodiaMap({
   navigationCamera,
   selectedCheckpoint = null,
   focusTarget,
+  recenterTarget,
+  highlightBounds,
+  fitBoundsTarget,
+  disablePitch = false,
+  showControls = true,
+  onUserInteraction,
   bottomSheetOpen = false,
   bottomSheetDetent = "half",
   topToolbarSlot,
@@ -421,16 +555,20 @@ export function CambodiaMap({
   className = "h-full w-full",
 }: CambodiaMapProps) {
   const [mapStyle, setMapStyle] = useState<MapStyleId>(
-    defaultStyle ?? (defaultSatellite ? "google_satellite" : "google_hybrid")
+    defaultStyle ?? (defaultSatellite ? "google_satellite" : "osm")
   )
   const [styleMenuOpen, setStyleMenuOpen] = useState(false)
-  const [layersCtrlHost, setLayersCtrlHost] = useState<HTMLDivElement | null>(null)
+  const [layersCtrlHost, setLayersCtrlHost] = useState<HTMLDivElement | null>(
+    null
+  )
   const containerRef = useRef<HTMLDivElement | null>(null)
   const styleMenuRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const styleLoadedRef = useRef(false)
   const pendingForce3dRef = useRef(false)
-  const selectedCheckpointIdRef = useRef<string | null>(selectedCheckpoint?.id ?? null)
+  const selectedCheckpointIdRef = useRef<string | null>(
+    selectedCheckpoint?.id ?? null
+  )
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null)
   const vehicleMarkerRef = useRef<maplibregl.Marker | null>(null)
   const selectedMarkerRef = useRef<{
@@ -453,6 +591,10 @@ export function CambodiaMap({
   const onSelectRef = useRef(onSelectCheckpoint)
   const onStyleChangeRef = useRef(onStyleChange)
   const onViewChangeRef = useRef(onViewChange)
+  const onUserInteractionRef = useRef(onUserInteraction)
+  const highlightBoundsRef = useRef(highlightBounds)
+  const disablePitchRef = useRef(disablePitch)
+  const showControlsRef = useRef(showControls)
   const initialFocusRef = useRef(focusTarget)
   const skipInitialFlyRef = useRef(Boolean(focusTarget))
   const checkpointByIdRef = useRef<Map<string, Checkpoint>>(new Map())
@@ -471,6 +613,10 @@ export function CambodiaMap({
     onSelectRef.current = onSelectCheckpoint
     onStyleChangeRef.current = onStyleChange
     onViewChangeRef.current = onViewChange
+    onUserInteractionRef.current = onUserInteraction
+    highlightBoundsRef.current = highlightBounds
+    disablePitchRef.current = disablePitch
+    showControlsRef.current = showControls
     checkpointsRef.current = checkpoints
     localeRef.current = locale
     safetyZonesRef.current = safetyZones
@@ -485,6 +631,10 @@ export function CambodiaMap({
     onSelectCheckpoint,
     onStyleChange,
     onViewChange,
+    onUserInteraction,
+    highlightBounds,
+    disablePitch,
+    showControls,
     checkpoints,
     locale,
     safetyZones,
@@ -498,7 +648,10 @@ export function CambodiaMap({
   useEffect(() => {
     if (!styleMenuOpen) return
     const handlePointerDown = (e: MouseEvent) => {
-      if (styleMenuRef.current && !styleMenuRef.current.contains(e.target as Node)) {
+      if (
+        styleMenuRef.current &&
+        !styleMenuRef.current.contains(e.target as Node)
+      ) {
         setStyleMenuOpen(false)
       }
     }
@@ -522,13 +675,17 @@ export function CambodiaMap({
       ])
     )
 
-    const basemapLayers: maplibregl.LayerSpecification[] = MAP_STYLES.map((s) => ({
-      id: s.layerId,
-      type: "raster",
-      source: s.id,
-      layout: { visibility: s.id === mapStyleRef.current ? "visible" : "none" },
-      paint: { ...(s.paint ?? {}), "raster-fade-duration": 0 },
-    }))
+    const basemapLayers: maplibregl.LayerSpecification[] = MAP_STYLES.map(
+      (s) => ({
+        id: s.layerId,
+        type: "raster",
+        source: s.id,
+        layout: {
+          visibility: s.id === mapStyleRef.current ? "visible" : "none",
+        },
+        paint: { ...(s.paint ?? {}), "raster-fade-duration": 0 },
+      })
+    )
 
     // Declare all GeoJSON sources & WebGL layers directly in the initial style
     // so points and safety zones render on Frame 1 without waiting for map.on("load").
@@ -552,16 +709,29 @@ export function CambodiaMap({
           },
           "preview-circle": {
             type: "geojson",
-            data: buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current),
+            data: buildPreviewGeoJSON(
+              selectedPointRef.current,
+              previewRadiusRef.current
+            ),
           },
           route: {
             type: "geojson",
-            data: buildRouteGeoJSON(routePathRef.current, routeOriginRef.current),
+            data: buildRouteGeoJSON(
+              routePathRef.current,
+              routeOriginRef.current
+            ),
           },
           checkpoints: {
             type: "geojson",
-            data: buildCheckpointsGeoJSON(checkpointsRef.current, localeRef.current),
+            data: buildCheckpointsGeoJSON(
+              checkpointsRef.current,
+              localeRef.current
+            ),
             cluster: false,
+          },
+          "offline-bounds": {
+            type: "geojson",
+            data: buildOfflineBoundsGeoJSON(highlightBoundsRef.current),
           },
         },
         layers: [
@@ -569,16 +739,40 @@ export function CambodiaMap({
             id: "offline-base-bg",
             type: "background",
             paint: {
-              "background-color": isLightMapStyle(mapStyleRef.current) ? "#e2e8f0" : "#0f172a",
+              "background-color": isLightMapStyle(mapStyleRef.current)
+                ? "#e2e8f0"
+                : "#0f172a",
             },
           },
           {
             id: "google-dark-bg",
             type: "background",
-            layout: { visibility: mapStyleRef.current === "google_dark" ? "visible" : "none" },
+            layout: {
+              visibility:
+                mapStyleRef.current === "google_dark" ? "visible" : "none",
+            },
             paint: { "background-color": "#111827" },
           },
           ...basemapLayers,
+          {
+            id: "offline-bounds-fill",
+            type: "fill",
+            source: "offline-bounds",
+            paint: {
+              "fill-color": "#2563eb",
+              "fill-opacity": 0.08,
+            },
+          },
+          {
+            id: "offline-bounds-line",
+            type: "line",
+            source: "offline-bounds",
+            paint: {
+              "line-color": "#2563eb",
+              "line-width": 2,
+              "line-dasharray": [2, 1],
+            },
+          },
           {
             id: "safety-zones-fill",
             type: "fill",
@@ -640,7 +834,11 @@ export function CambodiaMap({
             source: "route",
             filter: ["==", ["get", "kind"], "line"],
             layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.9 },
+            paint: {
+              "line-color": "#ffffff",
+              "line-width": 8,
+              "line-opacity": 0.9,
+            },
           },
           {
             id: "route-line",
@@ -663,12 +861,43 @@ export function CambodiaMap({
             },
           },
           {
+            id: "user-checkpoints-halo",
+            type: "circle",
+            source: "checkpoints",
+            filter: ["==", ["get", "user"], true],
+            paint: {
+              "circle-color": USER_CHECKPOINT_PIN_COLOR,
+              "circle-opacity": 0.16,
+              "circle-radius": [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                6,
+                11,
+                11,
+                17,
+                14,
+                22,
+                19,
+                30,
+              ],
+              "circle-stroke-color": USER_CHECKPOINT_PIN_COLOR,
+              "circle-stroke-opacity": 0.8,
+              "circle-stroke-width": 1.6,
+            },
+          },
+          {
             id: "checkpoints-far",
             type: "symbol",
             source: "checkpoints",
             maxzoom: 14,
             layout: {
-              "icon-image": ["get", "pinId"],
+              "icon-image": [
+                "case",
+                ["get", "user"],
+                USER_CHECKPOINT_PIN_IMAGE_ID,
+                ["get", "pinId"],
+              ],
               "icon-anchor": "bottom",
               "symbol-sort-key": ["get", "priority"],
               "icon-size": [
@@ -721,7 +950,12 @@ export function CambodiaMap({
             source: "checkpoints",
             minzoom: 14,
             layout: {
-              "icon-image": ["get", "pinId"],
+              "icon-image": [
+                "case",
+                ["get", "user"],
+                USER_CHECKPOINT_PIN_IMAGE_ID,
+                ["get", "pinId"],
+              ],
               "icon-anchor": "bottom",
               "symbol-sort-key": ["get", "priority"],
               "icon-size": [
@@ -786,54 +1020,73 @@ export function CambodiaMap({
       attributionControl: false,
       pitch: 0,
       bearing: 0,
-      maxPitch: 75,
-      pixelRatio: typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1,
+      maxPitch: disablePitchRef.current ? 0 : 75,
+      dragRotate: !disablePitchRef.current,
+      touchPitch: !disablePitchRef.current,
+      pitchWithRotate: !disablePitchRef.current,
+      pixelRatio:
+        typeof window !== "undefined"
+          ? Math.min(window.devicePixelRatio || 1, 2)
+          : 1,
       fadeDuration: 0,
       cancelPendingTileRequestsWhileZooming: true,
       maxTileCacheSize: 256,
       refreshExpiredTiles: false,
     })
 
-    map.addControl(
-      new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }),
-      "top-left"
-    )
-    const isTouchDevice =
-      typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches
-    map.addControl(
-      new maplibregl.GeolocateControl({
-        positionOptions: {
-          enableHighAccuracy: isTouchDevice,
-          timeout: 10_000,
-          maximumAge: 30_000,
-        },
-        trackUserLocation: true,
-        showUserLocation: true,
-      }),
-      "top-left"
-    )
+    if (showControlsRef.current) {
+      map.addControl(
+        new maplibregl.NavigationControl({
+          showCompass: true,
+          visualizePitch: true,
+        }),
+        "top-left"
+      )
+      const isTouchDevice =
+        typeof window !== "undefined" &&
+        window.matchMedia("(pointer: coarse)").matches
+      map.addControl(
+        new maplibregl.GeolocateControl({
+          positionOptions: {
+            enableHighAccuracy: isTouchDevice,
+            timeout: 10_000,
+            maximumAge: 30_000,
+          },
+          trackUserLocation: true,
+          showUserLocation: true,
+        }),
+        "top-left"
+      )
 
-    const layersHost = document.createElement("div")
-    layersHost.className = "maplibregl-ctrl relative"
-    const layersControl: maplibregl.IControl = {
-      onAdd: () => layersHost,
-      onRemove: () => {
-        layersHost.remove()
-      },
+      const layersHost = document.createElement("div")
+      layersHost.className = "maplibregl-ctrl relative"
+      const layersControl: maplibregl.IControl = {
+        onAdd: () => layersHost,
+        onRemove: () => {
+          layersHost.remove()
+        },
+      }
+      map.addControl(layersControl, "top-left")
+      setLayersCtrlHost(layersHost)
     }
-    map.addControl(layersControl, "top-left")
-    setLayersCtrlHost(layersHost)
 
     // Re-sync once style finishes initializing in case props arrived mid-init
     map.on("style.load", () => {
       styleLoadedRef.current = true
       void registerCategoryMapIcons(map)
-      const cpSrc = map.getSource("checkpoints") as maplibregl.GeoJSONSource | undefined
-      cpSrc?.setData(buildCheckpointsGeoJSON(checkpointsRef.current, localeRef.current))
-      const szSrc = map.getSource("safety-zones") as maplibregl.GeoJSONSource | undefined
+      const cpSrc = map.getSource("checkpoints") as
+        maplibregl.GeoJSONSource | undefined
+      cpSrc?.setData(
+        buildCheckpointsGeoJSON(checkpointsRef.current, localeRef.current)
+      )
+      const szSrc = map.getSource("safety-zones") as
+        maplibregl.GeoJSONSource | undefined
       szSrc?.setData(buildZonesGeoJSON(safetyZonesRef.current))
-      const pvSrc = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
-      pvSrc?.setData(buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current))
+      const pvSrc = map.getSource("preview-circle") as
+        maplibregl.GeoJSONSource | undefined
+      pvSrc?.setData(
+        buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current)
+      )
 
       if (map.getLayer("offline-base-bg")) {
         map.setPaintProperty(
@@ -842,29 +1095,45 @@ export function CambodiaMap({
           isLightMapStyle(mapStyleRef.current) ? "#e2e8f0" : "#0f172a"
         )
       }
-    if (map.getLayer("google-dark-bg")) {
-        map.setLayoutProperty("google-dark-bg", "visibility", mapStyleRef.current === "google_dark" ? "visible" : "none")
+      if (map.getLayer("google-dark-bg")) {
+        map.setLayoutProperty(
+          "google-dark-bg",
+          "visibility",
+          mapStyleRef.current === "google_dark" ? "visible" : "none"
+        )
       }
       for (const s of MAP_STYLES) {
         if (map.getLayer(s.layerId)) {
-          map.setLayoutProperty(s.layerId, "visibility", s.id === mapStyleRef.current ? "visible" : "none")
+          map.setLayoutProperty(
+            s.layerId,
+            "visibility",
+            s.id === mapStyleRef.current ? "visible" : "none"
+          )
         }
       }
 
-      setSelectedCheckpointLayerFilter(map, true, selectedCheckpointIdRef.current)
+      setSelectedCheckpointLayerFilter(
+        map,
+        true,
+        selectedCheckpointIdRef.current
+      )
       // Enable 3D terrain & extrusions only when pitched (> 1 deg); keep top-down 2D fast when pitch === 0
-      syncTerrainForPitch(map, true, pendingForce3dRef.current)
+      if (disablePitchRef.current) {
+        syncTerrainForPitch(map, true, false)
+      } else {
+        syncTerrainForPitch(map, true, pendingForce3dRef.current)
+      }
       pendingForce3dRef.current = false
     })
 
     const onPitch = () => {
-      if (!styleLoadedRef.current) return
+      if (!styleLoadedRef.current || disablePitchRef.current) return
       if (map.getPitch() > 1 && !map.getTerrain()) {
         syncTerrainForPitch(map, true, true)
       }
     }
     const onPitchEnd = () => {
-      if (!styleLoadedRef.current) return
+      if (!styleLoadedRef.current || disablePitchRef.current) return
       syncTerrainForPitch(map, true)
     }
     map.on("pitch", onPitch)
@@ -896,8 +1165,13 @@ export function CambodiaMap({
     // Click empty map -> pick location (Admin forms & Suggest dialog)
     map.on("click", (e: maplibregl.MapMouseEvent) => {
       if (!onPickRef.current) return
-      const hitLayers = ["checkpoints-far", "checkpoints-near"].filter((id) => Boolean(map.getLayer(id)))
-      if (hitLayers.length > 0 && map.queryRenderedFeatures(e.point, { layers: hitLayers }).length > 0) {
+      const hitLayers = ["checkpoints-far", "checkpoints-near"].filter((id) =>
+        Boolean(map.getLayer(id))
+      )
+      if (
+        hitLayers.length > 0 &&
+        map.queryRenderedFeatures(e.point, { layers: hitLayers }).length > 0
+      ) {
         return
       }
       onPickRef.current({
@@ -928,6 +1202,12 @@ export function CambodiaMap({
       emitView()
     })
     map.on("moveend", emitView)
+    map.on("dragstart", () => {
+      onUserInteractionRef.current?.()
+    })
+    map.on("zoomstart", (e) => {
+      if (e.originalEvent) onUserInteractionRef.current?.()
+    })
     map.on("error", () => {
       // Prevent unhandled tile/glyph errors from breaking map rendering while offline
     })
@@ -955,7 +1235,8 @@ export function CambodiaMap({
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    const src = map.getSource("safety-zones") as maplibregl.GeoJSONSource | undefined
+    const src = map.getSource("safety-zones") as
+      maplibregl.GeoJSONSource | undefined
     src?.setData(buildZonesGeoJSON(safetyZones))
   }, [safetyZones])
 
@@ -969,7 +1250,8 @@ export function CambodiaMap({
 
     const map = mapRef.current
     if (!map) return
-    const src = map.getSource("checkpoints") as maplibregl.GeoJSONSource | undefined
+    const src = map.getSource("checkpoints") as
+      maplibregl.GeoJSONSource | undefined
     src?.setData(buildCheckpointsGeoJSON(checkpoints, locale))
   }, [checkpoints, locale])
 
@@ -1005,7 +1287,8 @@ export function CambodiaMap({
         prev.anim?.cancel()
         const endRatio = Math.max(
           0.28,
-          (getWebglPinScaleAtZoom(map.getZoom()) * BASE_WEBGL_PIN_WIDTH) / SELECTED_PIN_WIDTH
+          (getWebglPinScaleAtZoom(map.getZoom()) * BASE_WEBGL_PIN_WIDTH) /
+            SELECTED_PIN_WIDTH
         )
         const reducedMotion =
           typeof window !== "undefined" &&
@@ -1043,7 +1326,9 @@ export function CambodiaMap({
       locale === "km" && selectedCheckpoint.name.km?.trim()
         ? selectedCheckpoint.name.km
         : selectedCheckpoint.name.en
-    const color = getCategoryColor(selectedCheckpoint.category)
+    const color = selectedCheckpoint.is_user_checkpoint
+      ? USER_CHECKPOINT_PIN_COLOR
+      : getCategoryColor(selectedCheckpoint.category)
     const isLight = isLightMapStyle(mapStyleRef.current)
 
     // If re-rendering the already-selected checkpoint (e.g. bookmark/confirmation update), keep it steady
@@ -1053,27 +1338,50 @@ export function CambodiaMap({
         window.clearTimeout(existing.cleanupTimer)
         existing.cleanupTimer = undefined
         const liveTransform =
-          (typeof window !== "undefined" && window.getComputedStyle(existing.pinBody).transform) ||
+          (typeof window !== "undefined" &&
+            window.getComputedStyle(existing.pinBody).transform) ||
           "scale(0.8)"
         existing.anim?.cancel()
         existing.anim = existing.pinBody.animate?.(
-          [{ transform: liveTransform === "none" ? "scale(0.8)" : liveTransform }, { transform: "scale(1) translateY(0px)" }],
-          { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+          [
+            {
+              transform:
+                liveTransform === "none" ? "scale(0.8)" : liveTransform,
+            },
+            { transform: "scale(1) translateY(0px)" },
+          ],
+          {
+            duration: 240,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            fill: "forwards",
+          }
         )
       }
-      existing.marker.setLngLat([selectedCheckpoint.location.lng, selectedCheckpoint.location.lat])
+      existing.marker.setLngLat([
+        selectedCheckpoint.location.lng,
+        selectedCheckpoint.location.lat,
+      ])
       existing.labelEl.textContent = label
       existing.labelEl.style.color = "#ffffff"
-      setSelectedCheckpointLayerFilter(map, styleLoadedRef.current, selectedCheckpoint.id)
+      setSelectedCheckpointLayerFilter(
+        map,
+        styleLoadedRef.current,
+        selectedCheckpoint.id
+      )
       return
     }
 
     clearSelectedMarkerNow()
-    setSelectedCheckpointLayerFilter(map, styleLoadedRef.current, selectedCheckpoint.id)
+    setSelectedCheckpointLayerFilter(
+      map,
+      styleLoadedRef.current,
+      selectedCheckpoint.id
+    )
 
     const startRatio = Math.max(
       0.28,
-      (getWebglPinScaleAtZoom(map.getZoom()) * BASE_WEBGL_PIN_WIDTH) / SELECTED_PIN_WIDTH
+      (getWebglPinScaleAtZoom(map.getZoom()) * BASE_WEBGL_PIN_WIDTH) /
+        SELECTED_PIN_WIDTH
     )
     const { element, pinBody, labelEl } = buildSelectedCategoryPinElement(
       selectedCheckpoint.category,
@@ -1083,7 +1391,9 @@ export function CambodiaMap({
     )
     element.addEventListener("click", (e) => {
       e.stopPropagation()
-      const currentCp = checkpointByIdRef.current.get(selectedCheckpoint.id) ?? selectedCheckpoint
+      const currentCp =
+        checkpointByIdRef.current.get(selectedCheckpoint.id) ??
+        selectedCheckpoint
       onSelectRef.current?.(currentCp)
     })
 
@@ -1091,7 +1401,10 @@ export function CambodiaMap({
       element,
       anchor: "bottom",
     })
-      .setLngLat([selectedCheckpoint.location.lng, selectedCheckpoint.location.lat])
+      .setLngLat([
+        selectedCheckpoint.location.lng,
+        selectedCheckpoint.location.lat,
+      ])
       .addTo(map)
 
     const reducedMotion =
@@ -1131,10 +1444,16 @@ export function CambodiaMap({
     pickMarkerRef.current = null
 
     if (selectedPoint) {
-      const pinColor = selectedCategory ? getCategoryColor(selectedCategory) : "#2563eb"
+      const pinColor = selectedCategory
+        ? getCategoryColor(selectedCategory)
+        : "#2563eb"
       const isDraggable = Boolean(onPickRef.current)
       const marker = new maplibregl.Marker({
-        element: buildCategoryPinElement(selectedCategory, pinColor, isDraggable),
+        element: buildCategoryPinElement(
+          selectedCategory,
+          pinColor,
+          isDraggable
+        ),
         anchor: "bottom",
         draggable: isDraggable,
       })
@@ -1152,7 +1471,8 @@ export function CambodiaMap({
       pickMarkerRef.current = marker
     }
 
-    const src = map.getSource("preview-circle") as maplibregl.GeoJSONSource | undefined
+    const src = map.getSource("preview-circle") as
+      maplibregl.GeoJSONSource | undefined
     src?.setData(buildPreviewGeoJSON(selectedPoint, previewRadiusM))
   }, [selectedPoint, previewRadiusM, selectedCategory, selectedSafetyLevel])
 
@@ -1223,7 +1543,11 @@ export function CambodiaMap({
     vehicleMarkerRef.current = null
 
     if (styleLoadedRef.current && map.getLayer("route-origin")) {
-      map.setLayoutProperty("route-origin", "visibility", navActive ? "none" : "visible")
+      map.setLayoutProperty(
+        "route-origin",
+        "visibility",
+        navActive ? "none" : "visible"
+      )
     }
 
     if (!navActive) {
@@ -1244,7 +1568,10 @@ export function CambodiaMap({
       pitchAlignment: "map",
     })
     if (initialSnap) {
-      marker.setLngLat([initialSnap.lng, initialSnap.lat]).setRotation(initialSnap.bearing).addTo(map)
+      marker
+        .setLngLat([initialSnap.lng, initialSnap.lat])
+        .setRotation(initialSnap.bearing)
+        .addTo(map)
     }
     vehicleMarkerRef.current = marker
 
@@ -1262,7 +1589,11 @@ export function CambodiaMap({
     const map = mapRef.current
     const marker = vehicleMarkerRef.current
     if (!map || !marker || !navActive) return
-    if (!routeOrigin || !Number.isFinite(routeOrigin.lng) || !Number.isFinite(routeOrigin.lat)) {
+    if (
+      !routeOrigin ||
+      !Number.isFinite(routeOrigin.lng) ||
+      !Number.isFinite(routeOrigin.lat)
+    ) {
       return
     }
 
@@ -1272,6 +1603,76 @@ export function CambodiaMap({
       marker.addTo(map)
     }
   }, [navActive, navVehicle, routeOrigin, routePath, navBearing])
+
+  // Update highlighted offline-area rectangle
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const src = map.getSource("offline-bounds") as
+      maplibregl.GeoJSONSource | undefined
+    src?.setData(buildOfflineBoundsGeoJSON(highlightBounds))
+  }, [highlightBounds])
+
+  // Frame an offline-area bounds selection (picker open / "Use current view")
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !fitBoundsTarget) return
+    const { bounds } = fitBoundsTarget
+    if (
+      ![bounds.west, bounds.south, bounds.east, bounds.north].every((v) =>
+        Number.isFinite(v)
+      )
+    ) {
+      return
+    }
+    try {
+      const lngLatBounds = new maplibregl.LngLatBounds(
+        [bounds.west, bounds.south],
+        [bounds.east, bounds.north]
+      )
+      map.fitBounds(lngLatBounds, {
+        padding: fitBoundsTarget.padding ?? 16,
+        maxZoom: fitBoundsTarget.maxZoom ?? 17,
+        duration: fitBoundsTarget.duration ?? 250,
+      })
+    } catch {
+      // Ignore invalid bounds
+    }
+  }, [fitBoundsTarget])
+
+  // Recenter picker on tap while keeping the current zoom/span
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !recenterTarget) return
+    if (
+      !Number.isFinite(recenterTarget.lng) ||
+      !Number.isFinite(recenterTarget.lat)
+    ) {
+      return
+    }
+    map.flyTo({
+      center: [recenterTarget.lng, recenterTarget.lat],
+      pitch: disablePitchRef.current ? 0 : map.getPitch(),
+      bearing: disablePitchRef.current ? 0 : map.getBearing(),
+      duration: 300,
+      essential: true,
+    })
+  }, [recenterTarget])
+
+  // Dynamically turn off 3D pitch when flat picker mode is enabled
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !disablePitch) return
+    try {
+      map.setMaxPitch(0)
+      map.dragRotate.disable()
+      map.touchPitch.disable()
+      map.easeTo({ pitch: 0, bearing: 0, duration: 0 })
+      syncTerrainForPitch(map, styleLoadedRef.current, false)
+    } catch {
+      // Ignore if map is not fully ready
+    }
+  }, [disablePitch])
 
   // Fly to focusTarget
   useEffect(() => {
@@ -1283,7 +1684,9 @@ export function CambodiaMap({
     }
     const containerH = map.getContainer().clientHeight || 600
     const useMobileBottomPad =
-      bottomSheetOpenRef.current && typeof window !== "undefined" && window.innerWidth < 640
+      bottomSheetOpenRef.current &&
+      typeof window !== "undefined" &&
+      window.innerWidth < 640
     const mobileBottomPad =
       bottomSheetDetentRef.current === "peek"
         ? 168
@@ -1291,9 +1694,18 @@ export function CambodiaMap({
           ? Math.round(containerH * 0.76)
           : Math.round(containerH * 0.52)
     const targetZoom = focusTarget.zoom ?? 11
-    const targetPitch = targetZoom >= 13 ? 48 : 0
-    pendingForce3dRef.current = targetPitch > 1
-    syncTerrainForPitch(map, styleLoadedRef.current, targetPitch > 1)
+    const targetPitch = disablePitchRef.current
+      ? 0
+      : targetZoom >= 13
+        ? 48
+        : 0
+    if (disablePitchRef.current) {
+      pendingForce3dRef.current = false
+      syncTerrainForPitch(map, styleLoadedRef.current, false)
+    } else {
+      pendingForce3dRef.current = targetPitch > 1
+      syncTerrainForPitch(map, styleLoadedRef.current, targetPitch > 1)
+    }
     map.flyTo({
       center: [focusTarget.lng, focusTarget.lat],
       zoom: targetZoom,
@@ -1338,11 +1750,19 @@ export function CambodiaMap({
       )
     }
     if (map.getLayer("google-dark-bg")) {
-      map.setLayoutProperty("google-dark-bg", "visibility", mapStyle === "google_dark" ? "visible" : "none")
+      map.setLayoutProperty(
+        "google-dark-bg",
+        "visibility",
+        mapStyle === "google_dark" ? "visible" : "none"
+      )
     }
     for (const s of MAP_STYLES) {
       if (map.getLayer(s.layerId)) {
-        map.setLayoutProperty(s.layerId, "visibility", s.id === mapStyle ? "visible" : "none")
+        map.setLayoutProperty(
+          s.layerId,
+          "visibility",
+          s.id === mapStyle ? "visible" : "none"
+        )
       }
     }
     const haloColor = isLightMapStyle(mapStyle)
@@ -1381,13 +1801,14 @@ export function CambodiaMap({
     }
   }, [])
 
-  const activeStyleOption = MAP_STYLES.find((s) => s.id === mapStyle) ?? MAP_STYLES[0]
+  const activeStyleOption =
+    MAP_STYLES.find((s) => s.id === mapStyle) ?? MAP_STYLES[0]
 
   return (
     <div className={`relative ${className}`}>
       <div ref={containerRef} className="h-full w-full" />
       {topToolbarSlot && (
-        <div className="explorer-map-toolbar pointer-events-none absolute top-2.5 right-[max(0.625rem,env(safe-area-inset-right))] left-[calc(3rem+env(safe-area-inset-left))] z-[19] flex flex-wrap items-center gap-1.5 sm:right-auto sm:left-[calc(3.5rem+env(safe-area-inset-left))] md:left-14">
+        <div className="explorer-map-toolbar pointer-events-none absolute top-2.5 right-[max(0.625rem,env(safe-area-inset-right))] left-[calc(3rem+env(safe-area-inset-left))] z-19 flex flex-wrap items-center gap-1.5 sm:right-auto sm:left-[calc(3.5rem+env(safe-area-inset-left))] md:left-14">
           <div className="pointer-events-auto min-w-0 flex-1 sm:flex-initial">
             {topToolbarSlot}
           </div>
@@ -1400,7 +1821,11 @@ export function CambodiaMap({
               <button
                 type="button"
                 onClick={() => setStyleMenuOpen((o) => !o)}
-                style={{ display: "flex", alignItems: "center", justifyContent: "center" }}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
                 className={`cursor-pointer transition ${
                   styleMenuOpen ? "text-primary" : "text-foreground"
                 }`}
@@ -1436,13 +1861,17 @@ export function CambodiaMap({
                           className={`size-4 shrink-0 ${selected ? "text-primary" : "text-muted-foreground"}`}
                         />
                         <div className="min-w-0">
-                          <div className="truncate">{t(locale, STYLE_I18N[styleOpt.id].label)}</div>
+                          <div className="truncate">
+                            {t(locale, STYLE_I18N[styleOpt.id].label)}
+                          </div>
                           <div className="truncate text-[10px] font-normal text-muted-foreground">
                             {t(locale, STYLE_I18N[styleOpt.id].sublabel)}
                           </div>
                         </div>
                       </div>
-                      {selected && <Check className="size-3.5 shrink-0 text-primary" />}
+                      {selected && (
+                        <Check className="size-3.5 shrink-0 text-primary" />
+                      )}
                     </button>
                   )
                 })}
