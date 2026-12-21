@@ -50,6 +50,6 @@ export function SafetyBadge({
         </Badge>
       )
     default:
-      return <Badge variant="secondary">Unknown</Badge>
+      return <Badge variant="secondary">{t(locale, "enumUnknown")}</Badge>
   }
 }

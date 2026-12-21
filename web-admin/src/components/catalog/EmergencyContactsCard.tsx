@@ -2,10 +2,9 @@ import { useState } from "react"
 import { Building2, ChevronDown, PhoneCall, UserRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { t } from "@/lib/i18n"
+import { enumLabel, provinceLabel as getProvinceLabel } from "@/lib/labels"
+import { t, type TranslationKey } from "@/lib/i18n"
 import {
-  PROVINCES,
-  formatEnumLabel,
   localize,
   type EmergencyContact,
   type Locale,
@@ -21,85 +20,63 @@ export interface EmergencyContactsCardProps {
 
 interface NationalHotline {
   phone: string
-  en: string
-  km: string
-  subEn: string
-  subKm: string
+  labelKey: TranslationKey
+  subKey: TranslationKey
 }
 
 const EMERGENCY_HOTLINES: NationalHotline[] = [
   {
     phone: "117",
-    en: "National Police",
-    km: "នគរបាលជាតិ",
-    subEn: "24/7 Emergency",
-    subKm: "បន្ទាន់ ២៤ ម៉ោង",
+    labelKey: "hotlineNationalPolice",
+    subKey: "hotlineNationalPoliceSub",
   },
   {
     phone: "118",
-    en: "Fire & Rescue",
-    km: "ពន្លត់អគ្គិភ័យ",
-    subEn: "Fire Department",
-    subKm: "សង្គ្រោះអគ្គិភ័យ",
+    labelKey: "hotlineFireRescue",
+    subKey: "hotlineFireRescueSub",
   },
   {
     phone: "119",
-    en: "Ambulance",
-    km: "រថយន្តសង្គ្រោះ",
-    subEn: "Medical Emergency",
-    subKm: "សង្គ្រោះបន្ទាន់",
+    labelKey: "hotlineAmbulance",
+    subKey: "hotlineAmbulanceSub",
   },
   {
     phone: "1291",
-    en: "Gendarmerie (GRK)",
-    km: "កងរាជអាវុធហត្ថ",
-    subEn: "Military Police",
-    subKm: "អាវុធហត្ថ ២៤ ម៉ោង",
+    labelKey: "hotlineGendarmerie",
+    subKey: "hotlineGendarmerieSub",
   },
 ]
 
 const ADMIN_HOTLINES: NationalHotline[] = [
   {
     phone: "012942484",
-    en: "Tourist Police",
-    km: "នគរបាលទេសចរណ៍",
-    subEn: "012 942 484 · Travel Support",
-    subKm: "012 942 484 · ជំនួយភ្ញៀវទេសចរ",
+    labelKey: "hotlineTouristPolice",
+    subKey: "hotlineTouristPoliceSub",
   },
   {
     phone: "115",
-    en: "Ministry of Health",
-    km: "ក្រសួងសុខាភិបាល",
-    subEn: "Health & Disease Hotline",
-    subKm: "ប្រឹក្សាសុខភាពសាធារណៈ",
+    labelKey: "hotlineHealth",
+    subKey: "hotlineHealthSub",
   },
   {
     phone: "1280",
-    en: "Public Works & Transport",
-    km: "ក្រសួងសាធារណការ និងដឹកជញ្ជូន",
-    subEn: "Road & Traffic Issues (MPWT)",
-    subKm: "រាយការណ៍ផ្លូវថ្នល់ និងចរាចរណ៍",
+    labelKey: "hotlinePublicWorks",
+    subKey: "hotlinePublicWorksSub",
   },
   {
     phone: "1299",
-    en: "Ministry of Environment",
-    km: "ក្រសួងបរិស្ថាន",
-    subEn: "Protected Areas & Rangers",
-    subKm: "ឧទ្យានជាតិ និងឧទ្យានុរក្ស",
+    labelKey: "hotlineEnvironment",
+    subKey: "hotlineEnvironmentSub",
   },
   {
     phone: "1288",
-    en: "Electricity (EDC)",
-    km: "អគ្គិសនីកម្ពុជា (EDC)",
-    subEn: "Power Outage & Utility",
-    subKm: "ជួសជុល និងសេវាអគ្គិសនី",
+    labelKey: "hotlineElectricity",
+    subKey: "hotlineElectricitySub",
   },
   {
     phone: "1275",
-    en: "Water Supply Authority",
-    km: "រដ្ឋាករទឹកស្វយ័ត",
-    subEn: "Clean Water Utility",
-    subKm: "សេវាផ្គត់ផ្គង់ទឹកស្អាត",
+    labelKey: "hotlineWater",
+    subKey: "hotlineWaterSub",
   },
 ]
 
@@ -111,15 +88,8 @@ export function EmergencyContactsCard({
   onAction,
 }: EmergencyContactsCardProps) {
   const [showAdminList, setShowAdminList] = useState(false)
-  const isKm = locale === "km"
-
-  const provinceObj = province
-    ? PROVINCES.find((p) => p.value === province)
-    : undefined
-  const provinceLabel = provinceObj
-    ? isKm
-      ? provinceObj.km
-      : provinceObj.label
+  const provinceLabel = province
+    ? getProvinceLabel(province, locale)
     : undefined
 
   const dial = (phone: string) => {
@@ -138,9 +108,7 @@ export function EmergencyContactsCard({
           <CardHeader className="pb-2">
             <CardTitle className="flex items-center gap-2 text-xs font-semibold tracking-wide text-emerald-700 dark:text-emerald-300">
               <UserRound className="size-3.5" />
-              {isKm
-                ? "លេខទំនាក់ទំនងម្ចាស់ទីតាំង / អ្នកបង្កើត"
-                : "Place & Creator Contacts"}
+              {t(locale, "emergencyContactsPlaceTitle")}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -154,7 +122,7 @@ export function EmergencyContactsCard({
                     {localize(c.label, locale)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {c.phone} · {formatEnumLabel(c.type)}
+                    {c.phone} · {enumLabel(c.type, locale)}
                   </p>
                 </div>
                 <Button
@@ -178,9 +146,7 @@ export function EmergencyContactsCard({
             <CardTitle className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-foreground">
               <PhoneCall className="size-3 shrink-0 text-red-500" />
               <span className="truncate">
-                {isKm
-                  ? "លេខបន្ទាន់ និងរដ្ឋបាលសាធារណៈ"
-                  : "Emergency & Public Admin Contacts"}
+                {t(locale, "emergencyContactsTitle")}
               </span>
             </CardTitle>
             {provinceLabel && (
@@ -202,10 +168,10 @@ export function EmergencyContactsCard({
               >
                 <div className="min-w-0">
                   <p className="truncate text-[11px] leading-tight font-semibold text-foreground">
-                    {isKm ? item.km : item.en}
+                    {t(locale, item.labelKey)}
                   </p>
                   <p className="truncate text-[9.5px] leading-tight text-muted-foreground">
-                    {isKm ? item.subKm : item.subEn}
+                    {t(locale, item.subKey)}
                   </p>
                 </div>
                 <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
@@ -226,9 +192,7 @@ export function EmergencyContactsCard({
               <span className="flex min-w-0 items-center gap-1.5">
                 <Building2 className="size-3 shrink-0 text-blue-500" />
                 <span className="truncate">
-                  {isKm
-                    ? "រដ្ឋបាល និងសេវាសាធារណៈ"
-                    : "Public Administration & Services"}
+                  {t(locale, "emergencyServicesToggle")}
                 </span>
               </span>
               <ChevronDown
@@ -245,10 +209,10 @@ export function EmergencyContactsCard({
                   >
                     <div className="min-w-0">
                       <p className="truncate text-[11px] font-medium text-foreground">
-                        {isKm ? item.km : item.en}
+                        {t(locale, item.labelKey)}
                       </p>
                       <p className="truncate text-[9.5px] text-muted-foreground">
-                        {isKm ? item.subKm : item.subEn}
+                        {t(locale, item.subKey)}
                       </p>
                     </div>
                     <Button

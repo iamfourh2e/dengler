@@ -92,6 +92,13 @@ import {
 } from "@/lib/firebase"
 import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
 import {
+  ACCESS_TYPE_OPTIONS,
+  FACILITY_OPTIONS,
+  categoryLabel,
+  enumLabel,
+  provinceLabel,
+} from "@/lib/labels"
+import {
   findContainingSafetyZones,
   formatRelativeSyncTime,
   haversineKm,
@@ -120,6 +127,7 @@ import {
 import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
+import { HorizontalScroll } from "@/components/ui/horizontal-scroll"
 import { useUserCheckpoints } from "@/hooks/useUserCheckpoints"
 import {
   ensureOfflineAreaListener,
@@ -147,7 +155,6 @@ import { OfflineMapDialog } from "./OfflineMapDialog"
 import {
   CATEGORIES,
   PROVINCES,
-  formatEnumLabel,
   localize,
   type AccessType,
   type Checkpoint,
@@ -205,23 +212,6 @@ const DEFAULT_SIGNAL_COVERAGE: SignalCoverage = {
   metfone: "SIGNAL_STRENGTH_NONE",
 }
 
-const ACCESS_LABELS: Record<AccessType, { en: string; km: string }> = {
-  ACCESS_TYPE_CAR: { en: "Car", km: "ឡាន" },
-  ACCESS_TYPE_MOTORBIKE: { en: "Motorbike", km: "ម៉ូតូ" },
-  ACCESS_TYPE_FOUR_BY_FOUR: { en: "4x4 Only", km: "រថយន្ត 4x4" },
-  ACCESS_TYPE_HIKE_ONLY: { en: "Hike Only", km: "ដើរព្រៃ" },
-  ACCESS_TYPE_BOAT: { en: "Boat", km: "ទូក" },
-}
-
-const FACILITY_LABELS: Record<Facility, { en: string; km: string }> = {
-  FACILITY_PARKING: { en: "Parking", km: "ចំណតរថយន្ត" },
-  FACILITY_RESTROOM: { en: "Restroom", km: "បន្ទប់ទឹក" },
-  FACILITY_DRINKING_WATER: { en: "Water", km: "ទឹកស្អាត" },
-  FACILITY_FOOD_STALL: { en: "Food Stall", km: "លក់អាហារ" },
-  FACILITY_CAMPING_ALLOWED: { en: "Camping", km: "បោះតង់" },
-  FACILITY_GUIDE_REQUIRED: { en: "Guide", km: "មគ្គុទ្ទេសក៍" },
-}
-
 const BOOKMARKS_KEY = "dengler_guest_bookmarks_v1"
 const DIRECTIONS_PREF_KEY = "dengler_directions_pref_v1"
 
@@ -254,36 +244,55 @@ function formatOsrmStep(
 ): { en: string; km: string } {
   const road = roadName && roadName.trim().length > 0 ? roadName.trim() : ""
   if (type === "arrive") {
-    return { en: "Arrive at destination", km: "មកដល់គោលដៅ" }
+    return { en: t("en", "navStepArrive"), km: t("km", "navStepArrive") }
   }
   if (type === "depart") {
-    return {
-      en: road ? `Head along ${road}` : "Start driving",
-      km: road ? `ចាប់ផ្តើមតាម ${road}` : "ចាប់ផ្តើមបើកបរ",
-    }
+    return road
+      ? {
+          en: t("en", "navStepHeadAlong", { road }),
+          km: t("km", "navStepHeadAlong", { road }),
+        }
+      : {
+          en: t("en", "navStepStartDriving"),
+          km: t("km", "navStepStartDriving"),
+        }
   }
   if (modifier?.includes("left")) {
-    return {
-      en: road ? `Turn left onto ${road}` : "Turn left",
-      km: road ? `បត់ឆ្វេងទៅកាន់ ${road}` : "បត់ឆ្វេង",
-    }
+    return road
+      ? {
+          en: t("en", "navStepTurnLeftOnto", { road }),
+          km: t("km", "navStepTurnLeftOnto", { road }),
+        }
+      : { en: t("en", "navStepTurnLeft"), km: t("km", "navStepTurnLeft") }
   }
   if (modifier?.includes("right")) {
-    return {
-      en: road ? `Turn right onto ${road}` : "Turn right",
-      km: road ? `បត់ស្តាំទៅកាន់ ${road}` : "បត់ស្តាំ",
-    }
+    return road
+      ? {
+          en: t("en", "navStepTurnRightOnto", { road }),
+          km: t("km", "navStepTurnRightOnto", { road }),
+        }
+      : { en: t("en", "navStepTurnRight"), km: t("km", "navStepTurnRight") }
   }
   if (type === "roundabout" || type === "rotary") {
-    return {
-      en: road ? `Take roundabout onto ${road}` : "Enter roundabout",
-      km: road ? `ចូលរង្វង់មូលទៅ ${road}` : "ចូលរង្វង់មូល",
-    }
+    return road
+      ? {
+          en: t("en", "navStepRoundaboutOnto", { road }),
+          km: t("km", "navStepRoundaboutOnto", { road }),
+        }
+      : {
+          en: t("en", "navStepRoundabout"),
+          km: t("km", "navStepRoundabout"),
+        }
   }
-  return {
-    en: road ? `Continue onto ${road}` : "Continue straight",
-    km: road ? `បន្តត្រង់តាម ${road}` : "បន្តត្រង់ទៅមុខ",
-  }
+  return road
+    ? {
+        en: t("en", "navStepContinueOnto", { road }),
+        km: t("km", "navStepContinueOnto", { road }),
+      }
+    : {
+        en: t("en", "navStepContinueStraight"),
+        km: t("km", "navStepContinueStraight"),
+      }
 }
 
 function loadSavedDirectionPref(): DirectionProvider | null {
@@ -582,10 +591,12 @@ function SocialVideoPreview({
   platform,
   initialEmbedUrl,
   originalUrl,
+  locale,
 }: {
   platform: "tiktok" | "facebook"
   initialEmbedUrl: string | null
   originalUrl: string
+  locale: Locale
 }) {
   const { data: resolved } = useQuery({
     queryKey: ["social-resolve", originalUrl],
@@ -620,7 +631,9 @@ function SocialVideoPreview({
           }`}
         >
           <ExternalLink className="size-3" />
-          {platform === "facebook" ? "Open in Facebook" : "Open in TikTok"}
+          {platform === "facebook"
+            ? t(locale, "openInFacebook")
+            : t(locale, "openInTikTok")}
         </a>
       </div>
     )
@@ -633,7 +646,7 @@ function SocialVideoPreview({
           <div className="mx-auto max-w-70 overflow-hidden rounded-xl border bg-black">
             <iframe
               src={embedUrl}
-              title="TikTok video"
+              title={t(locale, "tiktokVideoTitle")}
               className="h-105 w-full"
               allow="encrypted-media;"
               allowFullScreen
@@ -643,7 +656,7 @@ function SocialVideoPreview({
           <div className="overflow-hidden rounded-xl border bg-black">
             <iframe
               src={embedUrl}
-              title="Facebook video"
+              title={t(locale, "facebookVideoTitle")}
               className="aspect-video w-full"
               allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
               allowFullScreen
@@ -661,7 +674,9 @@ function SocialVideoPreview({
           }`}
         >
           <ExternalLink className="size-3" />
-          {platform === "facebook" ? "Open in Facebook" : "Open in TikTok"}
+          {platform === "facebook"
+            ? t(locale, "openInFacebook")
+            : t(locale, "openInTikTok")}
         </a>
       </div>
     )
@@ -680,7 +695,9 @@ function SocialVideoPreview({
             ♪
           </span>
           <div className="min-w-0">
-            <p className="text-xs font-semibold">TikTok Video</p>
+            <p className="text-xs font-semibold">
+              {t(locale, "tiktokVideoLabel")}
+            </p>
             <p className="truncate text-[11px] text-white/70">
               {externalUrl.replace(/^https?:\/\//i, "")}
             </p>
@@ -688,7 +705,7 @@ function SocialVideoPreview({
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
           <Play className="size-3 fill-current" />
-          Watch
+          {t(locale, "watch")}
         </span>
       </a>
     )
@@ -705,7 +722,7 @@ function SocialVideoPreview({
         <div className="relative h-40 w-full overflow-hidden bg-black">
           <img
             src={resolved.thumbnail_url}
-            alt={resolved.title || "Facebook Video"}
+            alt={resolved.title || t(locale, "facebookVideoLabel")}
             className="h-full w-full object-cover opacity-85"
           />
           <div className="absolute inset-0 flex items-center justify-center bg-black/30">
@@ -722,7 +739,7 @@ function SocialVideoPreview({
           </span>
           <div className="min-w-0">
             <p className="truncate text-xs font-semibold">
-              {resolved?.title || "Facebook Video / Reel"}
+              {resolved?.title || t(locale, "facebookReelFallback")}
             </p>
             <p className="truncate text-[11px] text-white/75">
               {externalUrl.replace(/^https?:\/\//i, "")}
@@ -731,14 +748,14 @@ function SocialVideoPreview({
         </div>
         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white">
           <Play className="size-3 fill-current" />
-          Watch
+          {t(locale, "watch")}
         </span>
       </div>
     </a>
   )
 }
 
-function renderCommentAttachments(c: CheckpointComment) {
+function renderCommentAttachments(c: CheckpointComment, locale: Locale) {
   const candidateUrl = c.link_url || c.content.match(URL_TOKEN_RE)?.[0] || ""
   const ytEmbed = candidateUrl ? extractYouTubeEmbedUrl(candidateUrl) : null
   const ttPreview =
@@ -778,7 +795,7 @@ function renderCommentAttachments(c: CheckpointComment) {
         <div className="overflow-hidden rounded-xl border bg-black">
           <iframe
             src={ytEmbed}
-            title="YouTube video"
+            title={t(locale, "youtubeVideoTitle")}
             className="aspect-video w-full"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
@@ -790,6 +807,7 @@ function renderCommentAttachments(c: CheckpointComment) {
           platform="tiktok"
           initialEmbedUrl={ttPreview.embedUrl}
           originalUrl={ttPreview.originalUrl}
+          locale={locale}
         />
       )}
       {fbPreview && (
@@ -797,6 +815,7 @@ function renderCommentAttachments(c: CheckpointComment) {
           platform="facebook"
           initialEmbedUrl={fbPreview.embedUrl}
           originalUrl={fbPreview.originalUrl}
+          locale={locale}
         />
       )}
       {mediaList.length > 0 && (
@@ -818,7 +837,7 @@ function renderCommentAttachments(c: CheckpointComment) {
               <a key={idx} href={src} target="_blank" rel="noopener noreferrer">
                 <img
                   src={src}
-                  alt="Feedback attachment"
+                  alt={t(locale, "feedbackAttachment")}
                   className="h-28 w-full rounded-xl border object-cover transition hover:opacity-90"
                 />
               </a>
@@ -1053,10 +1072,10 @@ export function ExplorerPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setAuthError(
         isNetwork
-          ? "Cannot reach server. Please start the backend and try again."
+          ? t(locale, "cannotReachServer")
           : err instanceof Error
             ? err.message
-            : "Google Sign-In failed"
+            : t(locale, "googleSignInFailed")
       )
     } finally {
       setAuthBusy(false)
@@ -1086,10 +1105,10 @@ export function ExplorerPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setAuthError(
         isNetwork
-          ? "Cannot reach server. Please start the backend and try again."
+          ? t(locale, "cannotReachServer")
           : err instanceof Error
             ? err.message
-            : "Guest sign-in failed"
+            : t(locale, "guestSignInFailed")
       )
     } finally {
       setAuthBusy(false)
@@ -1114,7 +1133,7 @@ export function ExplorerPage() {
       setAuthOtp("")
     } catch (err) {
       setAuthError(
-        err instanceof Error ? err.message : "Failed to send SMS OTP"
+        err instanceof Error ? err.message : t(locale, "failedSendSmsOtp")
       )
     } finally {
       setAuthBusy(false)
@@ -1148,10 +1167,10 @@ export function ExplorerPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setAuthError(
         isNetwork
-          ? "Cannot reach server. Please start the backend and try again."
+          ? t(locale, "cannotReachServer")
           : err instanceof Error
             ? err.message
-            : "Phone OTP verification failed"
+            : t(locale, "phoneOtpVerificationFailed")
       )
     } finally {
       setAuthBusy(false)
@@ -1182,10 +1201,10 @@ export function ExplorerPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setAuthError(
         isNetwork
-          ? "Cannot reach server. Please start the backend and try again."
+          ? t(locale, "cannotReachServer")
           : err instanceof Error
             ? err.message
-            : "Authentication failed"
+            : t(locale, "authenticationFailed")
       )
     } finally {
       setAuthBusy(false)
@@ -2064,7 +2083,11 @@ export function ExplorerPage() {
         return false
       if (safetyFilters.length > 0 && !safetyFilters.includes(cp.safety.status))
         return false
-      if (categoryFilters.length > 0 && !categoryFilters.includes(cp.category))
+      if (
+        categoryFilters.length > 0 &&
+        !cp.is_user_checkpoint &&
+        !categoryFilters.includes(cp.category)
+      )
         return false
       if (savedOnly && (cp.is_user_checkpoint || !bookmarks.includes(cp.id)))
         return false
@@ -2244,17 +2267,21 @@ export function ExplorerPage() {
       }
     }
     const matchingProvinces = PROVINCES.filter(
-      (p) => p.label.toLowerCase().includes(q) || p.km.toLowerCase().includes(q)
+      (p) =>
+        provinceLabel(p.value, "en").toLowerCase().includes(q) ||
+        provinceLabel(p.value, "km").toLowerCase().includes(q)
     ).slice(0, 3)
 
     const scored: Array<{ cp: Checkpoint; score: number }> = []
     for (const cp of allCps) {
       const en = cp.name.en.toLowerCase()
       const km = (cp.name.km ?? "").toLowerCase()
-      const pMeta = PROVINCES.find((p) => p.value === cp.province)
-      const cMeta = CATEGORIES.find((c) => c.value === cp.category)
+      const pEn = provinceLabel(cp.province, "en").toLowerCase()
+      const pKm = provinceLabel(cp.province, "km").toLowerCase()
+      const cEn = categoryLabel(cp.category, "en").toLowerCase()
+      const cKm = categoryLabel(cp.category, "km").toLowerCase()
       const metaHay =
-        `${pMeta?.label ?? ""} ${pMeta?.km ?? ""} ${cMeta?.label ?? ""} ${cMeta?.km ?? ""} ${cp.notes?.en ?? ""} ${cp.notes?.km ?? ""}`.toLowerCase()
+        `${pEn} ${pKm} ${cEn} ${cKm} ${cp.notes?.en ?? ""} ${cp.notes?.km ?? ""}`.toLowerCase()
       if (en.startsWith(q) || km.startsWith(q)) {
         scored.push({ cp, score: 0 })
       } else if (en.includes(q) || km.includes(q)) {
@@ -2497,7 +2524,9 @@ export function ExplorerPage() {
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(
-        err instanceof Error ? err.message : "Failed to publish checkpoint"
+        err instanceof Error
+          ? err.message
+          : t(locale, "failedToPublishCheckpoint")
       )
     } finally {
       setDirectPublishBusy(false)
@@ -2540,8 +2569,8 @@ export function ExplorerPage() {
           const contactName = subSubmitterName.trim()
           mergedContacts.unshift({
             label: {
-              en: contactName || "Place / Creator Contact",
-              km: contactName || "ទំនាក់ទំនងម្ចាស់ទីតាំង / អ្នកបង្កើត",
+              en: contactName || t("en", "placeCreatorContact"),
+              km: contactName || t("km", "placeCreatorContact"),
             },
             phone: trimmedContact,
             type: "EMERGENCY_CONTACT_TYPE_LOCAL_AUTHORITY",
@@ -2620,7 +2649,7 @@ export function ExplorerPage() {
       setSubPhotos([])
     } catch (err) {
       setSubFeedback(
-        err instanceof Error ? err.message : "Failed to submit request"
+        err instanceof Error ? err.message : t(locale, "failedToSubmitRequest")
       )
     }
   }
@@ -2800,8 +2829,6 @@ export function ExplorerPage() {
           : "bg-background"
       }`}
     >
-
-
       {/* Top Bar: full-bleed map underneath + floating pill below safe-area on mobile (< md); docked bar on desktop */}
       <div
         role="banner"
@@ -2815,15 +2842,11 @@ export function ExplorerPage() {
             className="hidden size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground md:inline-flex"
             onClick={() => setSidebarOpen((v) => !v)}
             title={
-              sidebarOpen
-                ? locale === "km"
-                  ? "លាក់ផ្ទាំងខាងឆ្វេង"
-                  : "Hide sidebar"
-                : locale === "km"
-                  ? "បង្ហាញផ្ទាំងខាងឆ្វេង"
-                  : "Show sidebar"
+              sidebarOpen ? t(locale, "hideSidebar") : t(locale, "showSidebar")
             }
-            aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            aria-label={
+              sidebarOpen ? t(locale, "hideSidebar") : t(locale, "showSidebar")
+            }
           >
             {sidebarOpen ? (
               <PanelLeftClose className="size-4" />
@@ -2846,14 +2869,14 @@ export function ExplorerPage() {
               Dengler
             </h1>
           </Link>
-          <div className="items-start gap-1 flex flex-col">
+          <div className="flex flex-col items-start gap-1">
             <Badge
               variant="secondary"
-              className="hidden rounded-full px-2 py-0.5 text-xs text-black font-medium lg:inline"
+              className="hidden rounded-full px-2 py-0.5 text-xs font-medium text-black lg:inline"
             >
               {t(locale, "badgeRegion")}
             </Badge>
-            <span className="hidden text-xs text-muted-foreground lg:inline ml-1 -mt-2">
+            <span className="-mt-2 ml-1 hidden text-xs text-muted-foreground lg:inline">
               · {t(locale, "appSubtitle")}
             </span>
           </div>
@@ -2867,9 +2890,7 @@ export function ExplorerPage() {
             onClick={toggleLocale}
           >
             <Globe className="size-3.5 sm:mr-1" />
-            <span className="ml-1 sm:ml-0">
-              {locale === "en" ? "ខ្មែរ" : "EN"}
-            </span>
+            <span className="ml-1 sm:ml-0">{t(locale, "langToggle")}</span>
           </Button>
           {showHomeInstallButton && (
             <Button
@@ -2989,8 +3010,6 @@ export function ExplorerPage() {
         </div>
       </div>
 
-
-
       {/* iOS Safari Add-to-Home-Screen Hint Banner */}
       {installHintVisible && !isInstalled && (
         <div className="absolute top-[calc(env(safe-area-inset-top)+4.5rem)] right-[max(0.75rem,env(safe-area-inset-right))] left-[max(0.75rem,env(safe-area-inset-left))] z-30 flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-blue-500/30 bg-background/95 px-3 py-2 text-xs text-blue-900 shadow-lg backdrop-blur-md md:static md:inset-auto md:rounded-none md:border-x-0 md:border-t-0 md:border-blue-500/20 md:bg-blue-600/10 md:px-4 md:shadow-none dark:text-blue-100">
@@ -3004,14 +3023,12 @@ export function ExplorerPage() {
             size="icon-sm"
             className="size-6 shrink-0 rounded-full"
             onClick={() => setInstallHintVisible(false)}
-            aria-label="Close install hint"
+            aria-label={t(locale, "closeInstallHint")}
           >
             <X className="size-3.5" />
           </Button>
         </div>
       )}
-
-
 
       {/* Main Split View */}
       <div
@@ -3093,7 +3110,7 @@ export function ExplorerPage() {
                   type="button"
                   onClick={() => setSearch("")}
                   className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  title="Clear search"
+                  title={t(locale, "clearSearch")}
                 >
                   <X className="size-3.5" />
                 </button>
@@ -3153,14 +3170,12 @@ export function ExplorerPage() {
                               (p) => p.value === provinceFilters[0]
                             )
                             return found
-                              ? locale === "km"
-                                ? found.km
-                                : found.label
+                              ? provinceLabel(found.value, locale)
                               : provinceFilters[0]
                           })()
-                        : locale === "km"
-                          ? `ខេត្ត (${provinceFilters.length})`
-                          : `${provinceFilters.length} provinces`}
+                        : t(locale, "provincesCount", {
+                            n: provinceFilters.length,
+                          })}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -3169,7 +3184,7 @@ export function ExplorerPage() {
                   </SelectItem>
                   {PROVINCES.map((p) => (
                     <SelectItem key={p.value} value={p.value}>
-                      {locale === "km" ? p.km : p.label}
+                      {provinceLabel(p.value, locale)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -3196,9 +3211,9 @@ export function ExplorerPage() {
                           : safetyFilters[0] === "SAFETY_LEVEL_CAUTION"
                             ? t(locale, "caution")
                             : t(locale, "restricted")
-                        : locale === "km"
-                          ? `សុវត្ថិភាព (${safetyFilters.length})`
-                          : `${safetyFilters.length} levels`}
+                        : t(locale, "safetyLevelsCount", {
+                            n: safetyFilters.length,
+                          })}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -3242,17 +3257,15 @@ export function ExplorerPage() {
                           (c) => c.value === categoryFilters[0]
                         )
                         return found
-                          ? locale === "km"
-                            ? found.km
-                            : found.label
+                          ? categoryLabel(found.value, locale)
                           : categoryFilters[0]
                       })()}
                     </span>
                   ) : (
                     <span>
-                      {locale === "km"
-                        ? `ប្រភេទ (${categoryFilters.length})`
-                        : `${categoryFilters.length} categories`}
+                      {t(locale, "categoriesCount", {
+                        n: categoryFilters.length,
+                      })}
                     </span>
                   )}
                 </SelectValue>
@@ -3265,20 +3278,23 @@ export function ExplorerPage() {
                   <SelectItem key={c.value} value={c.value}>
                     <span className="inline-flex items-center gap-2">
                       <CategoryPinIcon category={c.value} size={16} />
-                      {locale === "km" ? c.km : c.label}
+                      {categoryLabel(c.value, locale)}
                     </span>
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
 
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <span className="text-xs whitespace-nowrap text-muted-foreground">
+            <HorizontalScroll
+              className="min-w-0"
+              contentClassName="justify-between gap-1.5"
+            >
+              <span className="shrink-0 self-center text-xs whitespace-nowrap text-muted-foreground">
                 {isLoading
                   ? t(locale, "loading")
                   : `${visibleCheckpoints.length} ${t(locale, "checkpoints")} · ${visibleZones.length} ${t(locale, "zones")}`}
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <Button
                   size="sm"
                   variant={sortByNearest ? "secondary" : "outline"}
@@ -3323,7 +3339,7 @@ export function ExplorerPage() {
                   {t(locale, "myCheckpoints")} ({userCheckpoints.length})
                 </Button>
               </div>
-            </div>
+            </HorizontalScroll>
           </div>
 
           <Tabs
@@ -3451,9 +3467,14 @@ export function ExplorerPage() {
                       setCpListLimit((prev) => prev + LIST_PAGE_STEP)
                     }
                   >
-                    {locale === "km"
-                      ? `ផ្ទុកបន្ថែម +${Math.min(LIST_PAGE_STEP, visibleCheckpoints.length - renderedCheckpoints.length)} (បង្ហាញ ${renderedCheckpoints.length.toLocaleString()} / ${visibleCheckpoints.length.toLocaleString()})`
-                      : `Load ${Math.min(LIST_PAGE_STEP, visibleCheckpoints.length - renderedCheckpoints.length)} more (${renderedCheckpoints.length.toLocaleString()} of ${visibleCheckpoints.length.toLocaleString()})`}
+                    {t(locale, "loadMoreItems", {
+                      n: Math.min(
+                        LIST_PAGE_STEP,
+                        visibleCheckpoints.length - renderedCheckpoints.length
+                      ),
+                      shown: renderedCheckpoints.length.toLocaleString(),
+                      total: visibleCheckpoints.length.toLocaleString(),
+                    })}
                   </Button>
                 </div>
               )}
@@ -3496,9 +3517,14 @@ export function ExplorerPage() {
                       setZoneListLimit((prev) => prev + LIST_PAGE_STEP)
                     }
                   >
-                    {locale === "km"
-                      ? `ផ្ទុកបន្ថែម +${Math.min(LIST_PAGE_STEP, visibleZones.length - renderedZones.length)} (បង្ហាញ ${renderedZones.length.toLocaleString()} / ${visibleZones.length.toLocaleString()})`
-                      : `Load ${Math.min(LIST_PAGE_STEP, visibleZones.length - renderedZones.length)} more (${renderedZones.length.toLocaleString()} of ${visibleZones.length.toLocaleString()})`}
+                    {t(locale, "loadMoreItems", {
+                      n: Math.min(
+                        LIST_PAGE_STEP,
+                        visibleZones.length - renderedZones.length
+                      ),
+                      shown: renderedZones.length.toLocaleString(),
+                      total: visibleZones.length.toLocaleString(),
+                    })}
                   </Button>
                 </div>
               )}
@@ -3554,11 +3580,11 @@ export function ExplorerPage() {
                           ? "bg-primary text-primary-foreground ring-primary"
                           : "bg-card/90 text-foreground ring-border hover:bg-card"
                       }`}
-                      title={locale === "km" ? "ច្រោះទីតាំង" : "Filter places"}
+                      title={t(locale, "filterPlaces")}
                       aria-expanded={mapFilterOpen}
                     >
                       <SlidersHorizontal className="size-3.5 shrink-0" />
-                      <span>{locale === "km" ? "ច្រោះ" : "Filter"}</span>
+                      <span>{t(locale, "filter")}</span>
                       {activeFilterCount > 0 && (
                         <span
                           className={`inline-flex min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-4 font-bold ${
@@ -3576,7 +3602,7 @@ export function ExplorerPage() {
                       <div className="absolute top-full left-0 mt-1.5 max-h-[65dvh] w-[min(320px,calc(100vw-4rem))] space-y-3 overflow-y-auto rounded-2xl border border-border/70 bg-background p-3 shadow-xl ring-1 ring-black/5 dark:ring-white/10">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-semibold text-foreground">
-                            {locale === "km" ? "តម្រងផែនទី" : "Map Filters"}
+                            {t(locale, "mapFilters")}
                           </span>
                           {activeFilterCount > 0 && (
                             <button
@@ -3596,7 +3622,7 @@ export function ExplorerPage() {
                               className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
                             >
                               <RotateCcw className="size-3" />
-                              {locale === "km" ? "សម្អាត" : "Reset"}
+                              {t(locale, "reset")}
                             </button>
                           )}
                         </div>
@@ -3728,9 +3754,7 @@ export function ExplorerPage() {
                                       : "border-border/70 bg-card text-foreground hover:bg-muted"
                                   }`}
                                 >
-                                  <span>
-                                    {locale === "km" ? p.km : p.label}
-                                  </span>
+                                  <span>{provinceLabel(p.value, locale)}</span>
                                 </button>
                               )
                             })}
@@ -3778,9 +3802,7 @@ export function ExplorerPage() {
                                     category={c.value}
                                     size={14}
                                   />
-                                  <span>
-                                    {locale === "km" ? c.km : c.label}
-                                  </span>
+                                  <span>{categoryLabel(c.value, locale)}</span>
                                 </button>
                               )
                             })}
@@ -3823,7 +3845,7 @@ export function ExplorerPage() {
                             onClick={() => setMapFilterOpen(false)}
                             className="cursor-pointer rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground"
                           >
-                            {locale === "km" ? "រួចរាល់" : "Done"}
+                            {t(locale, "done")}
                           </button>
                         </div>
                       </div>
@@ -3892,14 +3914,8 @@ export function ExplorerPage() {
                             mapSearchInputRef.current?.blur()
                           }
                         }}
-                        placeholder={
-                          locale === "km" ? "ស្វែងរកទីតាំង..." : "Search places..."
-                        }
-                        aria-label={
-                          locale === "km"
-                            ? "ស្វែងរកទីតាំងលើផែនទី"
-                            : "Search places on map"
-                        }
+                        placeholder={t(locale, "searchPlacesPlaceholder")}
+                        aria-label={t(locale, "searchPlacesOnMap")}
                         className="min-w-0 flex-1 bg-transparent text-base leading-none text-foreground outline-none placeholder:text-muted-foreground sm:text-xs [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
                       />
                       {search && (
@@ -3950,34 +3966,18 @@ export function ExplorerPage() {
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-xs font-semibold text-foreground">
-                                {locale === "km" ? prov.km : prov.label}
+                                {provinceLabel(prov.value, locale)}
                               </div>
                               <div className="text-[10px] text-muted-foreground">
-                                {locale === "km"
-                                  ? "ខេត្ត / រាជធានី"
-                                  : "Province / Region"}
+                                {t(locale, "provinceRegion")}
                               </div>
                             </div>
                           </button>
                         ))}
 
                         {mapSearchResults.checkpoints.map((cp) => {
-                          const pMeta = PROVINCES.find(
-                            (x) => x.value === cp.province
-                          )
-                          const cMeta = CATEGORIES.find(
-                            (x) => x.value === cp.category
-                          )
-                          const pLabel = pMeta
-                            ? locale === "km"
-                              ? pMeta.km
-                              : pMeta.label
-                            : formatEnumLabel(cp.province)
-                          const cLabel = cMeta
-                            ? locale === "km"
-                              ? cMeta.km
-                              : cMeta.label
-                            : formatEnumLabel(cp.category)
+                          const pLabel = provinceLabel(cp.province, locale)
+                          const cLabel = categoryLabel(cp.category, locale)
                           const dotClass =
                             cp.safety.status === "SAFETY_LEVEL_RESTRICTED"
                               ? "bg-red-500"
@@ -4094,8 +4094,10 @@ export function ExplorerPage() {
                         {activeRoute.destinationName}
                       </span>
                       <span className="shrink-0 text-blue-600">
-                        {activeRoute.distanceKm.toFixed(1)} km · ~
-                        {activeRoute.durationMin} min
+                        {t(locale, "routeDistanceDuration", {
+                          km: activeRoute.distanceKm.toFixed(1),
+                          min: activeRoute.durationMin,
+                        })}
                       </span>
                     </div>
                     {activeRoute.notice && (
@@ -4198,7 +4200,7 @@ export function ExplorerPage() {
                       )
                     }
                     className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 bg-background px-2 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-foreground"
-                    title="SVG Icon"
+                    title={t(locale, "changeVehicle")}
                   >
                     {navVehicle === "car" ? (
                       <Car className="size-3 text-blue-600" />
@@ -4276,8 +4278,10 @@ export function ExplorerPage() {
                   <div className="absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 z-20 flex w-[min(420px,calc(100%-max(1.5rem,env(safe-area-inset-left)+env(safe-area-inset-right)+1rem)))] -translate-x-1/2 items-center justify-between gap-2 rounded-3xl border border-border/70 bg-background/95 px-4 py-2.5 shadow-2xl backdrop-blur-md sm:bottom-[max(1rem,env(safe-area-inset-bottom))]">
                     <div className="min-w-0">
                       <p className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                        {activeRoute.durationMin} min ·{" "}
-                        {activeRoute.distanceKm.toFixed(1)} km
+                        {t(locale, "navSummaryDuration", {
+                          min: activeRoute.durationMin,
+                          km: activeRoute.distanceKm.toFixed(1),
+                        })}
                       </p>
                       <p className="truncate text-[11px] text-muted-foreground">
                         {activeRoute.destinationName}
@@ -4289,7 +4293,7 @@ export function ExplorerPage() {
                         size="icon-sm"
                         variant="outline"
                         className="rounded-full"
-                        title="SVG Icon"
+                        title={t(locale, "changeVehicle")}
                         onClick={() =>
                           setNavVehicle((v) =>
                             v === "car"
@@ -4466,12 +4470,8 @@ export function ExplorerPage() {
                   tabIndex={0}
                   aria-label={
                     detailSheetDetent === "full"
-                      ? locale === "km"
-                        ? "បង្រួមព័ត៌មានមកពាក់កណ្តាលអេក្រង់"
-                        : "Collapse details to half screen"
-                      : locale === "km"
-                        ? "ពង្រីកព័ត៌មានពេញអេក្រង់"
-                        : "Expand details"
+                      ? t(locale, "collapseDetails")
+                      : t(locale, "expandDetails")
                   }
                   onClick={() => {
                     if (suppressHandleClickRef.current) {
@@ -4511,25 +4511,7 @@ export function ExplorerPage() {
                         size={17}
                       />
                       <span className="truncate">
-                        {(() => {
-                          const p = PROVINCES.find(
-                            (x) => x.value === activeCheckpoint.province
-                          )
-                          const c = CATEGORIES.find(
-                            (x) => x.value === activeCheckpoint.category
-                          )
-                          const pLabel = p
-                            ? locale === "km"
-                              ? p.km
-                              : p.label
-                            : formatEnumLabel(activeCheckpoint.province)
-                          const cLabel = c
-                            ? locale === "km"
-                              ? c.km
-                              : c.label
-                            : formatEnumLabel(activeCheckpoint.category)
-                          return `${pLabel} · ${cLabel}`
-                        })()}
+                        {`${provinceLabel(activeCheckpoint.province, locale)} · ${categoryLabel(activeCheckpoint.category, locale)}`}
                       </span>
                     </p>
                   </div>
@@ -4888,10 +4870,9 @@ export function ExplorerPage() {
                                     })
                                     setRatingFeedbackState({
                                       id: activeCheckpoint.id,
-                                      msg:
-                                        locale === "km"
-                                          ? `អរគុណ! បានវាយតម្លៃ ${star}★`
-                                          : `Thanks! Rated ${star}★`,
+                                      msg: t(locale, "ratingThanks", {
+                                        star,
+                                      }),
                                     })
                                   } catch (err) {
                                     setRatingFeedbackState({
@@ -4905,7 +4886,9 @@ export function ExplorerPage() {
                                 }}
                                 className="cursor-pointer rounded p-0.5 transition hover:scale-110 disabled:cursor-not-allowed disabled:opacity-50"
                                 title={`${star}★`}
-                                aria-label={`${star} star`}
+                                aria-label={t(locale, "ratingStarAria", {
+                                  star,
+                                })}
                               >
                                 <Star
                                   className={`size-3.5 transition-colors ${
@@ -4990,9 +4973,7 @@ export function ExplorerPage() {
                               </span>
                               <div className="min-w-0">
                                 <p className="text-[10px] leading-tight font-medium text-muted-foreground">
-                                  {locale === "km"
-                                    ? "ភ្លេងប្រចាំទីតាំង"
-                                    : "Soundtrack"}
+                                  {t(locale, "soundtrack")}
                                 </p>
                                 <p className="truncate text-[11px] leading-tight font-semibold">
                                   {getTrailerSongLabel(song, locale)}
@@ -5024,14 +5005,12 @@ export function ExplorerPage() {
                               {detailSongPlaying ? (
                                 <>
                                   <Square className="size-2.5 fill-current" />
-                                  <span>{locale === "km" ? "ឈប់" : "Stop"}</span>
+                                  <span>{t(locale, "stop")}</span>
                                 </>
                               ) : (
                                 <>
                                   <Play className="size-2.5 fill-current" />
-                                  <span>
-                                    {locale === "km" ? "ស្តាប់" : "Listen"}
-                                  </span>
+                                  <span>{t(locale, "listen")}</span>
                                 </>
                               )}
                             </Button>
@@ -5103,7 +5082,7 @@ export function ExplorerPage() {
                       <div className="flex flex-wrap gap-1.5">
                         {(activeCheckpoint.access_types ?? []).map((a) => (
                           <Badge key={a} variant="secondary">
-                            {ACCESS_LABELS[a]?.[locale] ?? formatEnumLabel(a)}
+                            {enumLabel(a, locale)}
                           </Badge>
                         ))}
                       </div>
@@ -5115,7 +5094,7 @@ export function ExplorerPage() {
                       <div className="flex flex-wrap gap-1.5">
                         {(activeCheckpoint.facilities ?? []).map((f) => (
                           <Badge key={f} variant="outline">
-                            {FACILITY_LABELS[f]?.[locale] ?? formatEnumLabel(f)}
+                            {enumLabel(f, locale)}
                           </Badge>
                         ))}
                       </div>
@@ -5188,7 +5167,7 @@ export function ExplorerPage() {
                               setCommentError(
                                 err instanceof Error
                                   ? err.message
-                                  : "Failed to post comment"
+                                  : t(locale, "failedToPostComment")
                               )
                             }
                           }}
@@ -5246,7 +5225,7 @@ export function ExplorerPage() {
                                   setCommentError(
                                     err instanceof Error
                                       ? err.message
-                                      : "Media upload failed"
+                                      : t(locale, "mediaUploadFailed")
                                   )
                                 } finally {
                                   setCommentUploading(false)
@@ -5291,7 +5270,7 @@ export function ExplorerPage() {
                               onChange={(e) =>
                                 setCommentLinkUrl(e.target.value)
                               }
-                              placeholder="https://youtube.com/... or facebook.com/... or tiktok.com/..."
+                              placeholder={t(locale, "socialUrlPlaceholder")}
                               className="h-8 rounded-full text-base sm:text-xs"
                             />
                           )}
@@ -5448,7 +5427,10 @@ export function ExplorerPage() {
                                                 setCommentError(
                                                   err instanceof Error
                                                     ? err.message
-                                                    : "Failed to update feedback"
+                                                    : t(
+                                                        locale,
+                                                        "failedToUpdateFeedback"
+                                                      )
                                                 )
                                               }
                                             }}
@@ -5512,7 +5494,10 @@ export function ExplorerPage() {
                                                 {renderTextWithLinks(c.content)}
                                               </p>
                                             )}
-                                            {renderCommentAttachments(c)}
+                                            {renderCommentAttachments(
+                                              c,
+                                              locale
+                                            )}
                                           </>
                                         )}
                                         <div className="mt-1.5 flex flex-wrap items-center gap-3">
@@ -5650,7 +5635,10 @@ export function ExplorerPage() {
                                                       setCommentError(
                                                         err instanceof Error
                                                           ? err.message
-                                                          : "Failed to update reply"
+                                                          : t(
+                                                              locale,
+                                                              "failedToUpdateReply"
+                                                            )
                                                       )
                                                     }
                                                   }}
@@ -5701,7 +5689,10 @@ export function ExplorerPage() {
                                                       )}
                                                     </p>
                                                   )}
-                                                  {renderCommentAttachments(r)}
+                                                  {renderCommentAttachments(
+                                                    r,
+                                                    locale
+                                                  )}
                                                   {me &&
                                                     (me.id === r.user_id ||
                                                       me.role ===
@@ -5798,7 +5789,7 @@ export function ExplorerPage() {
                                             setCommentError(
                                               err instanceof Error
                                                 ? err.message
-                                                : "Failed to post reply"
+                                                : t(locale, "failedToPostReply")
                                             )
                                           }
                                         }}
@@ -6095,21 +6086,14 @@ export function ExplorerPage() {
                       <SelectTrigger className="w-full text-xs sm:text-sm">
                         <SelectValue>
                           {(() => {
-                            const p = PROVINCES.find(
-                              (x) => x.value === subProvince
-                            )
-                            return p
-                              ? locale === "km"
-                                ? p.km
-                                : p.label
-                              : formatEnumLabel(subProvince)
+                            return provinceLabel(subProvince, locale)
                           })()}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
                         {PROVINCES.map((p) => (
                           <SelectItem key={p.value} value={p.value}>
-                            {locale === "km" ? p.km : p.label}
+                            {provinceLabel(p.value, locale)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -6202,16 +6186,7 @@ export function ExplorerPage() {
                                 category={subCategory}
                                 size={16}
                               />
-                              {(() => {
-                                const c = CATEGORIES.find(
-                                  (x) => x.value === subCategory
-                                )
-                                return c
-                                  ? locale === "km"
-                                    ? c.km
-                                    : c.label
-                                  : formatEnumLabel(subCategory)
-                              })()}
+                              {categoryLabel(subCategory, locale)}
                             </span>
                           </SelectValue>
                         </SelectTrigger>
@@ -6220,7 +6195,7 @@ export function ExplorerPage() {
                             <SelectItem key={c.value} value={c.value}>
                               <span className="inline-flex items-center gap-2">
                                 <CategoryPinIcon category={c.value} size={16} />
-                                {locale === "km" ? c.km : c.label}
+                                {categoryLabel(c.value, locale)}
                               </span>
                             </SelectItem>
                           ))}
@@ -6245,19 +6220,13 @@ export function ExplorerPage() {
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs font-medium">
-                      {locale === "km"
-                        ? "ព័ត៌មានលម្អិត / ការណែនាំបន្ថែម"
-                        : "Field Notes / Travel Tips"}
+                      {t(locale, "fieldNotesTravelTips")}
                     </Label>
                     <Textarea
                       className="text-base sm:text-sm"
                       value={subNotes}
                       onChange={(e) => setSubNotes(e.target.value)}
-                      placeholder={
-                        locale === "km"
-                          ? "ឧ. ម៉ោងបើក តម្លៃសំបុត្រ ឬចំណុចពិសេសនៃទីតាំង..."
-                          : "e.g. Best time to visit, entry tips, local highlights..."
-                      }
+                      placeholder={t(locale, "fieldNotesTravelTipsPlaceholder")}
                       rows={2}
                     />
                   </div>
@@ -6270,27 +6239,7 @@ export function ExplorerPage() {
                         {t(locale, "access")}
                       </Label>
                       <div className="flex flex-wrap gap-1.5">
-                        {(
-                          [
-                            { value: "ACCESS_TYPE_CAR", en: "Car", km: "ឡាន" },
-                            {
-                              value: "ACCESS_TYPE_MOTORBIKE",
-                              en: "Motorbike",
-                              km: "ម៉ូតូ",
-                            },
-                            {
-                              value: "ACCESS_TYPE_FOUR_BY_FOUR",
-                              en: "4x4 Only",
-                              km: "រថយន្ត 4x4",
-                            },
-                            {
-                              value: "ACCESS_TYPE_HIKE_ONLY",
-                              en: "Hike Only",
-                              km: "ដើរព្រៃ",
-                            },
-                            { value: "ACCESS_TYPE_BOAT", en: "Boat", km: "ទូក" },
-                          ] as const
-                        ).map((opt) => {
+                        {ACCESS_TYPE_OPTIONS.map((opt) => {
                           const active = subAccessTypes.includes(opt.value)
                           return (
                             <Button
@@ -6307,7 +6256,7 @@ export function ExplorerPage() {
                                 )
                               }
                             >
-                              {locale === "km" ? opt.km : opt.en}
+                              {t(locale, opt.key)}
                             </Button>
                           )
                         })}
@@ -6318,40 +6267,7 @@ export function ExplorerPage() {
                         {t(locale, "facilities")}
                       </Label>
                       <div className="flex flex-wrap gap-1.5">
-                        {(
-                          [
-                            {
-                              value: "FACILITY_PARKING",
-                              en: "Parking",
-                              km: "ចំណតរថយន្ត",
-                            },
-                            {
-                              value: "FACILITY_RESTROOM",
-                              en: "Restroom",
-                              km: "បន្ទប់ទឹក",
-                            },
-                            {
-                              value: "FACILITY_DRINKING_WATER",
-                              en: "Water",
-                              km: "ទឹកស្អាត",
-                            },
-                            {
-                              value: "FACILITY_FOOD_STALL",
-                              en: "Food Stall",
-                              km: "លក់អាហារ",
-                            },
-                            {
-                              value: "FACILITY_CAMPING_ALLOWED",
-                              en: "Camping",
-                              km: "បោះតង់",
-                            },
-                            {
-                              value: "FACILITY_GUIDE_REQUIRED",
-                              en: "Guide",
-                              km: "មគ្គុទ្ទេសក៍",
-                            },
-                          ] as const
-                        ).map((opt) => {
+                        {FACILITY_OPTIONS.map((opt) => {
                           const active = subFacilities.includes(opt.value)
                           return (
                             <Button
@@ -6368,7 +6284,7 @@ export function ExplorerPage() {
                                 )
                               }
                             >
-                              {locale === "km" ? opt.km : opt.en}
+                              {t(locale, opt.key)}
                             </Button>
                           )
                         })}
@@ -6403,7 +6319,7 @@ export function ExplorerPage() {
                       }`}
                     >
                       <ImagePlus className="size-3.5" />
-                      <span>{locale === "km" ? "ជ្រើសរូប" : "Choose"}</span>
+                      <span>{t(locale, "choose")}</span>
                       <input
                         type="file"
                         multiple
@@ -6428,7 +6344,7 @@ export function ExplorerPage() {
                             setSubFeedback(
                               err instanceof Error
                                 ? err.message
-                                : "Photo upload failed"
+                                : t(locale, "photoUploadFailed")
                             )
                           } finally {
                             setSubUploading(false)
@@ -6556,7 +6472,7 @@ export function ExplorerPage() {
                         className="text-base sm:text-sm"
                         value={subSubmitterName}
                         onChange={(e) => setSubSubmitterName(e.target.value)}
-                        placeholder="Sokha"
+                        placeholder={t(locale, "submitterNamePlaceholder")}
                       />
                     </div>
                     <div className="min-w-0 space-y-1">
@@ -6567,7 +6483,7 @@ export function ExplorerPage() {
                         className="text-base sm:text-sm"
                         value={subSubmitterContact}
                         onChange={(e) => setSubSubmitterContact(e.target.value)}
-                        placeholder="012 345 678 / +855..."
+                        placeholder={t(locale, "submitterContactPlaceholder")}
                       />
                     </div>
                   </div>
@@ -6581,11 +6497,7 @@ export function ExplorerPage() {
                         }
                         className="size-3.5 rounded border-border accent-emerald-600"
                       />
-                      <span>
-                        {locale === "km"
-                          ? "បង្ហាញលេខទូរសព្ទអ្នកបង្កើត / ម្ចាស់ទីតាំងជាសាធារណៈលើផែនទី"
-                          : "Show creator / place phone number publicly on the map"}
-                      </span>
+                      <span>{t(locale, "showContactPublic")}</span>
                     </label>
                   )}
                 </div>
@@ -6645,24 +6557,24 @@ export function ExplorerPage() {
                       onClick={() => setSubMapExpanded((v) => !v)}
                       title={
                         subMapExpanded
-                          ? locale === "km"
-                            ? "បង្រួមផែនទី"
-                            : "Done / Shrink map"
-                          : locale === "km"
-                            ? "ពង្រីកផែនទីពេញអេក្រង់"
-                            : "Extend map"
+                          ? t(locale, "doneShrinkMap")
+                          : t(locale, "extendMap")
                       }
-                      aria-label={subMapExpanded ? "Shrink map" : "Extend map"}
+                      aria-label={
+                        subMapExpanded
+                          ? t(locale, "shrinkMap")
+                          : t(locale, "extendMap")
+                      }
                     >
                       {subMapExpanded ? (
                         <>
                           <Minimize2 className="mr-1.5 size-3.5" />
-                          <span>{locale === "km" ? "រួចរាល់" : "Done"}</span>
+                          <span>{t(locale, "done")}</span>
                         </>
                       ) : (
                         <>
                           <Maximize2 className="mr-1.5 size-3.5" />
-                          <span>{locale === "km" ? "ពង្រីក" : "Extend"}</span>
+                          <span>{t(locale, "extend")}</span>
                         </>
                       )}
                     </Button>
@@ -6700,14 +6612,14 @@ export function ExplorerPage() {
                     className="absolute top-2.5 right-2.5 z-20 flex size-8 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/90 text-foreground shadow-md backdrop-blur-md transition hover:bg-card"
                     title={
                       subMapExpanded
-                        ? locale === "km"
-                          ? "បង្រួមផែនទី"
-                          : "Shrink map"
-                        : locale === "km"
-                          ? "ពង្រីកផែនទី"
-                          : "Extend map"
+                        ? t(locale, "shrinkMap")
+                        : t(locale, "extendMap")
                     }
-                    aria-label={subMapExpanded ? "Shrink map" : "Extend map"}
+                    aria-label={
+                      subMapExpanded
+                        ? t(locale, "shrinkMap")
+                        : t(locale, "extendMap")
+                    }
                   >
                     {subMapExpanded ? (
                       <Minimize2 className="size-4" />
@@ -6765,9 +6677,10 @@ export function ExplorerPage() {
             {!isPointInCambodia(subPoint.lng, subPoint.lat) && (
               <Alert variant="destructive" className="mt-3 rounded-2xl">
                 <AlertDescription className="text-xs">
-                  Selected coordinates ({subPoint.lat.toFixed(5)},{" "}
-                  {subPoint.lng.toFixed(5)}) are outside Cambodia. Please pick a
-                  location inside Cambodia.
+                  {t(locale, "outsideCambodia", {
+                    lat: subPoint.lat.toFixed(5),
+                    lng: subPoint.lng.toFixed(5),
+                  })}
                 </AlertDescription>
               </Alert>
             )}
@@ -6874,7 +6787,7 @@ export function ExplorerPage() {
                   title={
                     isFirebaseConfigured
                       ? t(locale, "verifyWithGoogle")
-                      : "Configure Firebase in web-admin/.env.local"
+                      : t(locale, "configureFirebase")
                   }
                   onClick={handleGoogleSignIn}
                 >
@@ -6900,7 +6813,7 @@ export function ExplorerPage() {
                       <Label htmlFor="auth-name">{t(locale, "yourName")}</Label>
                       <Input
                         id="auth-name"
-                        placeholder="e.g. Sokha"
+                        placeholder={t(locale, "yourNamePlaceholder")}
                         value={authName}
                         onChange={(e) => setAuthName(e.target.value)}
                       />
@@ -6993,7 +6906,7 @@ export function ExplorerPage() {
                     id="auth-email"
                     type="email"
                     required
-                    placeholder="you@example.com"
+                    placeholder={t(locale, "emailPlaceholder")}
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
                   />
@@ -7033,7 +6946,7 @@ export function ExplorerPage() {
                 title={
                   isFirebaseConfigured
                     ? t(locale, "verifyWithGoogle")
-                    : "Configure Firebase in web-admin/.env.local"
+                    : t(locale, "configureFirebase")
                 }
                 onClick={handleGoogleSignIn}
               >
@@ -7090,7 +7003,7 @@ export function ExplorerPage() {
                     <Badge variant="secondary" className="text-[10px]">
                       {me.email.endsWith("@guest.dengler.local")
                         ? t(locale, "guest")
-                        : formatEnumLabel(me.role)}
+                        : enumLabel(me.role, locale)}
                     </Badge>
                   </div>
                   <p className="truncate text-xs text-muted-foreground">
@@ -7136,7 +7049,9 @@ export function ExplorerPage() {
                 )}
                 {lastSyncError && (
                   <p className="text-[10.5px] text-destructive">
-                    {lastSyncError}
+                    {lastSyncError === "photo_upload_failed"
+                      ? t(locale, "photoUploadFailed")
+                      : lastSyncError}
                   </p>
                 )}
               </div>

@@ -40,6 +40,13 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { t } from "@/lib/i18n"
+import {
+  ACCESS_TYPE_OPTIONS,
+  FACILITY_OPTIONS,
+  SAFETY_LEVEL_OPTIONS,
+  categoryLabel,
+  provinceLabel,
+} from "@/lib/labels"
 import { inferProvinceFromCoords, isPointInCambodia } from "@/lib/osm-lookup"
 import type { UpsertUserCheckpointResult } from "@/lib/user-checkpoint-runtime"
 import {
@@ -53,32 +60,6 @@ import {
   type UserCheckpointInput,
   type UserCheckpointValidationCode,
 } from "@/lib/user-checkpoints"
-
-const ACCESS_OPTIONS: { value: AccessType; en: string; km: string }[] = [
-  { value: "ACCESS_TYPE_CAR", en: "Car", km: "ឡាន" },
-  { value: "ACCESS_TYPE_MOTORBIKE", en: "Motorbike", km: "ម៉ូតូ" },
-  { value: "ACCESS_TYPE_FOUR_BY_FOUR", en: "4x4 Only", km: "រថយន្ត 4x4" },
-  { value: "ACCESS_TYPE_HIKE_ONLY", en: "Hike Only", km: "ដើរព្រៃ" },
-  { value: "ACCESS_TYPE_BOAT", en: "Boat", km: "ទូក" },
-]
-
-const FACILITY_OPTIONS: { value: Facility; en: string; km: string }[] = [
-  { value: "FACILITY_PARKING", en: "Parking", km: "ចំណតរថយន្ត" },
-  { value: "FACILITY_RESTROOM", en: "Restroom", km: "បន្ទប់ទឹក" },
-  { value: "FACILITY_DRINKING_WATER", en: "Water", km: "ទឹកស្អាត" },
-  { value: "FACILITY_FOOD_STALL", en: "Food Stall", km: "លក់អាហារ" },
-  { value: "FACILITY_CAMPING_ALLOWED", en: "Camping", km: "បោះតង់" },
-  { value: "FACILITY_GUIDE_REQUIRED", en: "Guide", km: "មគ្គុទ្ទេសក៍" },
-]
-
-const SAFETY_OPTIONS: {
-  value: SafetyLevel
-  key: "safe" | "caution" | "restrictedDanger"
-}[] = [
-  { value: "SAFETY_LEVEL_SAFE", key: "safe" },
-  { value: "SAFETY_LEVEL_CAUTION", key: "caution" },
-  { value: "SAFETY_LEVEL_RESTRICTED", key: "restrictedDanger" },
-]
 
 const DEFAULT_POINT: GeoPoint = { lng: 104.18, lat: 10.61 }
 
@@ -367,7 +348,8 @@ export function MyCheckpointDialog({
     const existing = editingId ? editingRef.current : null
     const existingKm = existingKmRef.current
     const existingContact = existing?.emergency_contacts?.[0]
-    const contactLabelEn = contactLabel.trim() || "Emergency contact"
+    const contactLabelEn =
+      contactLabel.trim() || t(locale, "emergencyContactFallback")
     const keepContactKm =
       existingContact?.label?.en === contactLabel.trim() &&
       Boolean(existingContact?.label?.km)
@@ -516,10 +498,7 @@ export function MyCheckpointDialog({
                   <SelectValue>
                     <span className="inline-flex items-center gap-2">
                       <CategoryPinIcon category={category} size={16} />
-                      {(() => {
-                        const c = CATEGORIES.find((x) => x.value === category)
-                        return c ? (locale === "km" ? c.km : c.label) : category
-                      })()}
+                      {categoryLabel(category, locale)}
                     </span>
                   </SelectValue>
                 </SelectTrigger>
@@ -528,7 +507,7 @@ export function MyCheckpointDialog({
                     <SelectItem key={c.value} value={c.value}>
                       <span className="inline-flex items-center gap-2">
                         <CategoryPinIcon category={c.value} size={16} />
-                        {locale === "km" ? c.km : c.label}
+                        {categoryLabel(c.value, locale)}
                       </span>
                     </SelectItem>
                   ))}
@@ -544,17 +523,12 @@ export function MyCheckpointDialog({
                 onValueChange={(v) => v && setProvince(v as Province)}
               >
                 <SelectTrigger className="w-full text-xs sm:text-sm">
-                  <SelectValue>
-                    {(() => {
-                      const p = PROVINCES.find((x) => x.value === province)
-                      return p ? (locale === "km" ? p.km : p.label) : province
-                    })()}
-                  </SelectValue>
+                  <SelectValue>{provinceLabel(province, locale)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {PROVINCES.map((p) => (
                     <SelectItem key={p.value} value={p.value}>
-                      {locale === "km" ? p.km : p.label}
+                      {provinceLabel(p.value, locale)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -574,13 +548,13 @@ export function MyCheckpointDialog({
                 <SelectValue>
                   {t(
                     locale,
-                    SAFETY_OPTIONS.find((o) => o.value === safetyLevel)?.key ??
-                      "caution"
+                    SAFETY_LEVEL_OPTIONS.find((o) => o.value === safetyLevel)
+                      ?.key ?? "caution"
                   )}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {SAFETY_OPTIONS.map((opt) => (
+                {SAFETY_LEVEL_OPTIONS.map((opt) => (
                   <SelectItem key={opt.value} value={opt.value}>
                     {t(locale, opt.key)}
                   </SelectItem>
@@ -605,7 +579,7 @@ export function MyCheckpointDialog({
             </div>
             <div className="space-y-1">
               <Label className="text-xs font-medium">
-                {locale === "km" ? "កំណត់ចំណាំ / ព័ត៌មានលម្អិត" : "Field Notes / Tips"}
+                {t(locale, "fieldNotesTips")}
               </Label>
               <Textarea
                 value={notes}
@@ -723,7 +697,7 @@ export function MyCheckpointDialog({
                 {t(locale, "access")}
               </Label>
               <div className="flex flex-wrap gap-1.5">
-                {ACCESS_OPTIONS.map((opt) => {
+                {ACCESS_TYPE_OPTIONS.map((opt) => {
                   const active = accessTypes.includes(opt.value)
                   return (
                     <Button
@@ -740,7 +714,7 @@ export function MyCheckpointDialog({
                         )
                       }
                     >
-                      {locale === "km" ? opt.km : opt.en}
+                      {t(locale, opt.key)}
                     </Button>
                   )
                 })}
@@ -768,7 +742,7 @@ export function MyCheckpointDialog({
                         )
                       }
                     >
-                      {locale === "km" ? opt.km : opt.en}
+                      {t(locale, opt.key)}
                     </Button>
                   )
                 })}
@@ -828,7 +802,7 @@ export function MyCheckpointDialog({
                 ) : (
                   <ImagePlus className="size-3.5" />
                 )}
-                <span>{locale === "km" ? "ជ្រើសរូប" : "Choose"}</span>
+                <span>{t(locale, "choosePhotos")}</span>
                 <input
                   ref={fileInputRef}
                   type="file"

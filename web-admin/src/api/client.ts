@@ -1,4 +1,5 @@
 import { DEMO_MAP_BUNDLE } from "./demo-data"
+import { loadSavedLocale, t } from "@/lib/i18n"
 import {
   getCachedMapBundle,
   saveCachedMapBundle,
@@ -66,7 +67,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
 
   if (!res.ok) {
-    let msg = `Request failed (${res.status})`
+    let msg = t(loadSavedLocale(), "requestFailed", { status: res.status })
     try {
       const errBody = (await res.json()) as { message?: string; error?: string }
       msg = errBody.message || errBody.error || msg
@@ -99,11 +100,13 @@ function getOrCreateDeviceIdentity(): {
     }
   }
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
-  let deviceLabel = "Guest (PC)"
-  if (/iphone|ipad|ipod/i.test(ua)) deviceLabel = "Guest (iPhone)"
-  else if (/android/i.test(ua)) deviceLabel = "Guest (Android)"
-  else if (/macintosh|mac os x/i.test(ua)) deviceLabel = "Guest (Mac)"
-  else if (/windows/i.test(ua)) deviceLabel = "Guest (Windows)"
+  const locale = loadSavedLocale()
+  let deviceLabel = t(locale, "guestDevicePc")
+  if (/iphone|ipad|ipod/i.test(ua)) deviceLabel = t(locale, "guestDeviceIphone")
+  else if (/android/i.test(ua)) deviceLabel = t(locale, "guestDeviceAndroid")
+  else if (/macintosh|mac os x/i.test(ua))
+    deviceLabel = t(locale, "guestDeviceMac")
+  else if (/windows/i.test(ua)) deviceLabel = t(locale, "guestDeviceWindows")
   return { deviceId, deviceLabel }
 }
 
@@ -152,7 +155,10 @@ export const api = {
       }
 
       if (!res.ok) {
-        throw new ApiError(res.status, `Request failed (${res.status})`)
+        throw new ApiError(
+          res.status,
+          t(loadSavedLocale(), "requestFailed", { status: res.status })
+        )
       }
 
       const data = (await res.json()) as MapBundle
@@ -708,9 +714,7 @@ export const api = {
     return request(`/v1/popular-feed?${qs.toString()}`)
   },
 
-  async recordPopularView(
-    checkpointId: string
-  ): Promise<{
+  async recordPopularView(checkpointId: string): Promise<{
     view_count: number
     like_count: number
     nav_start_count: number
@@ -723,9 +727,7 @@ export const api = {
     )
   },
 
-  async recordPopularNavStart(
-    checkpointId: string
-  ): Promise<{
+  async recordPopularNavStart(checkpointId: string): Promise<{
     view_count: number
     like_count: number
     nav_start_count: number

@@ -1,4 +1,5 @@
 import { MAP_STYLES, type MapStyleId } from "@/lib/map-styles"
+import { t } from "@/lib/i18n"
 import {
   STORE_OFFLINE_AREAS,
   idbDelete,
@@ -32,10 +33,7 @@ export interface OfflineAreaBounds {
 }
 
 export type OfflineAreaDownloadState =
-  | "idle"
-  | "downloading"
-  | "paused"
-  | "complete"
+  "idle" | "downloading" | "paused" | "complete"
 
 export interface OfflineArea {
   id: string
@@ -181,15 +179,11 @@ export function formatBytes(bytes: number, locale: "en" | "km" = "en"): string {
   const kb = bytes / 1024
   if (kb < 1024) {
     const value = Math.round(kb)
-    return locale === "km"
-      ? `ប្រហែល ${value.toLocaleString()} KB`
-      : `~${value.toLocaleString()} KB`
+    return t(locale, "offlineApproxKb", { value: value.toLocaleString() })
   }
   const mb = kb / 1024
   const rounded = mb >= 10 ? Math.round(mb) : Math.round(mb * 10) / 10
-  return locale === "km"
-    ? `ប្រហែល ${rounded.toLocaleString()} MB`
-    : `~${rounded.toLocaleString()} MB`
+  return t(locale, "offlineApproxMb", { value: rounded.toLocaleString() })
 }
 
 export function primaryTileUrl(
@@ -325,9 +319,7 @@ export interface TilePrecacheProgressBase {
   bytes: number
 }
 
-export async function postBeginTilePrecache(
-  areaId: string
-): Promise<boolean> {
+export async function postBeginTilePrecache(areaId: string): Promise<boolean> {
   try {
     const worker = await getActiveServiceWorker()
     if (!worker) return false

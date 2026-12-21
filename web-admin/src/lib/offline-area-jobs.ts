@@ -37,10 +37,7 @@ export type StartOfflineAreaResult =
   | {
       ok: false
       error:
-        | "too_many_tiles"
-        | "service_worker_unavailable"
-        | "no_tiles"
-        | "busy"
+        "too_many_tiles" | "service_worker_unavailable" | "no_tiles" | "busy"
     }
 
 interface ActiveRun {
@@ -444,14 +441,10 @@ export async function startOfflineAreaDownload(
   const storedCursor =
     typeof input.download_cursor === "number" &&
     Number.isFinite(input.download_cursor)
-      ? Math.max(
-          0,
-          Math.min(urls.length, Math.floor(input.download_cursor))
-        )
+      ? Math.max(0, Math.min(urls.length, Math.floor(input.download_cursor)))
       : 0
   const resumableState =
-    input.download_state === "paused" ||
-    input.download_state === "downloading"
+    input.download_state === "paused" || input.download_state === "downloading"
   const canResume =
     resumableState &&
     input.tileCount === urls.length &&
@@ -578,12 +571,7 @@ export async function deleteOfflineAreaAndTiles(
       target.minZoom,
       target.maxZoom
     )) {
-      const url = primaryTileUrl(
-        target.urlTemplate,
-        tile.z,
-        tile.x,
-        tile.y
-      )
+      const url = primaryTileUrl(target.urlTemplate, tile.z, tile.x, tile.y)
       if (!otherUrls.has(url)) toDelete.push(url)
     }
   } catch {

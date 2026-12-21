@@ -280,9 +280,7 @@ function buildPreviewGeoJSON(
   }
 }
 
-function buildOfflineBoundsGeoJSON(
-  bounds: MapBounds | null | undefined
-) {
+function buildOfflineBoundsGeoJSON(bounds: MapBounds | null | undefined) {
   if (
     !bounds ||
     ![bounds.west, bounds.south, bounds.east, bounds.north].every((v) =>
@@ -1694,11 +1692,7 @@ export function CambodiaMap({
           ? Math.round(containerH * 0.76)
           : Math.round(containerH * 0.52)
     const targetZoom = focusTarget.zoom ?? 11
-    const targetPitch = disablePitchRef.current
-      ? 0
-      : targetZoom >= 13
-        ? 48
-        : 0
+    const targetPitch = disablePitchRef.current ? 0 : targetZoom >= 13 ? 48 : 0
     if (disablePitchRef.current) {
       pendingForce3dRef.current = false
       syncTerrainForPitch(map, styleLoadedRef.current, false)
@@ -1830,7 +1824,7 @@ export function CambodiaMap({
                   styleMenuOpen ? "text-primary" : "text-foreground"
                 }`}
                 title={t(locale, STYLE_I18N[activeStyleOption.id].label)}
-                aria-label="Map layers"
+                aria-label={t(locale, "mapLayers")}
                 aria-expanded={styleMenuOpen}
               >
                 <Layers className="size-4" />

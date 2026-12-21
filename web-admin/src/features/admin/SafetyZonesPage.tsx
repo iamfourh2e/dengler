@@ -11,7 +11,6 @@ import {
 } from "@/api/queries"
 import {
   PROVINCES,
-  formatEnumLabel,
   type GeoPoint,
   type Province,
   type SafetyLevel,
@@ -52,8 +51,11 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { t, useLocale } from "@/lib/i18n"
+import { SAFETY_LEVEL_OPTIONS, provinceLabel } from "@/lib/labels"
 
 export function SafetyZonesPage() {
+  const { locale } = useLocale()
   const qc = useQueryClient()
   const { data: me } = useMe()
   const { data: zones = [], isLoading } = useAdminSafetyZones()
@@ -100,45 +102,45 @@ export function SafetyZonesPage() {
     }
   }
 
+  const dateLocale = locale === "km" ? "km-KH" : "en-US"
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Safety Zones
+            {t(locale, "safetyZonesTitle")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Fail-closed hazard & safe zones: expired zones stay visible as{" "}
-            <code>EXPIRED_PENDING_REVIEW</code> until re-verified.
+            {t(locale, "safetyZonesSubtitle")}
           </p>
         </div>
 
         <Button onClick={() => setCreateOpen(true)}>
           <Plus className="mr-1.5 size-4" />
-          New Safety Zone
+          {t(locale, "newSafetyZoneButton")}
         </Button>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle className="text-base">
-            Configured Zones ({zones.length})
+            {t(locale, "configuredZonesCount", { count: zones.length })}
           </CardTitle>
-          <CardDescription>
-            Circle geometry (center + radius_m) for v1 with fail-closed expiry
-            monitoring.
-          </CardDescription>
+          <CardDescription>{t(locale, "configuredZonesDesc")}</CardDescription>
         </CardHeader>
         <CardContent>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Zone Name</TableHead>
-                <TableHead>Province</TableHead>
-                <TableHead>Status / Expiry</TableHead>
-                <TableHead>Radius</TableHead>
-                <TableHead>Valid Until</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead>{t(locale, "zoneName")}</TableHead>
+                <TableHead>{t(locale, "province")}</TableHead>
+                <TableHead>{t(locale, "statusExpiry")}</TableHead>
+                <TableHead>{t(locale, "radius")}</TableHead>
+                <TableHead>{t(locale, "validUntil")}</TableHead>
+                <TableHead className="text-right">
+                  {t(locale, "actions")}
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -152,19 +154,20 @@ export function SafetyZonesPage() {
                       </p>
                     )}
                   </TableCell>
-                  <TableCell>{formatEnumLabel(z.province)}</TableCell>
+                  <TableCell>{provinceLabel(z.province, locale)}</TableCell>
                   <TableCell>
                     <SafetyBadge
                       level={z.level}
                       reviewState={z.review_state}
                       isStale={z.is_stale}
+                      locale={locale}
                     />
                   </TableCell>
                   <TableCell>{(z.radius_m / 1000).toFixed(1)} km</TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {z.valid_until
-                      ? new Date(z.valid_until).toLocaleDateString()
-                      : "No expiry"}
+                      ? new Date(z.valid_until).toLocaleDateString(dateLocale)
+                      : t(locale, "noExpiry")}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="inline-flex items-center gap-1.5">
@@ -187,7 +190,7 @@ export function SafetyZonesPage() {
                         }
                       >
                         <CheckCircle2 className="mr-1 size-3.5" />
-                        Re-verify (+30d)
+                        {t(locale, "reverify30d")}
                       </Button>
                       {isAdmin && (
                         <Button
@@ -196,7 +199,7 @@ export function SafetyZonesPage() {
                           className="size-8 text-destructive"
                           disabled={deleteMut.isPending}
                           onClick={() => deleteMut.mutate(z.id)}
-                          aria-label="Delete safety zone"
+                          aria-label={t(locale, "deleteSafetyZone")}
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -211,7 +214,7 @@ export function SafetyZonesPage() {
                     colSpan={6}
                     className="py-10 text-center text-muted-foreground"
                   >
-                    No safety zones configured yet.
+                    {t(locale, "noZonesConfigured")}
                   </TableCell>
                 </TableRow>
               )}
@@ -223,23 +226,23 @@ export function SafetyZonesPage() {
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>Create Safety Zone</DialogTitle>
+            <DialogTitle>{t(locale, "createSafetyZone")}</DialogTitle>
             <DialogDescription>
-              Click the map to place the center point and adjust the radius.
+              {t(locale, "createSafetyZoneDesc")}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Zone Name (EN) *</Label>
+                <Label>{t(locale, "zoneNameEn")}</Label>
                 <Input
                   value={nameEn}
                   onChange={(e) => setNameEn(e.target.value)}
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Zone Name (KM)</Label>
+                <Label>{t(locale, "zoneNameKm")}</Label>
                 <Input
                   value={nameKm}
                   onChange={(e) => setNameKm(e.target.value)}
@@ -249,7 +252,7 @@ export function SafetyZonesPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Province</Label>
+                <Label>{t(locale, "province")}</Label>
                 <Select
                   value={province}
                   onValueChange={(v) => v && setProvince(v as Province)}
@@ -260,14 +263,14 @@ export function SafetyZonesPage() {
                   <SelectContent>
                     {PROVINCES.map((p) => (
                       <SelectItem key={p.value} value={p.value}>
-                        {p.label}
+                        {provinceLabel(p.value, locale)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label>Safety Level</Label>
+                <Label>{t(locale, "safetyLevel")}</Label>
                 <Select
                   value={level}
                   onValueChange={(v) => v && setLevel(v as SafetyLevel)}
@@ -276,13 +279,11 @@ export function SafetyZonesPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="SAFETY_LEVEL_SAFE">Safe</SelectItem>
-                    <SelectItem value="SAFETY_LEVEL_CAUTION">
-                      Caution
-                    </SelectItem>
-                    <SelectItem value="SAFETY_LEVEL_RESTRICTED">
-                      Restricted
-                    </SelectItem>
+                    {SAFETY_LEVEL_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {t(locale, opt.key)}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -290,7 +291,7 @@ export function SafetyZonesPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label>Radius (meters, 10–50,000)</Label>
+                <Label>{t(locale, "radiusMeters")}</Label>
                 <Input
                   type="number"
                   min={10}
@@ -300,7 +301,7 @@ export function SafetyZonesPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Review Expiry (days)</Label>
+                <Label>{t(locale, "reviewExpiryDays")}</Label>
                 <Input
                   type="number"
                   min={1}
@@ -313,7 +314,10 @@ export function SafetyZonesPage() {
 
             <div className="space-y-1.5">
               <Label>
-                Center ({center.lat.toFixed(4)}, {center.lng.toFixed(4)})
+                {t(locale, "centerLabel", {
+                  lat: center.lat.toFixed(4),
+                  lng: center.lng.toFixed(4),
+                })}
               </Label>
               <div className="h-48 overflow-hidden rounded-2xl border">
                 <CambodiaMap
@@ -325,7 +329,7 @@ export function SafetyZonesPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label>Advisory Reason (EN) *</Label>
+              <Label>{t(locale, "advisoryReasonEn")}</Label>
               <Textarea
                 value={reasonEn}
                 onChange={(e) => setReasonEn(e.target.value)}
@@ -336,13 +340,13 @@ export function SafetyZonesPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
-              Cancel
+              {t(locale, "cancel")}
             </Button>
             <Button
               disabled={saving || !nameEn.trim() || !reasonEn.trim()}
               onClick={handleCreate}
             >
-              {saving ? "Creating..." : "Create Safety Zone"}
+              {saving ? t(locale, "creating") : t(locale, "createSafetyZone")}
             </Button>
           </DialogFooter>
         </DialogContent>

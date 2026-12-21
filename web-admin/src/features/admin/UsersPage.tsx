@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react"
 import { Search, ShieldCheck, UserCheck, UserX, Users } from "lucide-react"
 import { useAdminUsers, useMe, useUpdateUser } from "@/api/queries"
-import { formatEnumLabel, type UserRole } from "@/api/types"
+import type { UserRole } from "@/api/types"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,14 +20,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-
-const ROLES: UserRole[] = [
-  "USER_ROLE_USER",
-  "USER_ROLE_APPROVER",
-  "USER_ROLE_ADMIN",
-]
+import { t, useLocale } from "@/lib/i18n"
+import { USER_ROLE_OPTIONS, enumLabel } from "@/lib/labels"
 
 export function UsersPage() {
+  const { locale } = useLocale()
   const { data: me } = useMe()
   const isAdmin = me?.role === "USER_ROLE_ADMIN"
   const { data: users = [], isLoading, error } = useAdminUsers(Boolean(isAdmin))
@@ -53,9 +50,7 @@ export function UsersPage() {
     return (
       <div className="p-6">
         <Alert variant="destructive" className="max-w-lg rounded-2xl">
-          <AlertDescription>
-            Admin role required to manage user accounts and roles.
-          </AlertDescription>
+          <AlertDescription>{t(locale, "usersAdminRequired")}</AlertDescription>
         </Alert>
       </div>
     )
@@ -65,9 +60,11 @@ export function UsersPage() {
     setFeedback(null)
     try {
       await updateUser.mutateAsync({ id: userId, role })
-      setFeedback("Updated user role.")
+      setFeedback(t(locale, "usersRoleUpdated"))
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Failed to update role")
+      setFeedback(
+        err instanceof Error ? err.message : t(locale, "usersRoleUpdateFailed")
+      )
     }
   }
 
@@ -75,13 +72,17 @@ export function UsersPage() {
     setFeedback(null)
     try {
       await updateUser.mutateAsync({ id: userId, is_active: nextActive })
-      setFeedback(nextActive ? "Account reactivated." : "Account suspended.")
+      setFeedback(t(locale, nextActive ? "usersReactivated" : "usersSuspended"))
     } catch (err) {
       setFeedback(
-        err instanceof Error ? err.message : "Failed to update status"
+        err instanceof Error
+          ? err.message
+          : t(locale, "usersStatusUpdateFailed")
       )
     }
   }
+
+  const dateLocale = locale === "km" ? "km-KH" : "en-US"
 
   return (
     <div className="space-y-6 p-6">
@@ -89,11 +90,10 @@ export function UsersPage() {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
             <Users className="size-6 text-primary" />
-            User Accounts &amp; Roles
+            {t(locale, "usersTitle")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Manage registered, guest, approver, and admin accounts (
-            {users.length} total).
+            {t(locale, "usersSubtitle", { count: users.length })}
           </p>
         </div>
       </div>
@@ -106,7 +106,9 @@ export function UsersPage() {
       {error && (
         <Alert variant="destructive" className="rounded-2xl">
           <AlertDescription className="text-xs">
-            {error instanceof Error ? error.message : "Failed to load users"}
+            {error instanceof Error
+              ? error.message
+              : t(locale, "usersFailedLoad")}
           </AlertDescription>
         </Alert>
       )}
@@ -115,10 +117,11 @@ export function UsersPage() {
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base">Directory</CardTitle>
+              <CardTitle className="text-base">
+                {t(locale, "usersDirectory")}
+              </CardTitle>
               <CardDescription>
-                Assign <code>APPROVER</code> or <code>ADMIN</code> roles, or
-                suspend accounts.
+                {t(locale, "usersDirectoryDesc")}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -127,7 +130,7 @@ export function UsersPage() {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search name or email..."
+                  placeholder={t(locale, "usersSearchPlaceholder")}
                   className="pl-9"
                 />
               </div>
@@ -138,15 +141,17 @@ export function UsersPage() {
                 <SelectTrigger className="w-40">
                   <SelectValue>
                     {roleFilter === "ALL"
-                      ? "All Roles"
-                      : formatEnumLabel(roleFilter)}
+                      ? t(locale, "usersAllRoles")
+                      : enumLabel(roleFilter, locale)}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="ALL">All Roles</SelectItem>
-                  {ROLES.map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {formatEnumLabel(r)}
+                  <SelectItem value="ALL">
+                    {t(locale, "usersAllRoles")}
+                  </SelectItem>
+                  {USER_ROLE_OPTIONS.map((role) => (
+                    <SelectItem key={role.value} value={role.value}>
+                      {t(locale, role.key)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -158,11 +163,11 @@ export function UsersPage() {
         <CardContent>
           {isLoading ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              Loading users...
+              {t(locale, "usersLoading")}
             </p>
           ) : filteredUsers.length === 0 ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
-              No matching accounts found.
+              {t(locale, "usersNoMatch")}
             </p>
           ) : (
             <div className="divide-y">
@@ -177,29 +182,36 @@ export function UsersPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium">
-                          {u.display_name || "Unnamed"}
+                          {u.display_name || t(locale, "usersUnnamed")}
                         </span>
                         {isSelf && (
                           <Badge variant="secondary" className="text-[10px]">
-                            You
+                            {t(locale, "usersYou")}
                           </Badge>
                         )}
                         {isGuest && (
                           <Badge variant="outline" className="text-[10px]">
-                            Guest
+                            {t(locale, "guest")}
                           </Badge>
                         )}
                         <Badge
                           variant={u.is_active ? "secondary" : "destructive"}
                           className="text-[10px]"
                         >
-                          {u.is_active ? "Active" : "Suspended"}
+                          {t(
+                            locale,
+                            u.is_active ? "usersActive" : "usersSuspendedBadge"
+                          )}
                         </Badge>
                       </div>
                       <p className="truncate text-xs text-muted-foreground">
                         {u.email}
                         {u.created_at
-                          ? ` · Joined ${new Date(u.created_at).toLocaleDateString()}`
+                          ? ` · ${t(locale, "usersJoined", {
+                              date: new Date(u.created_at).toLocaleDateString(
+                                dateLocale
+                              ),
+                            })}`
                           : ""}
                       </p>
                     </div>
@@ -216,14 +228,14 @@ export function UsersPage() {
                           <SelectValue>
                             <span className="inline-flex items-center gap-1.5">
                               <ShieldCheck className="size-3.5 text-muted-foreground" />
-                              {formatEnumLabel(u.role)}
+                              {enumLabel(u.role, locale)}
                             </span>
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
-                          {ROLES.map((r) => (
-                            <SelectItem key={r} value={r}>
-                              {formatEnumLabel(r)}
+                          {USER_ROLE_OPTIONS.map((role) => (
+                            <SelectItem key={role.value} value={role.value}>
+                              {t(locale, role.key)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -240,12 +252,12 @@ export function UsersPage() {
                         {u.is_active ? (
                           <>
                             <UserX className="mr-1.5 size-3.5" />
-                            Suspend
+                            {t(locale, "usersSuspend")}
                           </>
                         ) : (
                           <>
                             <UserCheck className="mr-1.5 size-3.5" />
-                            Activate
+                            {t(locale, "usersActivate")}
                           </>
                         )}
                       </Button>

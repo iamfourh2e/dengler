@@ -11,15 +11,9 @@ import { API_BASE } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatDistanceKm } from "@/lib/geo"
+import { categoryLabel, provinceLabel } from "@/lib/labels"
 import { t } from "@/lib/i18n"
-import {
-  CATEGORIES,
-  PROVINCES,
-  formatEnumLabel,
-  localize,
-  type Checkpoint,
-  type Locale,
-} from "@/api/types"
+import { localize, type Checkpoint, type Locale } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
 
 export interface CheckpointCardProps {
@@ -44,24 +38,16 @@ export function CheckpointCard({
   onAction,
 }: CheckpointCardProps) {
   const verifiedDate = checkpoint.safety?.last_verified_at
-    ? new Date(checkpoint.safety.last_verified_at).toLocaleDateString()
+    ? new Date(checkpoint.safety.last_verified_at).toLocaleDateString(
+        locale === "km" ? "km-KH" : "en-US"
+      )
     : t(locale, "unverified")
   const isVerifiedTrust =
     checkpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
   const isPersonal = Boolean(checkpoint.is_user_checkpoint)
   const confirms = checkpoint.safety.confirm_count ?? 0
-  const provinceObj = PROVINCES.find((p) => p.value === checkpoint.province)
-  const provinceLabel = provinceObj
-    ? locale === "km"
-      ? provinceObj.km
-      : provinceObj.label
-    : formatEnumLabel(checkpoint.province)
-  const categoryObj = CATEGORIES.find((c) => c.value === checkpoint.category)
-  const categoryLabel = categoryObj
-    ? locale === "km"
-      ? categoryObj.km
-      : categoryObj.label
-    : formatEnumLabel(checkpoint.category)
+  const provinceText = provinceLabel(checkpoint.province, locale)
+  const categoryText = categoryLabel(checkpoint.category, locale)
 
   const rawPhoto = checkpoint.photos?.[0]?.url
   const thumbUrl = rawPhoto
@@ -105,7 +91,7 @@ export function CheckpointCard({
               <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <CategoryPinIcon category={checkpoint.category} size={16} />
                 <span className="truncate">
-                  {provinceLabel} · {categoryLabel}
+                  {provinceText} · {categoryText}
                 </span>
               </p>
             </div>
@@ -119,7 +105,7 @@ export function CheckpointCard({
                   e.stopPropagation()
                   onAction?.("toggle_bookmark", { id: checkpoint.id })
                 }}
-                aria-label="Toggle bookmark"
+                aria-label={t(locale, "toggleBookmark")}
               >
                 <Bookmark
                   className={`size-3.5 ${isBookmarked ? "fill-current" : ""}`}

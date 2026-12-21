@@ -7,6 +7,7 @@ import {
   redirect,
 } from "@tanstack/react-router"
 import { ExplorerPage } from "@/features/explorer/ExplorerPage"
+import { t, useLocale } from "@/lib/i18n"
 
 const LoginPage = lazy(() =>
   import("@/features/auth/LoginPage").then((m) => ({ default: m.LoginPage }))
@@ -36,6 +37,7 @@ const UsersPage = lazy(() =>
 )
 
 function RouteFallback() {
+  const { locale } = useLocale()
   return (
     <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-background text-foreground">
       <div className="relative flex size-12 items-center justify-center">
@@ -47,7 +49,7 @@ function RouteFallback() {
         />
       </div>
       <span className="text-xs font-medium text-muted-foreground">
-        Loading...
+        {t(locale, "loading")}
       </span>
     </div>
   )

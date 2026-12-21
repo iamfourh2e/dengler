@@ -17,6 +17,7 @@ import {
   saveUserCheckpointRecords,
 } from "@/lib/user-checkpoint-runtime"
 import { dataUrlToFile, userOwnerKey } from "@/lib/user-checkpoints"
+import { loadSavedLocale, t } from "@/lib/i18n"
 
 export interface UserCheckpointSyncResult {
   ok: boolean
@@ -221,7 +222,10 @@ function startSyncLoop(): Promise<UserCheckpointSyncResult> {
           pushed: 0,
           deleted: 0,
           pulled: 0,
-          error: err instanceof Error ? err.message : "sync failed",
+          error:
+            err instanceof Error
+              ? err.message
+              : t(loadSavedLocale(), "syncFailed"),
         }
       }
     }
@@ -393,7 +397,8 @@ async function runSync(userId: string): Promise<UserCheckpointSyncResult> {
       ...(skippedUpserts > 0 ? { error: "photo_upload_failed" } : {}),
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "sync failed"
+    const message =
+      err instanceof Error ? err.message : t(loadSavedLocale(), "syncFailed")
     setSyncStatus({ syncing: false, lastError: message })
     return { ok: false, pushed: 0, deleted: 0, pulled: 0, error: message }
   }

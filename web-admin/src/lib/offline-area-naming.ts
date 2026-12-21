@@ -1,3 +1,5 @@
+import { t } from "@/lib/i18n"
+import { provinceLabel } from "@/lib/labels"
 import { PROVINCES, type GeoPoint, type Locale } from "@/api/types"
 import {
   inferProvinceFromCoords,
@@ -16,9 +18,8 @@ function provinceDisplayName(
   locale: Locale
 ): string | null {
   if (province === "PROVINCE_OTHER") return null
-  const entry = PROVINCES.find((p) => p.value === province)
-  if (!entry) return null
-  return locale === "km" ? entry.km : entry.label
+  if (!PROVINCES.some((p) => p.value === province)) return null
+  return provinceLabel(province, locale)
 }
 
 /**
@@ -31,7 +32,7 @@ export function fallbackOfflineAreaName(
   locale: Locale = "en"
 ): string {
   if (!Number.isFinite(center.lat) || !Number.isFinite(center.lng)) {
-    return locale === "km" ? "តំបន់ផែនទី" : "Offline area"
+    return t(locale, "offlineAreaFallback")
   }
   if (!isPointInCambodia(center.lng, center.lat)) {
     return coordinateFallback(center)

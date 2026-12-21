@@ -28,9 +28,7 @@ import {
   useTogglePopularLike,
 } from "@/api/queries"
 import {
-  CATEGORIES,
   PROVINCES,
-  formatEnumLabel,
   localize,
   type Checkpoint,
   type Locale,
@@ -44,6 +42,10 @@ import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { Button } from "@/components/ui/button"
 import { CATEGORY_COLORS } from "@/lib/category-icons"
 import { t } from "@/lib/i18n"
+import {
+  categoryLabel as getCategoryLabel,
+  provinceLabel as getProvinceLabel,
+} from "@/lib/labels"
 import {
   TrailerAudioPlayer,
   extractTrailerSongFromNotes,
@@ -83,15 +85,18 @@ function formatCompactCount(n: number): string {
   return String(n)
 }
 
-function formatRelativeTime(isoDate: string): string {
+function formatRelativeTime(isoDate: string, locale: Locale): string {
   const ts = new Date(isoDate).getTime()
   if (!Number.isFinite(ts)) return ""
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
-  if (diffSec < 60) return "now"
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m`
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h`
-  if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d`
-  return new Date(ts).toLocaleDateString()
+  if (diffSec < 60) return t(locale, "timeNow")
+  if (diffSec < 3600)
+    return t(locale, "timeMinutes", { n: Math.floor(diffSec / 60) })
+  if (diffSec < 86400)
+    return t(locale, "timeHours", { n: Math.floor(diffSec / 3600) })
+  if (diffSec < 604800)
+    return t(locale, "timeDays", { n: Math.floor(diffSec / 86400) })
+  return new Date(ts).toLocaleDateString(locale === "km" ? "km-KH" : "en-US")
 }
 
 function formatDistanceLabel(meters?: number): string | null {
@@ -276,9 +281,7 @@ function SocialEmbedFrame({
           {item.label}
         </span>
         <p className="max-w-60 text-[11px] text-white/75">
-          {locale === "km"
-            ? `ចុចដើម្បីមើលវីដេអូ ${item.label} ផ្ទាល់`
-            : `Tap to watch this ${item.label} video`}
+          {t(locale, "reelTapToWatch", { platform: item.label })}
         </p>
         <a
           href={item.url}
@@ -287,7 +290,7 @@ function SocialEmbedFrame({
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-900 shadow-lg transition hover:bg-white/90"
         >
-          {locale === "km" ? `បើក ${item.label}` : `Open ${item.label}`}
+          {t(locale, "reelOpenPlatform", { platform: item.label })}
           <ExternalLink className="size-3.5" />
         </a>
       </div>
@@ -317,7 +320,7 @@ function SocialEmbedFrame({
       <iframe
         key={`${item.id}-${item.embedUrl}`}
         src={item.embedUrl}
-        title={`${item.label} Reel`}
+        title={t(locale, "reelTitle", { platform: item.label })}
         className={
           isLandscapeYouTube
             ? `aspect-video max-h-full w-full border-0 bg-black shadow-2xl ${
@@ -409,10 +412,8 @@ function ReelSlide({
       kind: "photo",
       label:
         photos.length > 1
-          ? `${locale === "km" ? "រូប" : "Photo"} ${idx + 1}`
-          : locale === "km"
-            ? "រូបភាព"
-            : "Photo",
+          ? t(locale, "photoNumber", { n: idx + 1 })
+          : t(locale, "photo"),
       url,
     }))
     for (const lnk of socialLinks) {
@@ -472,19 +473,8 @@ function ReelSlide({
   const isLiked = likedOverride ? likedOverride.liked : stats.is_liked
   const likeCount = likedOverride ? likedOverride.likeCount : stats.like_count
 
-  const provinceObj = PROVINCES.find((p) => p.value === cp.province)
-  const provinceLabel = provinceObj
-    ? locale === "km"
-      ? provinceObj.km
-      : provinceObj.label
-    : formatEnumLabel(cp.province)
-
-  const categoryObj = CATEGORIES.find((c) => c.value === cp.category)
-  const categoryLabel = categoryObj
-    ? locale === "km"
-      ? categoryObj.km
-      : categoryObj.label
-    : formatEnumLabel(cp.category)
+  const provinceLabel = getProvinceLabel(cp.province, locale)
+  const categoryLabel = getCategoryLabel(cp.category, locale)
 
   const accentColor = CATEGORY_COLORS[cp.category] ?? "#2563eb"
   const distLabel = formatDistanceLabel(stats.distance_m)
@@ -630,7 +620,9 @@ function ReelSlide({
                           rel="noopener noreferrer"
                           onClick={(e) => e.stopPropagation()}
                           className="flex size-6 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md hover:bg-black"
-                          title={`Open ${m.label}`}
+                          title={t(locale, "reelOpenPlatform", {
+                            platform: m.label,
+                          })}
                         >
                           <ExternalLink className="size-3" />
                         </a>
@@ -643,7 +635,7 @@ function ReelSlide({
                           setMultiView(false)
                         }}
                         className="flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md hover:bg-black"
-                        title={locale === "km" ? "ពង្រីកពេញអេក្រង់" : "Expand"}
+                        title={t(locale, "reelExpand")}
                       >
                         <Maximize2 className="size-3" />
                       </button>
@@ -694,7 +686,7 @@ function ReelSlide({
               <div className="absolute inset-0 z-10 flex touch-pan-y">
                 <button
                   type="button"
-                  aria-label="Previous photo or link"
+                  aria-label={t(locale, "reelPrevMedia")}
                   className="h-full w-1/3 cursor-pointer bg-transparent"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -708,7 +700,7 @@ function ReelSlide({
                 <div className="h-full w-1/3" />
                 <button
                   type="button"
-                  aria-label="Next photo or link"
+                  aria-label={t(locale, "reelNextMedia")}
                   className="h-full w-1/3 cursor-pointer bg-transparent"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -1004,7 +996,7 @@ function ReelSlide({
                     )}`}
                   >
                     <ImageIcon className="size-3" />
-                    {locale === "km" ? "រូបភាព" : "Photos"}
+                    {t(locale, "photos")}
                     {photos.length > 1
                       ? !multiView && activeMedia?.kind === "photo"
                         ? ` (${activeMediaIdx + 1}/${photos.length})`
@@ -1059,7 +1051,7 @@ function ReelSlide({
                     }`}
                   >
                     <LayoutGrid className="size-3" />
-                    {locale === "km" ? "ពហុទស្សនា" : "Multi-View"}
+                    {t(locale, "multiView")}
                   </button>
                 )}
               </div>
@@ -1124,7 +1116,7 @@ function ReelSlide({
                   )}`}
                 >
                   <ImageIcon className="size-2.5" />
-                  {locale === "km" ? "រូបភាព" : "Photos"}
+                  {t(locale, "photos")}
                   {photos.length > 1 &&
                   !multiView &&
                   activeMedia?.kind === "photo"
@@ -1180,7 +1172,7 @@ function ReelSlide({
                   }`}
                 >
                   <LayoutGrid className="size-2.5" />
-                  {locale === "km" ? "ពហុទស្សនា" : "Multi-View"}
+                  {t(locale, "multiView")}
                 </button>
               )}
             </div>
@@ -1456,10 +1448,10 @@ export function PopularReelsFeed({
           className={`fixed top-[max(0.65rem,env(safe-area-inset-top))] right-[max(0.625rem,env(safe-area-inset-right))] z-50 inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-md transition-opacity duration-500 hover:bg-black/55 ${
             fsControlsVisible ? "opacity-90" : "opacity-15 hover:opacity-100"
           }`}
-          aria-label={locale === "km" ? "ចាកចេញពីពេញអេក្រង់" : "Exit full screen"}
+          aria-label={t(locale, "reelExitFullscreen")}
         >
           <Minimize2 className="size-3.5" />
-          <span>{locale === "km" ? "ចាកចេញ" : "Exit"}</span>
+          <span>{t(locale, "reelExit")}</span>
         </button>
       )}
 
@@ -1473,7 +1465,7 @@ export function PopularReelsFeed({
               variant="ghost"
               onClick={onClose}
               className="pointer-events-auto size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-              aria-label="Back to map"
+              aria-label={t(locale, "backToMap")}
             >
               <ArrowLeft className="size-3.5 sm:size-4" />
             </Button>
@@ -1532,12 +1524,8 @@ export function PopularReelsFeed({
                   setCleanFullscreen(true)
                 }}
                 className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-                title={
-                  locale === "km"
-                    ? "មើលពេញអេក្រង់ (គ្មានប៊ូតុង)"
-                    : "Full screen (clean view)"
-                }
-                aria-label="Full screen"
+                title={t(locale, "reelFullScreenClean")}
+                aria-label={t(locale, "reelFullScreen")}
               >
                 <Maximize2 className="size-3.5 sm:size-4" />
               </Button>
@@ -1547,7 +1535,9 @@ export function PopularReelsFeed({
                 variant="ghost"
                 onClick={() => setMuted((m) => !m)}
                 className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-                aria-label={muted ? "Unmute trailer song" : "Mute trailer song"}
+                aria-label={
+                  muted ? t(locale, "reelUnmute") : t(locale, "reelMute")
+                }
               >
                 {muted ? (
                   <VolumeX className="size-4" />
@@ -1583,7 +1573,7 @@ export function PopularReelsFeed({
                       : "bg-black/50 text-white/80"
                   }`}
                 >
-                  {locale === "km" ? p.km : p.label}
+                  {getProvinceLabel(p.value, locale)}
                 </button>
               ))}
             </div>
@@ -1601,7 +1591,7 @@ export function PopularReelsFeed({
             disabled={activeIndex <= 0}
             onClick={() => scrollToSlide(activeIndex - 1)}
             className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
-            aria-label="Previous place"
+            aria-label={t(locale, "reelPrevPlace")}
           >
             <ChevronUp className="size-5" />
           </Button>
@@ -1612,7 +1602,7 @@ export function PopularReelsFeed({
             disabled={activeIndex >= items.length - 1}
             onClick={() => scrollToSlide(activeIndex + 1)}
             className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
-            aria-label="Next place"
+            aria-label={t(locale, "reelNextPlace")}
           >
             <ChevronDown className="size-5" />
           </Button>
@@ -1822,7 +1812,7 @@ export function PopularReelsFeed({
                                     {c.user_name}
                                   </span>
                                   <span className="text-[11px] text-muted-foreground">
-                                    {formatRelativeTime(c.created_at)}
+                                    {formatRelativeTime(c.created_at, locale)}
                                   </span>
                                 </div>
                                 <p className="mt-0.5 text-[13px] leading-relaxed text-foreground/90">
@@ -1871,7 +1861,10 @@ export function PopularReelsFeed({
                                           {r.user_name}
                                         </span>
                                         <span className="text-[10px] text-muted-foreground">
-                                          {formatRelativeTime(r.created_at)}
+                                          {formatRelativeTime(
+                                            r.created_at,
+                                            locale
+                                          )}
                                         </span>
                                       </div>
                                       <p className="mt-0.5 text-xs leading-relaxed text-foreground/90">

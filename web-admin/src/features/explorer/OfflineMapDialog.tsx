@@ -15,11 +15,8 @@ import {
   Square,
   Trash2,
 } from "lucide-react"
-import {
-  CambodiaMap,
-  type MapViewInfo,
-} from "@/components/CambodiaMap"
-import { MAP_STYLES, type MapStyleId } from "@/lib/map-styles"
+import { CambodiaMap, type MapViewInfo } from "@/components/CambodiaMap"
+import type { MapStyleId } from "@/lib/map-styles"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,7 +29,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { t } from "@/lib/i18n"
+import { t, type TranslationKey } from "@/lib/i18n"
 import type { GeoPoint, Locale } from "@/api/types"
 import {
   DEFAULT_CAMBODIA_BOUNDS,
@@ -105,8 +102,17 @@ interface PickerRecenterTarget {
 
 type StartTarget = { kind: "new" } | { kind: "area"; area: OfflineArea }
 
-function styleDisplayName(styleId: MapStyleId): string {
-  return MAP_STYLES.find((s) => s.id === styleId)?.label ?? styleId
+const STYLE_LABEL_KEYS: Record<MapStyleId, TranslationKey> = {
+  osm: "mapStyleStreet",
+  google_satellite: "mapStyleSatellite",
+  google_hybrid: "mapStyleHybrid",
+  google_terrain: "mapStyleTerrain",
+  opentopo: "mapStyleTopo",
+  google_dark: "mapStyleDark",
+}
+
+function styleDisplayName(styleId: MapStyleId, locale: Locale): string {
+  return t(locale, STYLE_LABEL_KEYS[styleId])
 }
 
 async function readStorageInfo(): Promise<StorageInfo> {
@@ -611,9 +617,7 @@ export function OfflineMapDialog({
       : 0
   const nameValue = labelTouched ? label : autoName
   const showSuggestionAction =
-    labelTouched &&
-    Boolean(autoName.trim()) &&
-    label.trim() !== autoName.trim()
+    labelTouched && Boolean(autoName.trim()) && label.trim() !== autoName.trim()
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -685,7 +689,7 @@ export function OfflineMapDialog({
             <p className="text-[11px] text-muted-foreground">
               {t(locale, "offlineMapStyle")}:{" "}
               <span className="font-medium text-foreground">
-                {styleDisplayName(activeStyle)}
+                {styleDisplayName(activeStyle, locale)}
               </span>
             </p>
           </div>
@@ -718,10 +722,7 @@ export function OfflineMapDialog({
           )}
 
           <div className="space-y-1">
-            <Label
-              htmlFor="offline-area-label"
-              className="text-xs font-medium"
-            >
+            <Label htmlFor="offline-area-label" className="text-xs font-medium">
               {t(locale, "offlineMapAreaLabel")}
             </Label>
             <Input
@@ -971,10 +972,7 @@ export function OfflineMapDialog({
                     areaActive && areaJob ? areaJob.total : area.tileCount
                   const areaPct =
                     areaTotal > 0
-                      ? Math.min(
-                          100,
-                          Math.round((areaDone / areaTotal) * 100)
-                        )
+                      ? Math.min(100, Math.round((areaDone / areaTotal) * 100))
                       : 0
                   const confirming = confirmDeleteId === area.id
                   return (
@@ -988,8 +986,9 @@ export function OfflineMapDialog({
                             {area.label}
                           </p>
                           <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
-                            {styleDisplayName(area.styleId)} · {area.minZoom}–
-                            {area.maxZoom} · {area.tileCount.toLocaleString()}{" "}
+                            {styleDisplayName(area.styleId, locale)} ·{" "}
+                            {area.minZoom}–{area.maxZoom} ·{" "}
+                            {area.tileCount.toLocaleString()}{" "}
                             {t(locale, "offlineMapTiles").toLowerCase()} ·{" "}
                             {formatBytes(estimateBytes(area.tileCount), locale)}
                             {typeof area.downloaded_tiles === "number" &&

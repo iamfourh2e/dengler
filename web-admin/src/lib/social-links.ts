@@ -1,5 +1,6 @@
 import { api } from "@/api/client"
 import type { Locale } from "@/api/types"
+import { t } from "@/lib/i18n"
 
 export type SocialPlatform = "facebook" | "youtube" | "tiktok"
 
@@ -129,10 +130,9 @@ export function validateSocialLinkSync(
     return {
       status: "invalid",
       normalizedUrl: "",
-      reason:
-        locale === "km"
-          ? `តំណភ្ជាប់ ${platformDisplayName(platform)} មិនត្រឹមត្រូវទេ។ សូមបិទភ្ជាប់ URL ពេញលេញ (https://...)`
-          : `Invalid ${platformDisplayName(platform)} link. Please paste a valid video URL.`,
+      reason: t(locale, "socialInvalidLink", {
+        platform: platformDisplayName(platform),
+      }),
     }
   }
 
@@ -145,12 +145,10 @@ export function validateSocialLinkSync(
       normalizedUrl: normalized,
       reason:
         detected && detected !== platform
-          ? locale === "km"
-            ? `នេះជាតំណភ្ជាប់ ${platformDisplayName(detected)} — សូមបិទភ្ជាប់តែតំណភ្ជាប់វីដេអូ ${label} ប៉ុណ្ណោះ។`
-            : `This is a ${platformDisplayName(detected)} link. Please paste it in the ${platformDisplayName(detected)} box instead.`
-          : locale === "km"
-            ? `សូមបិទភ្ជាប់តែតំណភ្ជាប់ ${label} ដែលអាចលេងលើ Reels បាន។`
-            : `Only ${label} video/reel links can be pasted here for Reels.`,
+          ? t(locale, "socialWrongPlatform", {
+              detected: platformDisplayName(detected),
+            })
+          : t(locale, "socialOnlyPlatform", { platform: label }),
     }
   }
 
@@ -161,10 +159,7 @@ export function validateSocialLinkSync(
     return {
       status: "invalid",
       normalizedUrl: normalized,
-      reason:
-        locale === "km"
-          ? "តំណភ្ជាប់ YouTube នេះមិនមែនជាវីដេអូ ឬ Shorts ទេ ដូច្នេះមិនអាចបើកមើលលើ Reels បានឡើយ។"
-          : "This YouTube link is not a video or Shorts URL and cannot be viewed in Reels.",
+      reason: t(locale, "socialYouTubeInvalid"),
     }
   }
 
@@ -183,10 +178,7 @@ export function validateSocialLinkSync(
     return {
       status: "invalid",
       normalizedUrl: normalized,
-      reason:
-        locale === "km"
-          ? "តំណភ្ជាប់ TikTok នេះមិនមែនជាវីដេអូទេ (ឧ. ទំព័រគណនី) មិនអាចបើកមើលលើ Reels បានឡើយ។"
-          : "This TikTok link is not a video/photo post (e.g. profile page) and cannot be viewed in Reels.",
+      reason: t(locale, "socialTikTokInvalid"),
     }
   }
 
@@ -209,10 +201,7 @@ export function validateSocialLinkSync(
   return {
     status: "invalid",
     normalizedUrl: normalized,
-    reason:
-      locale === "km"
-        ? "តំណភ្ជាប់ Facebook នេះមិនមែនជា Reel ឬ Video ដែលអាចលេងលើ Reels បានទេ (សូមប្រើតំណ /reel/... ឬ /videos/...)។"
-        : "This Facebook link is not a playable Reel or Video URL and cannot be viewed in Reels.",
+    reason: t(locale, "socialFacebookInvalid"),
   }
 }
 
@@ -243,9 +232,9 @@ export async function verifySocialLinkForReels(
         resolvedUrl: resolved.resolved_url || sync.normalizedUrl,
         reason:
           resolved.reason ||
-          (locale === "km"
-            ? `វីដេអូ ${platformDisplayName(platform)} នេះឯកជន ឬមិនអាចបើកមើលក្នុង Reels បានទេ។`
-            : `This ${platformDisplayName(platform)} link is private, unavailable, or cannot play in Reels.`),
+          t(locale, "socialUnavailable", {
+            platform: platformDisplayName(platform),
+          }),
       }
     }
     return {
@@ -261,10 +250,7 @@ export async function verifySocialLinkForReels(
     return {
       playable: false,
       resolvedUrl: sync.normalizedUrl,
-      reason:
-        locale === "km"
-          ? "មិនអាចផ្ទៀងផ្ទាត់តំណភ្ជាប់ខ្លីនេះសម្រាប់ Reels បានទេ។ សូមបិទភ្ជាប់តំណវីដេអូពេញលេញ។"
-          : "Could not verify this short/share link for Reels. Please paste the full video or reel URL.",
+      reason: t(locale, "socialShortUnverified"),
     }
   }
 }

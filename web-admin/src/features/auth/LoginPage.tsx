@@ -26,8 +26,10 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
+import { t, useLocale } from "@/lib/i18n"
 
 export function LoginPage() {
+  const { locale } = useLocale()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [mode, setMode] = useState<"login" | "register">("login")
@@ -78,10 +80,10 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
+          ? t(locale, "networkErrorApi", { api: API_BASE })
           : err instanceof Error
             ? err.message
-            : "Sign in failed"
+            : t(locale, "signInFailed")
       )
     } finally {
       setLoading(false)
@@ -93,12 +95,16 @@ export function LoginPage() {
     setSocialLoading("phone")
     try {
       const normalized = normalizePhoneNumber(phone)
-      const conf = await sendPhoneOtp(normalized, "login-phone-recaptcha")
+      const conf = await sendPhoneOtp(
+        normalized,
+        "login-phone-recaptcha",
+        locale
+      )
       setPhoneConfirm(conf)
       setOtpSentTo(normalized)
       setOtp("")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send SMS OTP")
+      setError(err instanceof Error ? err.message : t(locale, "sendOtpFailed"))
     } finally {
       setSocialLoading(null)
     }
@@ -109,7 +115,12 @@ export function LoginPage() {
     setError(null)
     setSocialLoading("phone")
     try {
-      const idToken = await confirmPhoneOtp(phoneConfirm, otp, displayName)
+      const idToken = await confirmPhoneOtp(
+        phoneConfirm,
+        otp,
+        displayName,
+        locale
+      )
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
       resetPhoneState()
@@ -122,7 +133,9 @@ export function LoginPage() {
         await navigate({ to: "/" })
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Phone verification failed")
+      setError(
+        err instanceof Error ? err.message : t(locale, "phoneVerifyFailed")
+      )
     } finally {
       setSocialLoading(null)
     }
@@ -132,7 +145,7 @@ export function LoginPage() {
     setError(null)
     setSocialLoading("google")
     try {
-      const idToken = await signInWithGooglePopup("login")
+      const idToken = await signInWithGooglePopup("login", locale)
       if (!idToken) return // Redirect flow started smoothly
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
@@ -149,10 +162,10 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
+          ? t(locale, "networkErrorApi", { api: API_BASE })
           : err instanceof Error
             ? err.message
-            : "Google Sign-In failed"
+            : t(locale, "googleSignInFailed")
       )
     } finally {
       setSocialLoading(null)
@@ -171,10 +184,10 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
+          ? t(locale, "networkErrorApi", { api: API_BASE })
           : err instanceof Error
             ? err.message
-            : "Guest sign-in failed"
+            : t(locale, "guestSignInFailed")
       )
     } finally {
       setSocialLoading(null)
@@ -190,11 +203,8 @@ export function LoginPage() {
             alt="Dengler"
             className="mx-auto size-14 rounded-2xl shadow-md"
           />
-          <CardTitle className="text-xl">Dengler Reviewer & Admin</CardTitle>
-          <CardDescription>
-            Sign in with your authorized <code>APPROVER</code> or{" "}
-            <code>ADMIN</code> account to manage safety checkpoints.
-          </CardDescription>
+          <CardTitle className="text-xl">{t(locale, "loginTitle")}</CardTitle>
+          <CardDescription>{t(locale, "loginDesc")}</CardDescription>
         </CardHeader>
 
         <form onSubmit={handleSubmit}>
@@ -218,7 +228,7 @@ export function LoginPage() {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Sign In
+                {t(locale, "signIn")}
               </button>
               <button
                 type="button"
@@ -233,14 +243,13 @@ export function LoginPage() {
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Create Account
+                {t(locale, "createAccount")}
               </button>
             </div>
             {mode === "register" ? (
               <div className="space-y-3">
                 <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                  New accounts must be verified with a Google account or
-                  personal phone number (SMS OTP).
+                  {t(locale, "newAccountNote")}
                 </p>
                 <Button
                   type="button"
@@ -252,33 +261,37 @@ export function LoginPage() {
                 >
                   <ShieldCheck className="mr-1.5 size-4" />
                   {socialLoading === "google"
-                    ? "Connecting to Google..."
-                    : "Verify with Google Account"}
+                    ? t(locale, "connectingGoogle")
+                    : t(locale, "verifyWithGoogle")}
                 </Button>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Separator className="flex-1" />
-                  <span>or</span>
+                  <span>{t(locale, "or")}</span>
                   <Separator className="flex-1" />
                 </div>
                 {!phoneConfirm ? (
                   <div className="space-y-2.5">
                     <div className="space-y-1.5">
-                      <Label htmlFor="display-name">Your Name</Label>
+                      <Label htmlFor="display-name">
+                        {t(locale, "yourName")}
+                      </Label>
                       <Input
                         id="display-name"
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="e.g. Sokha"
+                        placeholder={t(locale, "yourNamePlaceholder")}
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="reg-phone">Personal Phone Number</Label>
+                      <Label htmlFor="reg-phone">
+                        {t(locale, "phoneNumber")}
+                      </Label>
                       <Input
                         id="reg-phone"
                         type="tel"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="012 345 678 or +855 12 345 678"
+                        placeholder={t(locale, "phonePlaceholder")}
                       />
                     </div>
                     <Button
@@ -295,20 +308,20 @@ export function LoginPage() {
                     >
                       <Phone className="mr-1.5 size-4" />
                       {socialLoading === "phone"
-                        ? "Sending OTP..."
-                        : "Send SMS OTP Code"}
+                        ? t(locale, "sendingOtp")
+                        : t(locale, "sendOtp")}
                     </Button>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
                     <p className="text-xs text-muted-foreground">
-                      SMS code sent to{" "}
+                      {t(locale, "otpSentToLabel")}{" "}
                       <span className="font-semibold text-foreground">
                         {otpSentTo}
                       </span>
                     </p>
                     <div className="space-y-1.5">
-                      <Label htmlFor="reg-otp">6-Digit OTP Code</Label>
+                      <Label htmlFor="reg-otp">{t(locale, "otpCode")}</Label>
                       <Input
                         id="reg-otp"
                         inputMode="numeric"
@@ -317,7 +330,7 @@ export function LoginPage() {
                         onChange={(e) =>
                           setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
                         }
-                        placeholder="Enter 6-digit code"
+                        placeholder={t(locale, "otpCodePlaceholder")}
                       />
                     </div>
                     <Button
@@ -330,8 +343,8 @@ export function LoginPage() {
                     >
                       <ShieldCheck className="mr-1.5 size-4" />
                       {socialLoading === "phone"
-                        ? "Verifying..."
-                        : "Verify & Create Account"}
+                        ? t(locale, "verifying")
+                        : t(locale, "verifyAndCreate")}
                     </Button>
                     <Button
                       type="button"
@@ -340,7 +353,7 @@ export function LoginPage() {
                       className="w-full text-xs"
                       onClick={resetPhoneState}
                     >
-                      Change phone number
+                      {t(locale, "changePhone")}
                     </Button>
                   </div>
                 )}
@@ -349,7 +362,7 @@ export function LoginPage() {
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="email">Email</Label>
+                  <Label htmlFor="email">{t(locale, "email")}</Label>
                   <Input
                     id="email"
                     type="email"
@@ -360,7 +373,7 @@ export function LoginPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="password">Password</Label>
+                  <Label htmlFor="password">{t(locale, "password")}</Label>
                   <Input
                     id="password"
                     type="password"
@@ -370,8 +383,7 @@ export function LoginPage() {
                   />
                 </div>
                 <p className="rounded-2xl bg-muted/60 p-3 text-xs text-muted-foreground">
-                  Local seed accounts: <code>admin@dengler.app</code> (ADMIN) or{" "}
-                  <code>ranger@dengler.app</code> (APPROVER).
+                  {t(locale, "localSeedAccounts")}
                 </p>
               </>
             )}
@@ -385,7 +397,7 @@ export function LoginPage() {
                 disabled={loading || socialLoading !== null}
               >
                 <Lock className="mr-1.5 size-4" />
-                {loading ? "Please wait..." : "Sign In"}
+                {loading ? t(locale, "pleaseWait") : t(locale, "signIn")}
               </Button>
             )}
             <Button
@@ -397,14 +409,14 @@ export function LoginPage() {
             >
               <Users className="mr-1.5 size-4" />
               {socialLoading === "guest"
-                ? "Entering as Guest..."
-                : "Continue as Guest"}
+                ? t(locale, "enteringAsGuest")
+                : t(locale, "continueAsGuest")}
             </Button>
             {mode === "login" && isFirebaseConfigured && (
               <>
                 <div className="my-1 flex w-full items-center gap-2 text-xs text-muted-foreground">
                   <Separator className="flex-1" />
-                  <span>or</span>
+                  <span>{t(locale, "or")}</span>
                   <Separator className="flex-1" />
                 </div>
                 <Button
@@ -415,14 +427,14 @@ export function LoginPage() {
                   onClick={handleGoogleSignIn}
                 >
                   {socialLoading === "google"
-                    ? "Connecting to Google..."
-                    : "Continue with Google"}
+                    ? t(locale, "connectingGoogle")
+                    : t(locale, "continueWithGoogle")}
                 </Button>
               </>
             )}
             <Link to="/" className="w-full">
               <Button type="button" variant="ghost" className="w-full">
-                Back to Public Map
+                {t(locale, "backToPublicMap")}
               </Button>
             </Link>
           </CardFooter>
