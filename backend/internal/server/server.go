@@ -1,15 +1,19 @@
 package server
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	denglerv1 "github.com/dengler/backend/gen/go/dengler/v1"
@@ -24,6 +28,7 @@ import (
 	"github.com/dengler/backend/internal/popularity"
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/submission"
+	"github.com/dengler/backend/internal/usercheckpoint"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -33,18 +38,22 @@ import (
 )
 
 type Dependencies struct {
-	Config       config.Config
-	Logger       *slog.Logger
-	AuthSvc      *auth.Service
-	CheckpointSvc *checkpoint.Service
-	SafetyZoneSvc *safetyzone.Service
-	SubmissionSvc *submission.Service
-	BookmarkRepo   bookmark.Repository
-	CommentRepo    comment.Repository
-	PopularityRepo popularity.Repository
-	MediaStorage   media.MediaStorage
-	MediaHandler http.Handler
-	ReadyCheck   func(ctx context.Context) error
+	Config             config.Config
+	Logger             *slog.Logger
+	AuthSvc            *auth.Service
+	CheckpointSvc      *checkpoint.Service
+	SafetyZoneSvc      *safetyzone.Service
+	SubmissionSvc      *submission.Service
+	BookmarkRepo       bookmark.Repository
+	UserCheckpointRepo usercheckpoint.Repository
+	CommentRepo        comment.Repository
+	PopularityRepo     popularity.Repository
+	MediaStorage       media.MediaStorage
+	MediaHandler       http.Handler
+	ReadyCheck         func(ctx context.Context) error
+	// AuthVerifier reports how Firebase/Google ID tokens are verified
+	// (e.g. "firebase-emulator", "firebase-admin", "google", "unconfigured").
+	AuthVerifier string
 }
 
 // App bundles the gRPC server and loopback gRPC-Gateway HTTP server.
@@ -77,6 +86,11 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	denglerv1.RegisterSubmissionServiceServer(grpcServer, submission.NewHandler(deps.SubmissionSvc))
 	denglerv1.RegisterMapServiceServer(grpcServer, mapbundle.NewHandler(deps.CheckpointSvc, deps.SafetyZoneSvc))
 	denglerv1.RegisterBookmarkServiceServer(grpcServer, bookmark.NewHandler(deps.BookmarkRepo))
+	ucRepo := deps.UserCheckpointRepo
+	if ucRepo == nil {
+		ucRepo = usercheckpoint.NewMemoryRepository()
+	}
+	denglerv1.RegisterUserCheckpointServiceServer(grpcServer, usercheckpoint.NewHandler(usercheckpoint.NewService(ucRepo)))
 
 	grpcLis, err := net.Listen("tcp", deps.Config.GRPCAddr)
 	if err != nil {
@@ -160,11 +174,18 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	if err := denglerv1.RegisterBookmarkServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
 		return nil, fmt.Errorf("register bookmark gateway: %w", err)
 	}
+	if err := denglerv1.RegisterUserCheckpointServiceHandlerFromEndpoint(ctx, gwMux, loopbackTarget, dialOpts); err != nil {
+		return nil, fmt.Errorf("register user checkpoint gateway: %w", err)
+	}
 
 	rootMux := http.NewServeMux()
 	rootMux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		payload := struct {
+			Status       string `json:"status"`
+			AuthVerifier string `json:"auth_verifier,omitempty"`
+		}{Status: "ok", AuthVerifier: deps.AuthVerifier}
+		_ = json.NewEncoder(w).Encode(payload)
 	})
 	rootMux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		if deps.ReadyCheck != nil {
@@ -184,6 +205,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 		rootMux.Handle("/media/", deps.MediaHandler)
 	}
 	if deps.AuthSvc != nil {
+		rootMux.HandleFunc("/v1/auth/session", handleSessionHTTP(deps.AuthSvc))
 		rootMux.HandleFunc("/v1/auth/register", handleRegisterHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/guest", handleGuestSignInHTTP(deps.AuthSvc, deps.Config))
 		rootMux.HandleFunc("/v1/auth/link", handleLinkSocialHTTP(deps.AuthSvc, deps.Config))
@@ -214,7 +236,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 	}
 
 	httpServer := &http.Server{
-		Handler:           corsMiddleware(deps.Config.AdminOrigins, !deps.Config.SecureCookie, rootMux),
+		Handler:           corsMiddleware(deps.Config.AdminOrigins, !deps.Config.SecureCookie, gzipMiddleware(rootMux)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -272,16 +294,16 @@ func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.H
 		origin := r.Header.Get("Origin")
 		if origin != "" {
 			_, ok := allowed[origin]
-			if !ok && allowLocalhostDev &&
-				(strings.HasPrefix(origin, "http://localhost:") || strings.HasPrefix(origin, "http://127.0.0.1:")) {
+			if !ok && allowLocalhostDev && isLocalDevOrigin(origin) {
 				ok = true
 			}
 			if ok {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Vary", "Origin")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-None-Match")
+				w.Header().Set("Access-Control-Expose-Headers", "ETag, Cache-Control")
 			}
 		}
 		if r.Method == http.MethodOptions {
@@ -289,6 +311,86 @@ func corsMiddleware(allowedOrigins []string, allowLocalhostDev bool, next http.H
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+// isLocalDevOrigin permits HTTP origins from localhost, loopback, private RFC1918 LAN IPs,
+// or mDNS .local hostnames during local development (when SECURE_COOKIE=false).
+func isLocalDevOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.IsLoopback() || addr.IsPrivate()
+	}
+	return false
+}
+
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz          *gzip.Writer
+	wroteHeader bool
+	skip        bool
+}
+
+func (w *gzipResponseWriter) WriteHeader(code int) {
+	if w.wroteHeader {
+		return
+	}
+	w.wroteHeader = true
+	if code == http.StatusNoContent || code == http.StatusNotModified || w.Header().Get("Content-Encoding") != "" {
+		w.skip = true
+		w.ResponseWriter.WriteHeader(code)
+		return
+	}
+	w.Header().Del("Content-Length")
+	w.Header().Set("Content-Encoding", "gzip")
+	w.Header().Add("Vary", "Accept-Encoding")
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *gzipResponseWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	if w.skip {
+		return w.ResponseWriter.Write(p)
+	}
+	return w.gz.Write(p)
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Skip media downloads (already compressed + Range streaming) and non-gzip clients.
+		if strings.HasPrefix(r.URL.Path, "/media/") ||
+			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+			r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gz := gzipWriterPool.Get().(*gzip.Writer)
+		gz.Reset(w)
+		grw := &gzipResponseWriter{ResponseWriter: w, gz: gz}
+		defer func() {
+			if !grw.skip && grw.wroteHeader {
+				_ = gz.Close()
+			}
+			gz.Reset(io.Discard)
+			gzipWriterPool.Put(gz)
+		}()
+		next.ServeHTTP(grw, r)
 	})
 }
 
@@ -401,6 +503,38 @@ func writeAuthHTTP(w http.ResponseWriter, cfg config.Config, res *auth.AuthResul
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(payload)
+}
+
+func handleSessionHTTP(svc *auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		p, status, _ := requireAuthHTTP(r, svc)
+		if status != http.StatusOK || p == nil {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"user":null}`))
+			return
+		}
+		u, err := svc.GetUserByID(r.Context(), p.UserID)
+		if err != nil {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"user":null}`))
+			return
+		}
+		payload, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(&denglerv1.GetMeResponse{
+			User: u.ToProto(),
+		})
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "failed to encode session response")
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}
 }
 
 func handleRegisterHTTP(svc *auth.Service, cfg config.Config) http.HandlerFunc {

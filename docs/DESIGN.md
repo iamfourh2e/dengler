@@ -259,6 +259,23 @@ All bilingual fields use `{ "en": string (required), "km": string (optional — 
 - `sessions`: `{ _id, user_id, token_hash (SHA-256 of JWT jti), expires_at (TTL index), revoked_at }` — checked on every authenticated request so deactivation or logout takes effect immediately.
 - `bookmarks`: `{ _id, user_id, checkpoint_id, created_at }` with unique compound index `{ user_id: 1, checkpoint_id: 1 }`.
 
+### 4.5 `user_checkpoints` Collection (Personal Checkpoints)
+Private, user-owned map checkpoints created offline-first on the device and optionally synced to the user's account. Guests work entirely client-side; signing in claims device records to the account.
+- Fields: `{ _id (uuid), user_id, client_id ("uc_<uuid>" client idempotency key), name/notes/safety_summary (LocalizedText), province, category, location (GeoJSON Point), safety_level (default CAUTION), access_types, facilities, signal_coverage, emergency_contacts, photos (<=3, server /media/ or http(s) URLs), created_at, updated_at, deleted_at (soft-delete tombstone) }`.
+- Indexes: unique `{ user_id: 1, client_id: 1 }` (idempotent upsert), `{ user_id: 1, deleted_at: 1, location: "2dsphere" }`, `{ user_id: 1, updated_at: 1, _id: 1 }` (incremental sync / pagination).
+- Limits: max 500 active records per account, 3 photos, name EN <=120 / KM <=160, notes/summary length caps, location validated against WGS 84 + Cambodia bounds; owner always derived from the authenticated principal.
+- Sync semantics: client pushes `changed` records + `deleted_client_ids`; server validates the whole batch, rejects duplicate `client_id`s, enforces quota (after simulating deletes), applies deletes first as tombstones, then upserts with a last-write-wins guard on incoming `updated_at`, and returns canonical records (including tombstones) + acknowledged `deleted_client_ids` + `synced_at`. Tombstones are purged after 30 days.
+- Privacy: **never** returned by `/v1/map-bundle`, `/v1/checkpoints`, or public search. Public sharing only occurs through `POST /v1/submissions` and approval in the Maker-Checker queue; personal records are always treated as `TRUST_LEVEL_COMMUNITY_REPORTED` and never override official safety zones.
+
+### 4.6 Offline Map Areas (Client-side PWA)
+Saved in IndexedDB (`dengler_offline_v1`, version 2) alongside `map_bundles`:
+- `user_checkpoints` store (`keyPath: "id"`, index `owner_key`, index `updated_at`): full personal checkpoint records including local compressed photo data URLs; metadata also mirrored to `localStorage` (`dengler_user_checkpoints_v1`, capped 200 records) for synchronous first render. Owner scoping: `device:<deviceId>` for guests, `user:<userId>` when signed in; other owners' cached records stay in IndexedDB but are hidden.
+- `offline_areas` store (`keyPath: "id"`): `{ id, label, styleId, bounds, minZoom, maxZoom, tileCount, urlTemplate, created_at, updated_at?, downloaded_tiles?, download_cursor?, download_state? }` (`download_state`: `idle | downloading | paused | complete`; older records remain valid).
+- Area naming (`lib/offline-area-naming.ts` + `lookupNearbyPlace` options): instant offline fallback from `inferProvinceFromCoords` + `PROVINCES` (`label`/`km`), refined online by a debounced locality-level (`zoom=12`) Nominatim reverse geocode with `Accept-Language`/`namedetails`, request abort/stale-response guard, cache, and 80-char cap. Manual input is tracked separately so auto-suggestions never overwrite user text.
+- Map picker: `OfflineMapDialog` embeds a compact flat `CambodiaMap` (`disablePitch`, `showControls={false}`, `highlightBounds`, `fitBoundsTarget`, `recenterTarget`, `onUserInteraction`, `onPickLocation`) matching the personal-checkpoint picker pattern; panning/zooming updates bounds and tapping recenters while keeping span. `CambodiaMap` additions are optional and backwards-compatible.
+- Service Worker (`public/sw.js`, `tile cache dengler-map-tiles-v2`) handles batched tile pre-caching messages: `BEGIN_TILE_PRECACHE` (`areaId`), `PRECACHE_TILE_BATCH` (`areaId`, `batchId`, 400 URLs, concurrency 6, base progress → `TILE_PRECACHE_BATCH_RESULT` + throttled `TILE_PRECACHE_PROGRESS` every ~25 tiles/400 ms), `CANCEL_TILE_PRECACHE`, `DELETE_TILE_CACHE_URLS` (chunked client messages, parallel SW deletes), and `GET_TILE_CACHE_STATS`. The page orchestrator (`lib/offline-area-jobs.ts`) awaits each batch, persists `downloaded_tiles`/`download_cursor`/`download_state` per batch, detects `QuotaExceededError` to pause early, and resumes from the cursor after stop/reload. Tiles are fetched from one primary template per tile (`tiles[0]`, e.g. `mt0.google.com`); reads match `mt1`–`mt3` / `a`–`c` variants and overzoom cached parent tiles beyond the saved max zoom.
+- Limits: up to **25,000 tiles per area across all selected zoom levels**, zoom 6–17, max 12 zoom levels (full span), ~18 KB/tile size estimate (≈ 439 MB at 25,000; real imagery can exceed 1 GB); styles include OpenStreetMap (`osm` — default, env-configurable via `VITE_MAP_TILE_URL`), OpenTopoMap (`opentopo`), and Google (`google_hybrid`, `google_satellite`, `google_terrain`, `google_dark`). Safeguards: `navigator.storage.estimate()` quota precheck, storage warning + explicit confirmation for large selections (> 10,000 tiles or > 200 MB), best-effort `navigator.storage.persist()`, pause/resume UI, batched tile deletion. Public OSM tile servers forbid bulk downloads and bulk pre-caching Google tiles may conflict with Google Maps Platform terms; production deployments must configure a provider licensed for offline packs (`map-styles.ts` / `VITE_MAP_TILE_URL`).
+
 ---
 
 ## 5. API Contract (Protocol Buffers / gRPC + HTTP Gateway)
@@ -308,12 +325,17 @@ Managed with `Buf` under `backend/proto/dengler/v1/`.
 | `BookmarkService` | `AddBookmark` | `POST /v1/bookmarks/{checkpoint_id}` | User / Approver / Admin | Idempotently bookmarks a checkpoint. |
 | `BookmarkService` | `RemoveBookmark` | `DELETE /v1/bookmarks/{checkpoint_id}` | User / Approver / Admin | Removes a bookmark. |
 | `BookmarkService` | `SyncBookmarks` | `POST /v1/bookmarks:sync` | User / Approver / Admin | Merges local guest `checkpoint_ids` into the user's cloud account on first Google Sign-In. |
+| `UserCheckpointService` | `ListMyCheckpoints` | `GET /v1/me/checkpoints` | User / Approver / Admin | Caller's active personal checkpoints; optional `updated_since`, cursor pagination (`page_size` default 100, max 500). |
+| `UserCheckpointService` | `UpsertMyCheckpoint` | `PUT /v1/me/checkpoints/{client_id}` | User / Approver / Admin | Idempotent upsert keyed by `(user_id, client_id)`; last-write-wins on `updated_at`; returns canonical record. |
+| `UserCheckpointService` | `DeleteMyCheckpoint` | `DELETE /v1/me/checkpoints/{client_id}` | User / Approver / Admin | Ownership-scoped soft delete (tombstone `deleted_at = now`); returns `deleted: bool`. |
+| `UserCheckpointService` | `SyncMyCheckpoints` | `POST /v1/me/checkpoints:sync` | User / Approver / Admin | Applies `changed` + `deleted_client_ids`, returns canonical records (incl. tombstones), acknowledged deleted ids, and `synced_at`. Never exposes records to other accounts. |
 | HTTP Handler | Multipart Upload | `POST /v1/media` | Admin | Max 5 MB; allowlist `image/jpeg`, `image/png`, `image/webp`; UUID filename; returns `{ url }`. |
-| HTTP Handler | Health / Ready | `GET /healthz`, `GET /readyz` | Public | `/readyz` pings MongoDB. |
+| HTTP Handler | Public Media Upload | `POST /v1/media/public` | Public / User | Used by the Suggest/My Checkpoint submission flow to upload compressed photos before submitting for review. |
+| HTTP Handler | Health / Ready | `GET /healthz`, `GET /readyz` | Public | `/healthz` returns `status` + `auth_verifier` (`firebase-emulator`, `firebase-admin`, `google`, `unconfigured`); `/readyz` pings MongoDB. |
 
 ### 5.3 Error Mapping & CORS
 - Standard gRPC status codes mapped via `gRPC-Gateway`: `InvalidArgument → 400`, `Unauthenticated → 401`, `PermissionDenied → 403`, `NotFound → 404`, `AlreadyExists → 409`, `ResourceExhausted → 429`, `Internal → 500`. Validation errors include structured `google.rpc.BadRequest` field violations.
-- CORS on `:8080`: allow configured `ADMIN_ORIGIN` (`http://localhost:5173` in dev) with `AllowCredentials: true`, methods `GET, POST, PATCH, DELETE, OPTIONS`, headers `Content-Type, Authorization`.
+- CORS on `:8080`: allow configured `ADMIN_ORIGIN` (`http://localhost:5173` in dev) with `AllowCredentials: true`, methods `GET, POST, PUT, PATCH, DELETE, OPTIONS`, headers `Content-Type, Authorization`.
 
 ---
 

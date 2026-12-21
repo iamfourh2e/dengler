@@ -15,25 +15,42 @@ import {
 } from "@/lib/firebase"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
+import { t, useLocale } from "@/lib/i18n"
 
 export function LoginPage() {
+  const { locale } = useLocale()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [mode, setMode] = useState<"login" | "register">("login")
   const [displayName, setDisplayName] = useState("")
-  const [email, setEmail] = useState(import.meta.env.DEV ? "admin@dengler.app" : "")
-  const [password, setPassword] = useState(import.meta.env.DEV ? "Admin123!ChangeMe" : "")
+  const [email, setEmail] = useState(
+    import.meta.env.DEV ? "admin@dengler.app" : ""
+  )
+  const [password, setPassword] = useState(
+    import.meta.env.DEV ? "Admin123!ChangeMe" : ""
+  )
   const [phone, setPhone] = useState("")
   const [otp, setOtp] = useState("")
-  const [phoneConfirm, setPhoneConfirm] = useState<ConfirmationResult | null>(null)
+  const [phoneConfirm, setPhoneConfirm] = useState<ConfirmationResult | null>(
+    null
+  )
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [socialLoading, setSocialLoading] = useState<"google" | "phone" | "guest" | null>(null)
+  const [socialLoading, setSocialLoading] = useState<
+    "google" | "phone" | "guest" | null
+  >(null)
 
   const resetPhoneState = () => {
     clearPhoneRecaptcha()
@@ -50,7 +67,10 @@ export function LoginPage() {
     try {
       const res = await api.login(email, password)
       qc.setQueryData(queryKeys.me, res.user)
-      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+      if (
+        res.user.role === "USER_ROLE_ADMIN" ||
+        res.user.role === "USER_ROLE_APPROVER"
+      ) {
         await navigate({ to: "/admin/approvals" })
       } else {
         await navigate({ to: "/" })
@@ -60,10 +80,10 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
+          ? t(locale, "networkErrorApi", { api: API_BASE })
           : err instanceof Error
             ? err.message
-            : "Sign in failed"
+            : t(locale, "signInFailed")
       )
     } finally {
       setLoading(false)
@@ -75,12 +95,16 @@ export function LoginPage() {
     setSocialLoading("phone")
     try {
       const normalized = normalizePhoneNumber(phone)
-      const conf = await sendPhoneOtp(normalized, "login-phone-recaptcha")
+      const conf = await sendPhoneOtp(
+        normalized,
+        "login-phone-recaptcha",
+        locale
+      )
       setPhoneConfirm(conf)
       setOtpSentTo(normalized)
       setOtp("")
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to send SMS OTP")
+      setError(err instanceof Error ? err.message : t(locale, "sendOtpFailed"))
     } finally {
       setSocialLoading(null)
     }
@@ -91,17 +115,27 @@ export function LoginPage() {
     setError(null)
     setSocialLoading("phone")
     try {
-      const idToken = await confirmPhoneOtp(phoneConfirm, otp, displayName)
+      const idToken = await confirmPhoneOtp(
+        phoneConfirm,
+        otp,
+        displayName,
+        locale
+      )
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
       resetPhoneState()
-      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+      if (
+        res.user.role === "USER_ROLE_ADMIN" ||
+        res.user.role === "USER_ROLE_APPROVER"
+      ) {
         await navigate({ to: "/admin/approvals" })
       } else {
         await navigate({ to: "/" })
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Phone verification failed")
+      setError(
+        err instanceof Error ? err.message : t(locale, "phoneVerifyFailed")
+      )
     } finally {
       setSocialLoading(null)
     }
@@ -111,11 +145,14 @@ export function LoginPage() {
     setError(null)
     setSocialLoading("google")
     try {
-      const idToken = await signInWithGooglePopup("login")
+      const idToken = await signInWithGooglePopup("login", locale)
       if (!idToken) return // Redirect flow started smoothly
       const res = await api.googleSignIn(idToken)
       qc.setQueryData(queryKeys.me, res.user)
-      if (res.user.role === "USER_ROLE_ADMIN" || res.user.role === "USER_ROLE_APPROVER") {
+      if (
+        res.user.role === "USER_ROLE_ADMIN" ||
+        res.user.role === "USER_ROLE_APPROVER"
+      ) {
         await navigate({ to: "/admin/approvals" })
       } else {
         await navigate({ to: "/" })
@@ -125,10 +162,10 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
+          ? t(locale, "networkErrorApi", { api: API_BASE })
           : err instanceof Error
             ? err.message
-            : "Google Sign-In failed"
+            : t(locale, "googleSignInFailed")
       )
     } finally {
       setSocialLoading(null)
@@ -147,10 +184,10 @@ export function LoginPage() {
         err instanceof TypeError && err.message.toLowerCase().includes("fetch")
       setError(
         isNetwork
-          ? `Cannot reach backend server (${API_BASE}). Please verify the API is running and CORS allows this site.`
+          ? t(locale, "networkErrorApi", { api: API_BASE })
           : err instanceof Error
             ? err.message
-            : "Guest sign-in failed"
+            : t(locale, "guestSignInFailed")
       )
     } finally {
       setSocialLoading(null)
@@ -158,7 +195,7 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-muted/30 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
       <Card className="w-full max-w-md shadow-xl">
         <CardHeader className="space-y-2 text-center">
           <img
@@ -166,10 +203,8 @@ export function LoginPage() {
             alt="Dengler"
             className="mx-auto size-14 rounded-2xl shadow-md"
           />
-          <CardTitle className="text-xl">Dengler Reviewer & Admin</CardTitle>
-          <CardDescription>
-            Sign in with your authorized <code>APPROVER</code> or <code>ADMIN</code> account to manage safety checkpoints.
-          </CardDescription>
+          <CardTitle className="text-xl">{t(locale, "loginTitle")}</CardTitle>
+          <CardDescription>{t(locale, "loginDesc")}</CardDescription>
         </CardHeader>
 
         <form onSubmit={handleSubmit}>
@@ -188,10 +223,12 @@ export function LoginPage() {
                   setMode("login")
                 }}
                 className={`rounded-lg py-1.5 text-xs font-medium transition ${
-                  mode === "login" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  mode === "login"
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Sign In
+                {t(locale, "signIn")}
               </button>
               <button
                 type="button"
@@ -201,87 +238,113 @@ export function LoginPage() {
                   setMode("register")
                 }}
                 className={`rounded-lg py-1.5 text-xs font-medium transition ${
-                  mode === "register" ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
+                  mode === "register"
+                    ? "bg-background shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Create Account
+                {t(locale, "createAccount")}
               </button>
             </div>
             {mode === "register" ? (
               <div className="space-y-3">
                 <p className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                  New accounts must be verified with a Google account or personal phone number (SMS OTP).
+                  {t(locale, "newAccountNote")}
                 </p>
                 <Button
                   type="button"
                   className="w-full"
-                  disabled={loading || socialLoading !== null || !isFirebaseConfigured}
+                  disabled={
+                    loading || socialLoading !== null || !isFirebaseConfigured
+                  }
                   onClick={handleGoogleSignIn}
                 >
                   <ShieldCheck className="mr-1.5 size-4" />
-                  {socialLoading === "google" ? "Connecting to Google..." : "Verify with Google Account"}
+                  {socialLoading === "google"
+                    ? t(locale, "connectingGoogle")
+                    : t(locale, "verifyWithGoogle")}
                 </Button>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Separator className="flex-1" />
-                  <span>or</span>
+                  <span>{t(locale, "or")}</span>
                   <Separator className="flex-1" />
                 </div>
                 {!phoneConfirm ? (
                   <div className="space-y-2.5">
                     <div className="space-y-1.5">
-                      <Label htmlFor="display-name">Your Name</Label>
+                      <Label htmlFor="display-name">
+                        {t(locale, "yourName")}
+                      </Label>
                       <Input
                         id="display-name"
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="e.g. Sokha"
+                        placeholder={t(locale, "yourNamePlaceholder")}
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="reg-phone">Personal Phone Number</Label>
+                      <Label htmlFor="reg-phone">
+                        {t(locale, "phoneNumber")}
+                      </Label>
                       <Input
                         id="reg-phone"
                         type="tel"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
-                        placeholder="012 345 678 or +855 12 345 678"
+                        placeholder={t(locale, "phonePlaceholder")}
                       />
                     </div>
                     <Button
                       type="button"
                       variant="outline"
                       className="w-full"
-                      disabled={loading || socialLoading !== null || !isFirebaseConfigured || !phone.trim()}
+                      disabled={
+                        loading ||
+                        socialLoading !== null ||
+                        !isFirebaseConfigured ||
+                        !phone.trim()
+                      }
                       onClick={handleSendOtp}
                     >
                       <Phone className="mr-1.5 size-4" />
-                      {socialLoading === "phone" ? "Sending OTP..." : "Send SMS OTP Code"}
+                      {socialLoading === "phone"
+                        ? t(locale, "sendingOtp")
+                        : t(locale, "sendOtp")}
                     </Button>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
                     <p className="text-xs text-muted-foreground">
-                      SMS code sent to <span className="font-semibold text-foreground">{otpSentTo}</span>
+                      {t(locale, "otpSentToLabel")}{" "}
+                      <span className="font-semibold text-foreground">
+                        {otpSentTo}
+                      </span>
                     </p>
                     <div className="space-y-1.5">
-                      <Label htmlFor="reg-otp">6-Digit OTP Code</Label>
+                      <Label htmlFor="reg-otp">{t(locale, "otpCode")}</Label>
                       <Input
                         id="reg-otp"
                         inputMode="numeric"
                         maxLength={6}
                         value={otp}
-                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                        placeholder="Enter 6-digit code"
+                        onChange={(e) =>
+                          setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        placeholder={t(locale, "otpCodePlaceholder")}
                       />
                     </div>
                     <Button
                       type="button"
                       className="w-full"
-                      disabled={loading || socialLoading !== null || otp.length < 6}
+                      disabled={
+                        loading || socialLoading !== null || otp.length < 6
+                      }
                       onClick={handleVerifyOtp}
                     >
                       <ShieldCheck className="mr-1.5 size-4" />
-                      {socialLoading === "phone" ? "Verifying..." : "Verify & Create Account"}
+                      {socialLoading === "phone"
+                        ? t(locale, "verifying")
+                        : t(locale, "verifyAndCreate")}
                     </Button>
                     <Button
                       type="button"
@@ -290,7 +353,7 @@ export function LoginPage() {
                       className="w-full text-xs"
                       onClick={resetPhoneState}
                     >
-                      Change phone number
+                      {t(locale, "changePhone")}
                     </Button>
                   </div>
                 )}
@@ -299,7 +362,7 @@ export function LoginPage() {
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="email">Email</Label>
+                  <Label htmlFor="email">{t(locale, "email")}</Label>
                   <Input
                     id="email"
                     type="email"
@@ -310,7 +373,7 @@ export function LoginPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="password">Password</Label>
+                  <Label htmlFor="password">{t(locale, "password")}</Label>
                   <Input
                     id="password"
                     type="password"
@@ -320,7 +383,7 @@ export function LoginPage() {
                   />
                 </div>
                 <p className="rounded-2xl bg-muted/60 p-3 text-xs text-muted-foreground">
-                  Local seed accounts: <code>admin@dengler.app</code> (ADMIN) or <code>ranger@dengler.app</code> (APPROVER).
+                  {t(locale, "localSeedAccounts")}
                 </p>
               </>
             )}
@@ -328,9 +391,13 @@ export function LoginPage() {
 
           <CardFooter className="flex flex-col gap-2">
             {mode === "login" && (
-              <Button type="submit" className="w-full" disabled={loading || socialLoading !== null}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={loading || socialLoading !== null}
+              >
                 <Lock className="mr-1.5 size-4" />
-                {loading ? "Please wait..." : "Sign In"}
+                {loading ? t(locale, "pleaseWait") : t(locale, "signIn")}
               </Button>
             )}
             <Button
@@ -341,13 +408,15 @@ export function LoginPage() {
               onClick={handleGuestSignIn}
             >
               <Users className="mr-1.5 size-4" />
-              {socialLoading === "guest" ? "Entering as Guest..." : "Continue as Guest"}
+              {socialLoading === "guest"
+                ? t(locale, "enteringAsGuest")
+                : t(locale, "continueAsGuest")}
             </Button>
             {mode === "login" && isFirebaseConfigured && (
               <>
                 <div className="my-1 flex w-full items-center gap-2 text-xs text-muted-foreground">
                   <Separator className="flex-1" />
-                  <span>or</span>
+                  <span>{t(locale, "or")}</span>
                   <Separator className="flex-1" />
                 </div>
                 <Button
@@ -357,13 +426,15 @@ export function LoginPage() {
                   disabled={loading || socialLoading !== null}
                   onClick={handleGoogleSignIn}
                 >
-                  {socialLoading === "google" ? "Connecting to Google..." : "Continue with Google"}
+                  {socialLoading === "google"
+                    ? t(locale, "connectingGoogle")
+                    : t(locale, "continueWithGoogle")}
                 </Button>
               </>
             )}
             <Link to="/" className="w-full">
               <Button type="button" variant="ghost" className="w-full">
-                Back to Public Map
+                {t(locale, "backToPublicMap")}
               </Button>
             </Link>
           </CardFooter>

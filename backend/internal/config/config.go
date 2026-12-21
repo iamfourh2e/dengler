@@ -21,6 +21,7 @@ type Config struct {
 	JWTExpiry               time.Duration
 	GoogleClientID          string
 	FirebaseCredentialsFile string
+	FirebaseProjectID       string
 	FirebaseStorageBucket   string
 	AdminOrigins            []string
 	MediaDir       string
@@ -49,6 +50,7 @@ func Load() Config {
 		JWTExpiry:               24 * time.Hour,
 		GoogleClientID:          os.Getenv("GOOGLE_CLIENT_ID"),
 		FirebaseCredentialsFile: firstExistingEnvOrDefault("FIREBASE_CREDENTIALS_FILE", "./secrets/firebase-admin.json", "./secret/firebase-admin.json"),
+		FirebaseProjectID:       envOrDefault("FIREBASE_PROJECT_ID", envOrDefault("GCLOUD_PROJECT", "dengler-fc2a8")),
 		FirebaseStorageBucket:   strings.TrimSpace(os.Getenv("FIREBASE_STORAGE_BUCKET")),
 		AdminOrigins:            origins,
 		MediaDir:                envOrDefault("MEDIA_DIR", "./data/media"),

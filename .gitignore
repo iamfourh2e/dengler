@@ -24,3 +24,8 @@ mobile/build/
 
 # OS
 .DS_Store
+
+# Firebase Emulator
+firebase-debug.log
+ui-debug.log
+.firebase/

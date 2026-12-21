@@ -34,7 +34,8 @@ export function initAnalytics(): void {
 
 /** Records a SPA page view in Google Analytics 4. */
 export function trackPageView(path: string): void {
-  if (!GA_MEASUREMENT_ID || typeof window === "undefined" || !window.gtag) return
+  if (!GA_MEASUREMENT_ID || typeof window === "undefined" || !window.gtag)
+    return
   window.gtag("event", "page_view", {
     page_path: path,
     page_location: window.location.href,
@@ -43,7 +44,11 @@ export function trackPageView(path: string): void {
 }
 
 /** Records a custom Google Analytics 4 event. */
-export function trackEvent(name: string, params?: Record<string, unknown>): void {
-  if (!GA_MEASUREMENT_ID || typeof window === "undefined" || !window.gtag) return
+export function trackEvent(
+  name: string,
+  params?: Record<string, unknown>
+): void {
+  if (!GA_MEASUREMENT_ID || typeof window === "undefined" || !window.gtag)
+    return
   window.gtag("event", name, params)
 }

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/dengler/backend/internal/safetyzone"
 	"github.com/dengler/backend/internal/server"
 	"github.com/dengler/backend/internal/submission"
+	"github.com/dengler/backend/internal/usercheckpoint"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 )
 
@@ -55,7 +57,9 @@ func main() {
 	mediaStorage := media.NewFirebaseOrLocalStorage(ctx, cfg.FirebaseCredentialsFile, cfg.FirebaseStorageBucket, localMedia, logger)
 
 	authRepo := auth.NewMongoRepository(database)
-	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.GoogleClientID, logger)
+	verifier := auth.NewFirebaseOrGoogleVerifier(ctx, cfg.FirebaseCredentialsFile, cfg.FirebaseProjectID, cfg.GoogleClientID, logger)
+	authVerifier := auth.VerifierKind(verifier)
+	logger.Info("auth token verifier configured", "kind", authVerifier)
 	authSvc := auth.NewService(authRepo, cfg.JWTSecret, cfg.JWTExpiry, verifier)
 
 	cpSvc := checkpoint.NewService(checkpoint.NewMongoRepository(database))
@@ -65,23 +69,40 @@ func main() {
 	bmRepo := bookmark.NewMongoRepository(database)
 	cmRepo := comment.NewMongoRepository(database)
 	popRepo := popularity.NewMongoRepository(database)
+	ucRepo := usercheckpoint.NewMongoRepository(database)
 
-	app, err := server.NewApp(ctx, server.Dependencies{
-		Config:         cfg,
-		Logger:         logger,
-		AuthSvc:        authSvc,
-		CheckpointSvc:  cpSvc,
-		SafetyZoneSvc:  szSvc,
-		SubmissionSvc:  subSvc,
-		BookmarkRepo:   bmRepo,
-		CommentRepo:    cmRepo,
-		PopularityRepo: popRepo,
-		MediaStorage:  mediaStorage,
-		MediaHandler:  localMedia.FileServer(),
+	deps := server.Dependencies{
+		Config:             cfg,
+		Logger:             logger,
+		AuthSvc:            authSvc,
+		CheckpointSvc:      cpSvc,
+		SafetyZoneSvc:      szSvc,
+		SubmissionSvc:      subSvc,
+		BookmarkRepo:       bmRepo,
+		UserCheckpointRepo: ucRepo,
+		CommentRepo:        cmRepo,
+		PopularityRepo:     popRepo,
+		MediaStorage:       mediaStorage,
+		MediaHandler:       localMedia.FileServer(),
 		ReadyCheck: func(c context.Context) error {
 			return mongoClient.Ping(c, readpref.Primary())
 		},
-	})
+		AuthVerifier: authVerifier,
+	}
+
+	var app *server.App
+	for attempt := 0; attempt < 8; attempt++ {
+		app, err = server.NewApp(ctx, deps)
+		if err == nil || !strings.Contains(err.Error(), "address already in use") {
+			break
+		}
+		logger.Warn("port still in use during restart, retrying", "attempt", attempt+1, "err", err)
+		select {
+		case <-ctx.Done():
+			os.Exit(1)
+		case <-time.After(400 * time.Millisecond):
+		}
+	}
 	if err != nil {
 		logger.Error("failed to initialize server", "err", err)
 		os.Exit(1)

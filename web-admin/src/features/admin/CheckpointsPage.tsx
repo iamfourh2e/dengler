@@ -1,12 +1,26 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { CheckCircle2, ChevronLeft, ChevronRight, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react"
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react"
 import { API_BASE, api } from "@/api/client"
-import { useAdminCheckpoints, useDeleteCheckpoint, useMe, useVerifyCheckpoint } from "@/api/queries"
+import {
+  useAdminCheckpoints,
+  useDeleteCheckpoint,
+  useMe,
+  useVerifyCheckpoint,
+} from "@/api/queries"
 import {
   CATEGORIES,
   PROVINCES,
-  formatEnumLabel,
   type AccessType,
   type Checkpoint,
   type CheckpointCategory,
@@ -14,6 +28,7 @@ import {
   type EmergencyContactType,
   type Facility,
   type GeoPoint,
+  type Locale,
   type Photo,
   type Province,
   type SafetyLevel,
@@ -23,7 +38,17 @@ import { CambodiaMap } from "@/components/CambodiaMap"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
-import { useLocale } from "@/lib/i18n"
+import { t, useLocale, type TranslationKey } from "@/lib/i18n"
+import {
+  ACCESS_TYPE_OPTIONS,
+  EMERGENCY_CONTACT_TYPE_OPTIONS,
+  FACILITY_OPTIONS,
+  SAFETY_LEVEL_OPTIONS,
+  SIGNAL_STRENGTH_OPTIONS,
+  categoryLabel,
+  enumLabel,
+  provinceLabel,
+} from "@/lib/labels"
 import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -58,35 +83,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 
-const ACCESS_OPTIONS: { value: AccessType; label: string; km: string }[] = [
-  { value: "ACCESS_TYPE_CAR", label: "Car", km: "ឡាន" },
-  { value: "ACCESS_TYPE_MOTORBIKE", label: "Motorbike", km: "ម៉ូតូ" },
-  { value: "ACCESS_TYPE_FOUR_BY_FOUR", label: "4x4 Only", km: "រថយន្ត 4x4" },
-  { value: "ACCESS_TYPE_HIKE_ONLY", label: "Hike Only", km: "ដើរព្រៃ" },
-  { value: "ACCESS_TYPE_BOAT", label: "Boat", km: "ទូក" },
-]
-
-const FACILITY_OPTIONS: { value: Facility; label: string; km: string }[] = [
-  { value: "FACILITY_PARKING", label: "Parking", km: "ចំណតរថយន្ត" },
-  { value: "FACILITY_RESTROOM", label: "Restroom", km: "បន្ទប់ទឹក" },
-  { value: "FACILITY_DRINKING_WATER", label: "Drinking Water", km: "ទឹកស្អាត" },
-  { value: "FACILITY_FOOD_STALL", label: "Food Stall", km: "លក់អាហារ" },
-  { value: "FACILITY_CAMPING_ALLOWED", label: "Camping Allowed", km: "បោះតង់" },
-  { value: "FACILITY_GUIDE_REQUIRED", label: "Guide Required", km: "មគ្គុទ្ទេសក៍" },
-]
-
-const SIGNAL_OPTIONS: { value: SignalStrength; label: string; km: string }[] = [
-  { value: "SIGNAL_STRENGTH_GOOD", label: "Good", km: "ខ្លាំង" },
-  { value: "SIGNAL_STRENGTH_WEAK", label: "Weak", km: "ខ្សោយ" },
-  { value: "SIGNAL_STRENGTH_NONE", label: "None", km: "គ្មានសេវា" },
-]
-
-const CONTACT_TYPES: { value: EmergencyContactType; label: string; km: string }[] = [
-  { value: "EMERGENCY_CONTACT_TYPE_RANGER", label: "Park Ranger", km: "ឧទ្យានុរក្ស" },
-  { value: "EMERGENCY_CONTACT_TYPE_POLICE_TOURIST", label: "Tourist Police", km: "ប៉ូលិសទេសចរណ៍" },
-  { value: "EMERGENCY_CONTACT_TYPE_MEDICAL", label: "Medical / Clinic", km: "មន្ទីរពេទ្យ / គ្លីនិក" },
-  { value: "EMERGENCY_CONTACT_TYPE_LOCAL_AUTHORITY", label: "Local Authority", km: "អាជ្ញាធរមូលដ្ឋាន" },
-]
+const tk = (
+  locale: Locale,
+  key: string,
+  vars?: Record<string, string | number>
+) => t(locale, key as TranslationKey, vars)
 
 interface FormState {
   nameEn: string
@@ -164,7 +165,9 @@ function formFromCheckpoint(cp: Checkpoint): FormState {
     accessTypes: cp.access_types ?? [],
     facilities: cp.facilities ?? [],
     localKHR: cp.entry_fee?.local_khr ? String(cp.entry_fee.local_khr) : "",
-    foreignerUSD: cp.entry_fee?.foreigner_usd ? String(cp.entry_fee.foreigner_usd) : "",
+    foreignerUSD: cp.entry_fee?.foreigner_usd
+      ? String(cp.entry_fee.foreigner_usd)
+      : "",
     feeNoteEn: cp.entry_fee?.note?.en ?? "",
     smart: cp.signal_coverage?.smart ?? "SIGNAL_STRENGTH_NONE",
     cellcard: cp.signal_coverage?.cellcard ?? "SIGNAL_STRENGTH_NONE",
@@ -178,7 +181,7 @@ function formFromCheckpoint(cp: Checkpoint): FormState {
 export function CheckpointsPage() {
   const qc = useQueryClient()
   const { locale } = useLocale()
-  const isKm = locale === "km"
+  const dateLocale = locale === "km" ? "km-KH" : "en-US"
   const { data: me } = useMe()
   const [search, setSearch] = useState("")
   const [provinceFilter, setProvinceFilter] = useState<Province | "ALL">("ALL")
@@ -206,7 +209,9 @@ export function CheckpointsPage() {
   // New emergency contact inline inputs
   const [newContactLabel, setNewContactLabel] = useState("")
   const [newContactPhone, setNewContactPhone] = useState("")
-  const [newContactType, setNewContactType] = useState<EmergencyContactType>("EMERGENCY_CONTACT_TYPE_RANGER")
+  const [newContactType, setNewContactType] = useState<EmergencyContactType>(
+    "EMERGENCY_CONTACT_TYPE_RANGER"
+  )
 
   const checkpoints = data?.checkpoints ?? []
   const totalCount = data?.total_count ?? checkpoints.length
@@ -278,10 +283,24 @@ export function CheckpointsPage() {
       const res = await api.uploadMedia(file)
       setForm((f) => ({
         ...f,
-        photos: [...f.photos, { url: res.url, caption: { en: f.nameEn.trim() || "Checkpoint photo" } }],
+        photos: [
+          ...f.photos,
+          {
+            url: res.url,
+            caption: {
+              en:
+                f.nameEn.trim() ||
+                tk(locale, "checkpointsAdminPhotoCaptionFallback"),
+            },
+          },
+        ],
       }))
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Photo upload failed")
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : tk(locale, "checkpointsAdminPhotoUploadFailed")
+      )
     } finally {
       setUploading(false)
     }
@@ -296,7 +315,9 @@ export function CheckpointsPage() {
           ? {
               local_khr: Number(form.localKHR) || 0,
               foreigner_usd: Number(form.foreignerUSD) || 0,
-              note: form.feeNoteEn.trim() ? { en: form.feeNoteEn.trim() } : undefined,
+              note: form.feeNoteEn.trim()
+                ? { en: form.feeNoteEn.trim() }
+                : undefined,
             }
           : undefined
 
@@ -360,7 +381,10 @@ export function CheckpointsPage() {
           category: form.category,
           location: form.point,
           safety_level: form.safetyLevel,
-          safety_summary: { en: form.summaryEn.trim(), km: form.summaryKm.trim() },
+          safety_summary: {
+            en: form.summaryEn.trim(),
+            km: form.summaryKm.trim(),
+          },
           access_types: form.accessTypes,
           facilities: form.facilities,
           entry_fee: entryFee,
@@ -375,7 +399,11 @@ export function CheckpointsPage() {
       await qc.invalidateQueries({ queryKey: ["map-bundle"] })
       setDialogOpen(false)
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Failed to save checkpoint")
+      setFormError(
+        err instanceof Error
+          ? err.message
+          : tk(locale, "checkpointsAdminSaveFailed")
+      )
     } finally {
       setSaving(false)
     }
@@ -386,25 +414,25 @@ export function CheckpointsPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            {isKm ? "ចំណុចទីតាំង" : "Checkpoints"}
+            {t(locale, "checkpoints")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            {isKm
-              ? "គ្រប់គ្រងចំណុចទីតាំងទេសចរណ៍ និងសុវត្ថិភាពទូទាំងប្រទេសកម្ពុជា។"
-              : "Manage published and draft tourism & outdoor checkpoints across Cambodia."}
+            {tk(locale, "checkpointsAdminSubtitle")}
           </p>
         </div>
 
         <Button onClick={openCreate}>
           <Plus className="mr-1.5 size-4" />
-          {isKm ? "បន្ថែមទីតាំងថ្មី" : "New Checkpoint"}
+          {t(locale, "newCheckpoint")}
         </Button>
       </div>
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle className="text-base">
-            {isKm ? "ចំណុចទីតាំងទាំងអស់" : "All Checkpoints"} ({totalCount.toLocaleString()})
+            {tk(locale, "checkpointsAdminAllCheckpoints", {
+              count: totalCount.toLocaleString(),
+            })}
           </CardTitle>
           <div className="flex flex-wrap items-center gap-2">
             <Select
@@ -417,20 +445,15 @@ export function CheckpointsPage() {
               <SelectTrigger className="h-9 w-40 text-xs">
                 <SelectValue>
                   {provinceFilter === "ALL"
-                    ? isKm
-                      ? "គ្រប់ខេត្ត/រាជធានី"
-                      : "All Provinces"
-                    : (() => {
-                        const p = PROVINCES.find((x) => x.value === provinceFilter)
-                        return p ? (isKm ? p.km : p.label) : formatEnumLabel(provinceFilter)
-                      })()}
+                    ? t(locale, "allProvinces")
+                    : provinceLabel(provinceFilter, locale)}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">{isKm ? "គ្រប់ខេត្ត/រាជធានី" : "All Provinces"}</SelectItem>
+                <SelectItem value="ALL">{t(locale, "allProvinces")}</SelectItem>
                 {PROVINCES.map((p) => (
                   <SelectItem key={p.value} value={p.value}>
-                    {isKm ? p.km : p.label}
+                    {provinceLabel(p.value, locale)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -443,7 +466,7 @@ export function CheckpointsPage() {
                   setSearch(e.target.value)
                   resetPagination()
                 }}
-                placeholder={isKm ? "ស្វែងរកទីតាំង..." : "Filter checkpoints..."}
+                placeholder={tk(locale, "checkpointsAdminFilterPlaceholder")}
                 className="pl-9"
               />
             </div>
@@ -472,91 +495,123 @@ export function CheckpointsPage() {
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="w-full overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{isKm ? "ឈ្មោះ" : "Name"}</TableHead>
-                <TableHead>{isKm ? "ខេត្ត/រាជធានី" : "Province"}</TableHead>
-                <TableHead>{isKm ? "ប្រភេទ" : "Category"}</TableHead>
-                <TableHead>{isKm ? "សុវត្ថិភាព" : "Safety"}</TableHead>
-                <TableHead>{isKm ? "ស្ថានភាព" : "Status"}</TableHead>
-                <TableHead>{isKm ? "ផ្ទៀងផ្ទាត់" : "Verified"}</TableHead>
-                <TableHead className="text-right">{isKm ? "សកម្មភាព" : "Actions"}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {checkpoints.map((cp) => (
-                <TableRow key={cp.id}>
-                  <TableCell>
-                    <p className="font-medium">{cp.name.en}</p>
-                    {cp.name.km && <p className="text-xs text-muted-foreground">{cp.name.km}</p>}
-                  </TableCell>
-                  <TableCell>{formatEnumLabel(cp.province)}</TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-2">
-                      <CategoryPinIcon category={cp.category} size={17} />
-                      <span>{formatEnumLabel(cp.category)}</span>
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <SafetyBadge level={cp.safety.status} isStale={cp.safety.is_stale} locale={locale} />
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={cp.is_published ? "default" : "secondary"}>
-                      {cp.is_published ? (isKm ? "បានផ្សព្វផ្សាយ" : "Published") : isKm ? "ព្រាង" : "Draft"}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {cp.safety.last_verified_at
-                      ? new Date(cp.safety.last_verified_at).toLocaleDateString()
-                      : "Never"}
-                  </TableCell>
-                  <TableCell className="text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      <Button size="sm" variant="outline" onClick={() => openEdit(cp)}>
-                        <Pencil className="mr-1 size-3.5" />
-                        {isKm ? "កែ" : "Edit"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={verifyMut.isPending}
-                        onClick={() => verifyMut.mutate({ id: cp.id })}
-                      >
-                        <CheckCircle2 className="mr-1 size-3.5" />
-                        {isKm ? "ផ្ទៀងផ្ទាត់" : "Verify"}
-                      </Button>
-                      {isAdmin && (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-8 text-destructive"
-                          disabled={deleteMut.isPending}
-                          onClick={() => deleteMut.mutate(cp.id)}
-                          aria-label="Delete checkpoint"
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {!isLoading && checkpoints.length === 0 && (
+            <Table>
+              <TableHeader>
                 <TableRow>
-                  <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                    {isKm ? "មិនមានចំណុចទីតាំងទេ។" : "No checkpoints found."}
-                  </TableCell>
+                  <TableHead>{tk(locale, "checkpointsAdminColName")}</TableHead>
+                  <TableHead>{t(locale, "province")}</TableHead>
+                  <TableHead>{t(locale, "category")}</TableHead>
+                  <TableHead>
+                    {tk(locale, "checkpointsAdminColSafety")}
+                  </TableHead>
+                  <TableHead>
+                    {tk(locale, "checkpointsAdminColStatus")}
+                  </TableHead>
+                  <TableHead>{t(locale, "verified")}</TableHead>
+                  <TableHead className="text-right">
+                    {t(locale, "actions")}
+                  </TableHead>
                 </TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {checkpoints.map((cp) => (
+                  <TableRow key={cp.id}>
+                    <TableCell>
+                      <p className="font-medium">{cp.name.en}</p>
+                      {cp.name.km && (
+                        <p className="text-xs text-muted-foreground">
+                          {cp.name.km}
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell>{provinceLabel(cp.province, locale)}</TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-2">
+                        <CategoryPinIcon category={cp.category} size={17} />
+                        <span>{categoryLabel(cp.category, locale)}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <SafetyBadge
+                        level={cp.safety.status}
+                        isStale={cp.safety.is_stale}
+                        locale={locale}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={cp.is_published ? "default" : "secondary"}
+                      >
+                        {cp.is_published
+                          ? tk(locale, "checkpointsAdminPublished")
+                          : tk(locale, "checkpointsAdminDraft")}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {cp.safety.last_verified_at
+                        ? new Date(
+                            cp.safety.last_verified_at
+                          ).toLocaleDateString(dateLocale)
+                        : t(locale, "never")}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openEdit(cp)}
+                        >
+                          <Pencil className="mr-1 size-3.5" />
+                          {t(locale, "edit")}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={verifyMut.isPending}
+                          onClick={() => verifyMut.mutate({ id: cp.id })}
+                        >
+                          <CheckCircle2 className="mr-1 size-3.5" />
+                          {tk(locale, "checkpointsAdminVerify")}
+                        </Button>
+                        {isAdmin && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-8 text-destructive"
+                            disabled={deleteMut.isPending}
+                            onClick={() => deleteMut.mutate(cp.id)}
+                            aria-label={tk(
+                              locale,
+                              "checkpointsAdminDeleteCheckpoint"
+                            )}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {!isLoading && checkpoints.length === 0 && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={7}
+                      className="py-10 text-center text-muted-foreground"
+                    >
+                      {tk(locale, "checkpointsAdminNoCheckpoints")}
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
             <span>
-              {isKm
-                ? `ទំព័រទី ${pageNumber} · បង្ហាញ ${checkpoints.length} ក្នុងចំណោម ${totalCount.toLocaleString()}`
-                : `Page ${pageNumber} · Showing ${checkpoints.length} of ${totalCount.toLocaleString()}`}
+              {tk(locale, "checkpointsAdminPagination", {
+                page: pageNumber,
+                shown: checkpoints.length,
+                total: totalCount.toLocaleString(),
+              })}
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -564,10 +619,14 @@ export function CheckpointsPage() {
                 size="sm"
                 variant="outline"
                 disabled={pageNumber <= 1 || isFetching}
-                onClick={() => setTokenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))}
+                onClick={() =>
+                  setTokenStack((prev) =>
+                    prev.length > 1 ? prev.slice(0, -1) : prev
+                  )
+                }
               >
                 <ChevronLeft className="mr-1 size-3.5" />
-                {isKm ? "មុន" : "Previous"}
+                {tk(locale, "checkpointsAdminPrevious")}
               </Button>
               <Button
                 type="button"
@@ -575,10 +634,11 @@ export function CheckpointsPage() {
                 variant="outline"
                 disabled={!nextPageToken || isFetching}
                 onClick={() => {
-                  if (nextPageToken) setTokenStack((prev) => [...prev, nextPageToken])
+                  if (nextPageToken)
+                    setTokenStack((prev) => [...prev, nextPageToken])
                 }}
               >
-                {isKm ? "បន្ទាប់" : "Next"}
+                {tk(locale, "checkpointsAdminNext")}
                 <ChevronRight className="ml-1 size-3.5" />
               </Button>
             </div>
@@ -592,36 +652,32 @@ export function CheckpointsPage() {
           <DialogHeader>
             <DialogTitle>
               {editingId
-                ? isKm
-                  ? "កែសម្រួលចំណុចទីតាំង"
-                  : "Edit Checkpoint"
-                : isKm
-                  ? "បង្កើតចំណុចទីតាំងថ្មី"
-                  : "Create Checkpoint"}
+                ? tk(locale, "checkpointsAdminEditTitle")
+                : tk(locale, "checkpointsAdminCreateTitle")}
             </DialogTitle>
             <DialogDescription>
-              {isKm
-                ? "បំពេញព័ត៌មានទេសចរណ៍ សុវត្ថិភាព សេវាទូរស័ព្ទ តម្លៃសំបុត្រ រូបភាព និងលេខសង្គ្រោះបន្ទាន់។"
-                : "Complete bilingual tourism, safety, mobile signal, fee, photo, and emergency contact details."}
+              {tk(locale, "checkpointsAdminDialogDesc")}
             </DialogDescription>
           </DialogHeader>
 
           {formError && (
             <Alert variant="destructive" className="rounded-2xl">
-              <AlertDescription className="text-xs">{formError}</AlertDescription>
+              <AlertDescription className="text-xs">
+                {formError}
+              </AlertDescription>
             </Alert>
           )}
 
           <Tabs defaultValue="basic" className="w-full">
             <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="basic">
-                {isKm ? "១. មូលដ្ឋាន និងផែនទី" : "1. Basic & Map"}
+                {tk(locale, "checkpointsAdminTabBasic")}
               </TabsTrigger>
               <TabsTrigger value="safety">
-                {isKm ? "២. សុវត្ថិភាព និងសេវា" : "2. Safety & Signal"}
+                {tk(locale, "checkpointsAdminTabSafety")}
               </TabsTrigger>
               <TabsTrigger value="logistics">
-                {isKm ? "៣. មធ្យោបាយ តម្លៃ និង SOS" : "3. Access, Fees & SOS"}
+                {tk(locale, "checkpointsAdminTabLogistics")}
               </TabsTrigger>
             </TabsList>
 
@@ -629,61 +685,73 @@ export function CheckpointsPage() {
             <TabsContent value="basic" className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "ឈ្មោះ (អង់គ្លេស) *" : "Name (EN) *"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminNameEnLabel")}</Label>
                   <Input
                     value={form.nameEn}
-                    onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))}
-                    placeholder="e.g. Popokvil Waterfall"
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, nameEn: e.target.value }))
+                    }
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminNameEnPlaceholder"
+                    )}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "ឈ្មោះ (ភាសាខ្មែរ)" : "Name (Khmer)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminNameKmLabel")}</Label>
                   <Input
                     value={form.nameKm}
-                    onChange={(e) => setForm((f) => ({ ...f, nameKm: e.target.value }))}
-                    placeholder="ឧ. ទឹកជ្រោះពពកវិល"
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, nameKm: e.target.value }))
+                    }
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminNameKmPlaceholder"
+                    )}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "ខេត្ត / រាជធានី" : "Province"}</Label>
+                  <Label>{t(locale, "province")}</Label>
                   <Select
                     value={form.province}
-                    onValueChange={(v) => v && setForm((f) => ({ ...f, province: v as Province }))}
+                    onValueChange={(v) =>
+                      v && setForm((f) => ({ ...f, province: v as Province }))
+                    }
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue>
-                        {(() => {
-                          const p = PROVINCES.find((x) => x.value === form.province)
-                          return p ? (isKm ? p.km : p.label) : formatEnumLabel(form.province)
-                        })()}
+                        {provinceLabel(form.province, locale)}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {PROVINCES.map((p) => (
                         <SelectItem key={p.value} value={p.value}>
-                          {isKm ? p.km : p.label}
+                          {provinceLabel(p.value, locale)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "ប្រភេទទីតាំង" : "Category"}</Label>
+                  <Label>{t(locale, "category")}</Label>
                   <Select
                     value={form.category}
-                    onValueChange={(v) => v && setForm((f) => ({ ...f, category: v as CheckpointCategory }))}
+                    onValueChange={(v) =>
+                      v &&
+                      setForm((f) => ({
+                        ...f,
+                        category: v as CheckpointCategory,
+                      }))
+                    }
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue>
                         <span className="inline-flex items-center gap-2">
                           <CategoryPinIcon category={form.category} size={16} />
-                          {(() => {
-                            const c = CATEGORIES.find((x) => x.value === form.category)
-                            return c ? (isKm ? c.km : c.label) : formatEnumLabel(form.category)
-                          })()}
+                          {categoryLabel(form.category, locale)}
                         </span>
                       </SelectValue>
                     </SelectTrigger>
@@ -692,7 +760,7 @@ export function CheckpointsPage() {
                         <SelectItem key={c.value} value={c.value}>
                           <span className="inline-flex items-center gap-2">
                             <CategoryPinIcon category={c.value} size={16} />
-                            {isKm ? c.km : c.label}
+                            {categoryLabel(c.value, locale)}
                           </span>
                         </SelectItem>
                       ))}
@@ -703,7 +771,7 @@ export function CheckpointsPage() {
 
               <div className="space-y-1.5">
                 <Label>
-                  {isKm ? "ចុចលើផែនទីដើម្បីជ្រើសទីតាំង GPS" : "Click Map to Pick GPS Pin"} (
+                  {tk(locale, "checkpointsAdminMapPickLabel")} (
                   {form.point.lat.toFixed(5)}, {form.point.lng.toFixed(5)})
                 </Label>
                 <div className="h-48 overflow-hidden rounded-2xl border">
@@ -712,26 +780,36 @@ export function CheckpointsPage() {
                     selectedPoint={form.point}
                     selectedCategory={form.category}
                     selectedSafetyLevel={form.safetyLevel}
-                    focusTarget={{ lng: form.point.lng, lat: form.point.lat, zoom: 11 }}
-                    onPickLocation={(pt) => setForm((f) => ({ ...f, point: pt }))}
+                    focusTarget={{
+                      lng: form.point.lng,
+                      lat: form.point.lat,
+                      zoom: 11,
+                    }}
+                    onPickLocation={(pt) =>
+                      setForm((f) => ({ ...f, point: pt }))
+                    }
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "ព័ត៌មានទូទៅ និងកំណត់ចំណាំ (EN)" : "Overview & Field Notes (EN)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminNotesEnLabel")}</Label>
                   <Textarea
                     value={form.notesEn}
-                    onChange={(e) => setForm((f) => ({ ...f, notesEn: e.target.value }))}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, notesEn: e.target.value }))
+                    }
                     rows={2}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "ព័ត៌មានទូទៅ និងកំណត់ចំណាំ (KM)" : "Overview & Field Notes (KM)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminNotesKmLabel")}</Label>
                   <Textarea
                     value={form.notesKm}
-                    onChange={(e) => setForm((f) => ({ ...f, notesKm: e.target.value }))}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, notesKm: e.target.value }))
+                    }
                     rows={2}
                   />
                 </div>
@@ -739,25 +817,31 @@ export function CheckpointsPage() {
 
               <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
                 <Label className="text-xs font-semibold">
-                  {isKm ? "តំណភ្ជាប់បណ្តាញសង្គម និងបទចម្រៀងខ្មែរ (Reels)" : "Social Links & Khmer Song (Reels Attraction)"}
+                  {tk(locale, "checkpointsAdminSocialReelsLabel")}
                 </Label>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <Input
                     value={form.facebook}
-                    onChange={(e) => setForm((f) => ({ ...f, facebook: e.target.value }))}
-                    placeholder={isKm ? "តំណភ្ជាប់ Facebook..." : "Facebook link..."}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, facebook: e.target.value }))
+                    }
+                    placeholder={t(locale, "facebookLinkPlaceholder")}
                     className="h-8 text-xs"
                   />
                   <Input
                     value={form.youtube}
-                    onChange={(e) => setForm((f) => ({ ...f, youtube: e.target.value }))}
-                    placeholder={isKm ? "តំណភ្ជាប់ YouTube..." : "YouTube link..."}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, youtube: e.target.value }))
+                    }
+                    placeholder={t(locale, "youtubeLinkPlaceholder")}
                     className="h-8 text-xs"
                   />
                   <Input
                     value={form.tiktok}
-                    onChange={(e) => setForm((f) => ({ ...f, tiktok: e.target.value }))}
-                    placeholder={isKm ? "តំណភ្ជាប់ TikTok..." : "TikTok link..."}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, tiktok: e.target.value }))
+                    }
+                    placeholder={t(locale, "tiktokLinkPlaceholder")}
                     className="h-8 text-xs"
                   />
                 </div>
@@ -775,12 +859,8 @@ export function CheckpointsPage() {
                     <Upload className="size-4 text-muted-foreground" />
                     <span>
                       {uploading
-                        ? isKm
-                          ? "កំពុងផ្ទុកឡើង..."
-                          : "Uploading..."
-                        : isKm
-                          ? "ភ្ជាប់រូបភាព (JPEG/PNG/WebP, អតិបរមា 30MB)"
-                          : "Attach Photos (JPEG/PNG/WebP, max 30MB)"}
+                        ? t(locale, "uploading")
+                        : tk(locale, "checkpointsAdminAttachPhotos")}
                     </span>
                   </div>
                   <Input
@@ -788,22 +868,34 @@ export function CheckpointsPage() {
                     accept="image/jpeg,image/png,image/webp"
                     disabled={uploading}
                     className="w-48 text-xs"
-                    onChange={(e) => void handleUploadPhoto(e.target.files?.[0])}
+                    onChange={(e) =>
+                      void handleUploadPhoto(e.target.files?.[0])
+                    }
                   />
                 </div>
                 {form.photos.length > 0 && (
                   <div className="grid grid-cols-3 gap-2 pt-1">
                     {form.photos.map((ph, idx) => (
-                      <div key={idx} className="relative overflow-hidden rounded-xl border">
+                      <div
+                        key={idx}
+                        className="relative overflow-hidden rounded-xl border"
+                      >
                         <img
-                          src={ph.url.startsWith("http") ? ph.url : `${API_BASE}${ph.url}`}
+                          src={
+                            ph.url.startsWith("http")
+                              ? ph.url
+                              : `${API_BASE}${ph.url}`
+                          }
                           alt=""
                           className="h-20 w-full object-cover"
                         />
                         <button
                           type="button"
                           onClick={() =>
-                            setForm((f) => ({ ...f, photos: f.photos.filter((_, i) => i !== idx) }))
+                            setForm((f) => ({
+                              ...f,
+                              photos: f.photos.filter((_, i) => i !== idx),
+                            }))
                           }
                           className="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white"
                         >
@@ -817,12 +909,14 @@ export function CheckpointsPage() {
 
               <div className="flex items-center justify-between rounded-2xl bg-muted/50 px-3 py-2">
                 <Label htmlFor="publish-switch">
-                  {isKm ? "ផ្សព្វផ្សាយភ្លាមៗទៅកាន់ផែនទីសាធារណៈ" : "Publish immediately to public map"}
+                  {tk(locale, "checkpointsAdminPublishImmediately")}
                 </Label>
                 <Switch
                   id="publish-switch"
                   checked={form.isPublished}
-                  onCheckedChange={(v) => setForm((f) => ({ ...f, isPublished: v }))}
+                  onCheckedChange={(v) =>
+                    setForm((f) => ({ ...f, isPublished: v }))
+                  }
                 />
               </div>
             </TabsContent>
@@ -830,50 +924,62 @@ export function CheckpointsPage() {
             {/* Tab 2: Safety Advisory & Cambodia Carrier Signal */}
             <TabsContent value="safety" className="mt-4 space-y-4">
               <div className="space-y-1.5">
-                <Label>{isKm ? "ស្ថានភាពសុវត្ថិភាព" : "Safety Status"}</Label>
+                <Label>{tk(locale, "checkpointsAdminSafetyStatus")}</Label>
                 <Select
                   value={form.safetyLevel}
-                  onValueChange={(v) => v && setForm((f) => ({ ...f, safetyLevel: v as SafetyLevel }))}
+                  onValueChange={(v) =>
+                    v &&
+                    setForm((f) => ({ ...f, safetyLevel: v as SafetyLevel }))
+                  }
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue>
-                      {form.safetyLevel === "SAFETY_LEVEL_SAFE"
-                        ? isKm
-                          ? "មានសុវត្ថិភាព"
-                          : "Safe"
-                        : form.safetyLevel === "SAFETY_LEVEL_CAUTION"
-                          ? isKm
-                            ? "ប្រុងប្រយ័ត្ន"
-                            : "Caution"
-                          : isKm
-                            ? "ហាមឃាត់ / បិទ"
-                            : "Restricted / Closed"}
+                      {(() => {
+                        const opt = SAFETY_LEVEL_OPTIONS.find(
+                          (x) => x.value === form.safetyLevel
+                        )
+                        return opt
+                          ? t(locale, opt.key)
+                          : enumLabel(form.safetyLevel, locale)
+                      })()}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="SAFETY_LEVEL_SAFE">{isKm ? "មានសុវត្ថិភាព" : "Safe"}</SelectItem>
-                    <SelectItem value="SAFETY_LEVEL_CAUTION">{isKm ? "ប្រុងប្រយ័ត្ន" : "Caution"}</SelectItem>
-                    <SelectItem value="SAFETY_LEVEL_RESTRICTED">{isKm ? "ហាមឃាត់ / បិទ" : "Restricted / Closed"}</SelectItem>
+                    {SAFETY_LEVEL_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {t(locale, opt.key)}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "សង្ខេបសុវត្ថិភាព (EN)" : "Safety Summary / Advisory (EN)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminSafetySummaryEn")}</Label>
                   <Textarea
                     value={form.summaryEn}
-                    onChange={(e) => setForm((f) => ({ ...f, summaryEn: e.target.value }))}
-                    placeholder="Slippery rocks, flash flood risk, fog after 3 PM..."
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, summaryEn: e.target.value }))
+                    }
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminSafetySummaryEnPlaceholder"
+                    )}
                     rows={3}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "សង្ខេបសុវត្ថិភាព (KM)" : "Safety Summary / Advisory (KM)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminSafetySummaryKm")}</Label>
                   <Textarea
                     value={form.summaryKm}
-                    onChange={(e) => setForm((f) => ({ ...f, summaryKm: e.target.value }))}
-                    placeholder="ថ្មរអិល និងអ័ព្ទក្រាស់..."
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, summaryKm: e.target.value }))
+                    }
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminSafetySummaryKmPlaceholder"
+                    )}
                     rows={3}
                   />
                 </div>
@@ -881,27 +987,34 @@ export function CheckpointsPage() {
 
               <div className="space-y-2 rounded-2xl border p-4">
                 <Label className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {isKm ? "សេវាទូរស័ព្ទនៅកម្ពុជា" : "Cambodia Mobile Signal Coverage"}
+                  {t(locale, "mobileSignal")}
                 </Label>
                 <div className="grid grid-cols-3 gap-3">
                   <div className="space-y-1.5">
                     <Label>Smart</Label>
                     <Select
                       value={form.smart}
-                      onValueChange={(v) => v && setForm((f) => ({ ...f, smart: v as SignalStrength }))}
+                      onValueChange={(v) =>
+                        v &&
+                        setForm((f) => ({ ...f, smart: v as SignalStrength }))
+                      }
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue>
                           {(() => {
-                            const s = SIGNAL_OPTIONS.find((x) => x.value === form.smart)
-                            return s ? (isKm ? s.km : s.label) : form.smart
+                            const s = SIGNAL_STRENGTH_OPTIONS.find(
+                              (x) => x.value === form.smart
+                            )
+                            return s
+                              ? t(locale, s.key)
+                              : enumLabel(form.smart, locale)
                           })()}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {SIGNAL_OPTIONS.map((s) => (
+                        {SIGNAL_STRENGTH_OPTIONS.map((s) => (
                           <SelectItem key={s.value} value={s.value}>
-                            {isKm ? s.km : s.label}
+                            {t(locale, s.key)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -911,20 +1024,30 @@ export function CheckpointsPage() {
                     <Label>Cellcard</Label>
                     <Select
                       value={form.cellcard}
-                      onValueChange={(v) => v && setForm((f) => ({ ...f, cellcard: v as SignalStrength }))}
+                      onValueChange={(v) =>
+                        v &&
+                        setForm((f) => ({
+                          ...f,
+                          cellcard: v as SignalStrength,
+                        }))
+                      }
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue>
                           {(() => {
-                            const s = SIGNAL_OPTIONS.find((x) => x.value === form.cellcard)
-                            return s ? (isKm ? s.km : s.label) : form.cellcard
+                            const s = SIGNAL_STRENGTH_OPTIONS.find(
+                              (x) => x.value === form.cellcard
+                            )
+                            return s
+                              ? t(locale, s.key)
+                              : enumLabel(form.cellcard, locale)
                           })()}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {SIGNAL_OPTIONS.map((s) => (
+                        {SIGNAL_STRENGTH_OPTIONS.map((s) => (
                           <SelectItem key={s.value} value={s.value}>
-                            {isKm ? s.km : s.label}
+                            {t(locale, s.key)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -934,20 +1057,27 @@ export function CheckpointsPage() {
                     <Label>Metfone</Label>
                     <Select
                       value={form.metfone}
-                      onValueChange={(v) => v && setForm((f) => ({ ...f, metfone: v as SignalStrength }))}
+                      onValueChange={(v) =>
+                        v &&
+                        setForm((f) => ({ ...f, metfone: v as SignalStrength }))
+                      }
                     >
                       <SelectTrigger className="w-full">
                         <SelectValue>
                           {(() => {
-                            const s = SIGNAL_OPTIONS.find((x) => x.value === form.metfone)
-                            return s ? (isKm ? s.km : s.label) : form.metfone
+                            const s = SIGNAL_STRENGTH_OPTIONS.find(
+                              (x) => x.value === form.metfone
+                            )
+                            return s
+                              ? t(locale, s.key)
+                              : enumLabel(form.metfone, locale)
                           })()}
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {SIGNAL_OPTIONS.map((s) => (
+                        {SIGNAL_STRENGTH_OPTIONS.map((s) => (
                           <SelectItem key={s.value} value={s.value}>
-                            {isKm ? s.km : s.label}
+                            {t(locale, s.key)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -960,9 +1090,9 @@ export function CheckpointsPage() {
             {/* Tab 3: Access Types, Facilities, Entry Fee & Emergency Contacts */}
             <TabsContent value="logistics" className="mt-4 space-y-4">
               <div className="space-y-2">
-                <Label>{isKm ? "មធ្យោបាយធ្វើដំណើរ (ចុចដើម្បីជ្រើស)" : "Access Types (click to toggle)"}</Label>
+                <Label>{tk(locale, "checkpointsAdminAccessTypes")}</Label>
                 <div className="flex flex-wrap gap-2">
-                  {ACCESS_OPTIONS.map((opt) => {
+                  {ACCESS_TYPE_OPTIONS.map((opt) => {
                     const active = form.accessTypes.includes(opt.value)
                     return (
                       <Button
@@ -972,7 +1102,7 @@ export function CheckpointsPage() {
                         variant={active ? "default" : "outline"}
                         onClick={() => toggleAccess(opt.value)}
                       >
-                        {isKm ? opt.km : opt.label}
+                        {t(locale, opt.key)}
                       </Button>
                     )
                   })}
@@ -980,7 +1110,7 @@ export function CheckpointsPage() {
               </div>
 
               <div className="space-y-2">
-                <Label>{isKm ? "សេវាកម្ម និងបរិក្ខារ (ចុចដើម្បីជ្រើស)" : "Facilities (click to toggle)"}</Label>
+                <Label>{tk(locale, "checkpointsAdminFacilities")}</Label>
                 <div className="flex flex-wrap gap-2">
                   {FACILITY_OPTIONS.map((opt) => {
                     const active = form.facilities.includes(opt.value)
@@ -992,7 +1122,7 @@ export function CheckpointsPage() {
                         variant={active ? "default" : "outline"}
                         onClick={() => toggleFacility(opt.value)}
                       >
-                        {isKm ? opt.km : opt.label}
+                        {t(locale, opt.key)}
                       </Button>
                     )
                   })}
@@ -1001,47 +1131,57 @@ export function CheckpointsPage() {
 
               <div className="grid grid-cols-3 gap-3 rounded-2xl border p-3">
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "តម្លៃភ្ញៀវក្នុងស្រុក (រៀល)" : "Local Fee (KHR)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminLocalFeeKhr")}</Label>
                   <Input
                     type="number"
                     min={0}
                     value={form.localKHR}
-                    onChange={(e) => setForm((f) => ({ ...f, localKHR: e.target.value }))}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, localKHR: e.target.value }))
+                    }
                     placeholder="2000"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "តម្លៃភ្ញៀវបរទេស (USD)" : "Foreigner Fee (USD)"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminForeignerFeeUsd")}</Label>
                   <Input
                     type="number"
                     min={0}
                     step="0.5"
                     value={form.foreignerUSD}
-                    onChange={(e) => setForm((f) => ({ ...f, foreignerUSD: e.target.value }))}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, foreignerUSD: e.target.value }))
+                    }
                     placeholder="2"
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>{isKm ? "កំណត់ចំណាំតម្លៃ" : "Fee Note"}</Label>
+                  <Label>{tk(locale, "checkpointsAdminFeeNote")}</Label>
                   <Input
                     value={form.feeNoteEn}
-                    onChange={(e) => setForm((f) => ({ ...f, feeNoteEn: e.target.value }))}
-                    placeholder={isKm ? "បង់នៅច្រកចូល" : "Paid at gate"}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, feeNoteEn: e.target.value }))
+                    }
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminFeeNotePlaceholder"
+                    )}
                   />
                 </div>
               </div>
 
               <div className="space-y-2.5 rounded-2xl border p-3">
                 <Label>
-                  {isKm
-                    ? "លេខទំនាក់ទំនងសង្គ្រោះបន្ទាន់ (ឧទ្យានុរក្ស / ប៉ូលិសទេសចរណ៍ / គ្លីនិក)"
-                    : "Emergency Contacts (Ranger / Tourist Police / Clinic)"}
+                  {tk(locale, "checkpointsAdminEmergencyContactsLabel")}
                 </Label>
                 <div className="grid grid-cols-[1fr_1fr_140px_auto] gap-2">
                   <Input
                     value={newContactLabel}
                     onChange={(e) => setNewContactLabel(e.target.value)}
-                    placeholder={isKm ? "ឧទ្យានុរក្សភ្នំបូកគោ" : "Bokor Park Ranger"}
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminContactNamePlaceholder"
+                    )}
                   />
                   <Input
                     value={newContactPhone}
@@ -1050,26 +1190,37 @@ export function CheckpointsPage() {
                   />
                   <Select
                     value={newContactType}
-                    onValueChange={(v) => v && setNewContactType(v as EmergencyContactType)}
+                    onValueChange={(v) =>
+                      v && setNewContactType(v as EmergencyContactType)
+                    }
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue>
                         {(() => {
-                          const ct = CONTACT_TYPES.find((x) => x.value === newContactType)
-                          return ct ? (isKm ? ct.km : ct.label) : formatEnumLabel(newContactType)
+                          const ct = EMERGENCY_CONTACT_TYPE_OPTIONS.find(
+                            (x) => x.value === newContactType
+                          )
+                          return ct
+                            ? t(locale, ct.key)
+                            : enumLabel(newContactType, locale)
                         })()}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                      {CONTACT_TYPES.map((ct) => (
+                      {EMERGENCY_CONTACT_TYPE_OPTIONS.map((ct) => (
                         <SelectItem key={ct.value} value={ct.value}>
-                          {isKm ? ct.km : ct.label}
+                          {t(locale, ct.key)}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                  <Button type="button" size="sm" variant="secondary" onClick={addEmergencyContact}>
-                    {isKm ? "បន្ថែម" : "Add"}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={addEmergencyContact}
+                  >
+                    {tk(locale, "checkpointsAdminAdd")}
                   </Button>
                 </div>
 
@@ -1081,7 +1232,8 @@ export function CheckpointsPage() {
                         className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-1.5 text-xs"
                       >
                         <span>
-                          <strong>{c.label.en}</strong> · {c.phone} ({formatEnumLabel(c.type)})
+                          <strong>{c.label.en}</strong> · {c.phone} (
+                          {enumLabel(c.type, locale)})
                         </span>
                         <Button
                           type="button"
@@ -1102,20 +1254,17 @@ export function CheckpointsPage() {
 
           <DialogFooter>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>
-              {isKm ? "បោះបង់" : "Cancel"}
+              {t(locale, "cancel")}
             </Button>
-            <Button disabled={saving || !form.nameEn.trim()} onClick={handleSave}>
+            <Button
+              disabled={saving || !form.nameEn.trim()}
+              onClick={handleSave}
+            >
               {saving
-                ? isKm
-                  ? "កំពុងរក្សាទុក..."
-                  : "Saving..."
+                ? tk(locale, "checkpointsAdminSaving")
                 : editingId
-                  ? isKm
-                    ? "រក្សាទុកការកែប្រែ"
-                    : "Update Checkpoint"
-                  : isKm
-                    ? "បង្កើតចំណុចទីតាំង"
-                    : "Create Checkpoint"}
+                  ? tk(locale, "checkpointsAdminUpdateSubmit")
+                  : tk(locale, "checkpointsAdminCreateSubmit")}
             </Button>
           </DialogFooter>
         </DialogContent>

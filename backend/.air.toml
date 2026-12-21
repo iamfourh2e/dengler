@@ -2,8 +2,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -o ./tmp/dengler-server ./cmd/server"
-  bin = "./tmp/dengler-server"
+  cmd = "go build -o ./tmp/dengler-server.exe ./cmd/server"
+  entrypoint = "./tmp/dengler-server.exe"
   include_ext = ["go", "yaml", "yml"]
   exclude_dir = ["tmp", "data", "secrets", "gen/openapi"]
   exclude_regex = ["_test\\.go$"]

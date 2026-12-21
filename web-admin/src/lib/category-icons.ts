@@ -6,7 +6,14 @@ import type { CheckpointCategory } from "@/api/types"
  * Apple Maps (iOS 18 SF Symbols) and Google Maps (Material Rounded) pins.
  * Every glyph is designed for instant legibility on satellite, hybrid, and street maps.
  */
-export const DEFAULT_ICON_SVG = '<circle cx="12" cy="12" r="4.5" fill="#ffffff"/>'
+export const DEFAULT_ICON_SVG =
+  '<circle cx="12" cy="12" r="4.5" fill="#ffffff"/>'
+
+/** Distinct violet accent + person glyph for personal ("My") checkpoints. */
+export const USER_CHECKPOINT_PIN_COLOR = "#7c3aed"
+export const USER_CHECKPOINT_PIN_IMAGE_ID = "user-checkpoint-pin"
+export const USER_CHECKPOINT_ICON_SVG =
+  '<path fill="#ffffff" d="M12 12.4a3.7 3.7 0 1 0 0-7.4 3.7 3.7 0 0 0 0 7.4zm-5.7 6.8c0-2.7 2.55-4.75 5.7-4.75s5.7 2.05 5.7 4.75c0 .95-.77 1.7-1.7 1.7H8c-.93 0-1.7-.75-1.7-1.7z"/>'
 
 export const CATEGORY_SVG_PATHS: Record<CheckpointCategory, string> = {
   // Attraction — bold 5-point star (Apple/Google Landmark)
@@ -155,7 +162,10 @@ export function getCategoryColor(category: string | undefined): string {
   return DEFAULT_CATEGORY_COLOR
 }
 
-export function getCategoryInnerPaths(category: string | undefined, fillColor = "#ffffff"): string {
+export function getCategoryInnerPaths(
+  category: string | undefined,
+  fillColor = "#ffffff"
+): string {
   const raw =
     category && category in CATEGORY_SVG_PATHS
       ? CATEGORY_SVG_PATHS[category as CheckpointCategory]
@@ -219,13 +229,102 @@ export function buildApplePinSvg(
   </svg>`
 }
 
-function loadSvgImage(svg: string, width = 88, height = 108): Promise<HTMLImageElement> {
+function loadSvgImage(
+  svg: string,
+  width = 88,
+  height = 108
+): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image(width, height)
     img.onload = () => resolve(img)
     img.onerror = (err) => reject(err)
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   })
+}
+
+export const SELECTED_PIN_WIDTH = 38
+export const SELECTED_PIN_HEIGHT = 47
+
+export function buildSelectedCategoryPinElement(
+  category?: CheckpointCategory | string,
+  color = "#2563eb",
+  label = "",
+  _isLightMapStyle = false
+): {
+  element: HTMLDivElement
+  pinBody: HTMLDivElement
+  labelEl: HTMLDivElement
+} {
+  const inner = getCategoryInnerPaths(category)
+  const suffix = (category ?? "selected").replace(/[^a-zA-Z0-9_-]/g, "")
+
+  const outer = document.createElement("div")
+  outer.style.position = "relative"
+  outer.style.width = `${SELECTED_PIN_WIDTH}px`
+  outer.style.height = `${SELECTED_PIN_HEIGHT}px`
+  outer.style.cursor = "pointer"
+  outer.style.pointerEvents = "auto"
+  outer.style.zIndex = "6"
+
+  // Soft pulsing ground ring anchored beneath pin tip
+  const pulseRing = document.createElement("div")
+  pulseRing.style.position = "absolute"
+  pulseRing.style.bottom = "1px"
+  pulseRing.style.left = "50%"
+  pulseRing.style.width = "16px"
+  pulseRing.style.height = "8px"
+  pulseRing.style.borderRadius = "9999px"
+  pulseRing.style.border = `2px solid ${color}`
+  pulseRing.style.background = `${color}33`
+  pulseRing.style.pointerEvents = "none"
+  pulseRing.style.transform = "translate(-50%, 50%) scale(0.75)"
+  pulseRing.animate?.(
+    [
+      { transform: "translate(-50%, 50%) scale(0.72)", opacity: 0.78 },
+      { transform: "translate(-50%, 50%) scale(1.95)", opacity: 0 },
+    ],
+    {
+      duration: 1600,
+      iterations: Infinity,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    }
+  )
+  outer.appendChild(pulseRing)
+
+  const pinBody = document.createElement("div")
+  pinBody.style.width = `${SELECTED_PIN_WIDTH}px`
+  pinBody.style.height = `${SELECTED_PIN_HEIGHT}px`
+  pinBody.style.transformOrigin = "50% 100%"
+  pinBody.style.willChange = "transform"
+  pinBody.style.filter = "drop-shadow(0 4px 10px rgba(0,0,0,0.38))"
+  pinBody.innerHTML = buildApplePinSvg(
+    inner,
+    color,
+    SELECTED_PIN_WIDTH,
+    SELECTED_PIN_HEIGHT,
+    `sel-${suffix}`
+  )
+  outer.appendChild(pinBody)
+
+  const labelEl = document.createElement("div")
+  labelEl.style.position = "absolute"
+  labelEl.style.top = "calc(100% + 2px)"
+  labelEl.style.left = "50%"
+  labelEl.style.transform = "translateX(-50%)"
+  labelEl.style.whiteSpace = "nowrap"
+  labelEl.style.fontSize = "12px"
+  labelEl.style.fontWeight = "600"
+  labelEl.style.lineHeight = "1.2"
+  labelEl.style.letterSpacing = "-0.01em"
+  labelEl.style.color = "#ffffff"
+  labelEl.style.pointerEvents = "none"
+  void _isLightMapStyle
+  labelEl.style.textShadow =
+    "0 0 3px rgba(15,23,42,0.98), 0 1px 4px rgba(15,23,42,0.95), 0 0 6px rgba(15,23,42,0.9)"
+  labelEl.textContent = label
+  outer.appendChild(labelEl)
+
+  return { element: outer, pinBody, labelEl }
 }
 
 export function buildCategoryPinElement(
@@ -247,7 +346,9 @@ export function buildCategoryPinElement(
 
 export type NavVehicleType = "car" | "moto" | "walk" | "arrow"
 
-export function buildVehicleSvgElement(vehicle: NavVehicleType = "car"): HTMLDivElement {
+export function buildVehicleSvgElement(
+  vehicle: NavVehicleType = "car"
+): HTMLDivElement {
   const el = document.createElement("div")
   el.style.width = "72px"
   el.style.height = "72px"
@@ -408,7 +509,9 @@ export function buildVehicleSvgElement(vehicle: NavVehicleType = "car"): HTMLDiv
   return el
 }
 
-export async function registerCategoryMapIcons(map: maplibregl.Map): Promise<void> {
+export async function registerCategoryMapIcons(
+  map: maplibregl.Map
+): Promise<void> {
   const categoryEntries: Array<[string, string]> = [
     ["DEFAULT", DEFAULT_ICON_SVG],
     ...Object.entries(CATEGORY_SVG_PATHS),
@@ -431,7 +534,10 @@ export async function registerCategoryMapIcons(map: maplibregl.Map): Promise<voi
     }
 
     const pinId = `pin-${cat}`
-    const color = cat === "DEFAULT" ? DEFAULT_CATEGORY_COLOR : CATEGORY_COLORS[cat as CheckpointCategory]
+    const color =
+      cat === "DEFAULT"
+        ? DEFAULT_CATEGORY_COLOR
+        : CATEGORY_COLORS[cat as CheckpointCategory]
     if (!map.hasImage(pinId)) {
       // Render at high resolution (88x108 @ pixelRatio 3 => ~29.3x36 logical px)
       // for razor-sharp Apple/Google Maps pins on Retina & 4K displays.
@@ -445,6 +551,28 @@ export async function registerCategoryMapIcons(map: maplibregl.Map): Promise<voi
           .catch(() => {})
       )
     }
+  }
+
+  if (!map.hasImage(USER_CHECKPOINT_PIN_IMAGE_ID)) {
+    tasks.push(
+      loadSvgImage(
+        buildApplePinSvg(
+          USER_CHECKPOINT_ICON_SVG,
+          USER_CHECKPOINT_PIN_COLOR,
+          88,
+          108,
+          "user"
+        ),
+        88,
+        108
+      )
+        .then((img) => {
+          if (!map.hasImage(USER_CHECKPOINT_PIN_IMAGE_ID)) {
+            map.addImage(USER_CHECKPOINT_PIN_IMAGE_ID, img, { pixelRatio: 3 })
+          }
+        })
+        .catch(() => {})
+    )
   }
 
   await Promise.all(tasks)

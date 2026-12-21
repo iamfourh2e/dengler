@@ -403,6 +403,13 @@ func TestGoogleSignInBookmarksAndLogoutRevocation(t *testing.T) {
 	defer cleanup()
 
 	mobile := &http.Client{Timeout: 5 * time.Second}
+
+	// Unauthenticated session check returns 200 {"user":null} cleanly.
+	resp, sessOut := doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/session", nil, nil)
+	if resp.StatusCode != http.StatusOK || sessOut["user"] != nil {
+		t.Fatalf("expected 200 with user=nil for unauthenticated session, got %d (%v)", resp.StatusCode, sessOut)
+	}
+
 	resp, out := doJSON(t, mobile, http.MethodPost, baseURL+"/v1/auth/google", map[string]any{
 		"id_token": "valid-google-token",
 	}, nil)
@@ -411,6 +418,12 @@ func TestGoogleSignInBookmarksAndLogoutRevocation(t *testing.T) {
 	}
 	token := out["access_token"].(string)
 	bearer := map[string]string{"Authorization": "Bearer " + token}
+
+	// Authenticated session check returns 200 with user object.
+	resp, sessOut = doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/session", nil, bearer)
+	if resp.StatusCode != http.StatusOK || sessOut["user"] == nil {
+		t.Fatalf("expected 200 with user for authenticated session, got %d (%v)", resp.StatusCode, sessOut)
+	}
 
 	// Sync local bookmarks on first sign-in.
 	resp, synced := doJSON(t, mobile, http.MethodPost, baseURL+"/v1/bookmarks:sync", map[string]any{
@@ -431,5 +444,203 @@ func TestGoogleSignInBookmarksAndLogoutRevocation(t *testing.T) {
 	resp, _ = doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/me", nil, bearer)
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 after logout revocation, got %d", resp.StatusCode)
+	}
+	resp, sessOut = doJSON(t, mobile, http.MethodGet, baseURL+"/v1/auth/session", nil, bearer)
+	if resp.StatusCode != http.StatusOK || sessOut["user"] != nil {
+		t.Fatalf("expected 200 with user=nil after logout revocation, got %d (%v)", resp.StatusCode, sessOut)
+	}
+}
+
+func TestUserCheckpointsPrivateAndSyncNeverLeakPublicly(t *testing.T) {
+	baseURL, cleanup := startTestApp(t)
+	defer cleanup()
+
+	anon := &http.Client{Timeout: 5 * time.Second}
+
+	// 1. All personal checkpoint endpoints require authentication.
+	unauthCases := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/v1/me/checkpoints", nil},
+		{http.MethodPut, "/v1/me/checkpoints/uc_one", map[string]any{"client_id": "uc_one", "name": map[string]any{"en": "X"}}},
+		{http.MethodDelete, "/v1/me/checkpoints/uc_one", nil},
+		{http.MethodPost, "/v1/me/checkpoints:sync", map[string]any{}},
+	}
+	for _, tc := range unauthCases {
+		resp, _ := doJSON(t, anon, tc.method, baseURL+tc.path, tc.body, nil)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s %s expected 401, got %d", tc.method, tc.path, resp.StatusCode)
+		}
+	}
+
+	login := func(token string) map[string]string {
+		t.Helper()
+		resp, out := doJSON(t, anon, http.MethodPost, baseURL+"/v1/auth/google", map[string]any{"id_token": token}, nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("google login %s failed: %d (%v)", token, resp.StatusCode, out)
+		}
+		return map[string]string{"Authorization": "Bearer " + out["access_token"].(string)}
+	}
+	user1 := login("valid-google-token")
+	user2 := login("google-user-2")
+
+	// 2. PUT upsert (body includes client_id, matching the web client request shape).
+	payload := map[string]any{
+		"client_id":    "uc_private-1",
+		"name":         map[string]any{"en": "Secret Camp Spot"},
+		"province":     "PROVINCE_KAMPOT",
+		"category":     "CHECKPOINT_CATEGORY_CAMPING",
+		"location":     map[string]any{"lng": 104.05, "lat": 10.65},
+		"safety_level": "SAFETY_LEVEL_CAUTION",
+	}
+	resp, created := doJSON(t, anon, http.MethodPut, baseURL+"/v1/me/checkpoints/uc_private-1", payload, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("upsert my checkpoint expected 200, got %d (%v)", resp.StatusCode, created)
+	}
+	cp1, ok := created["checkpoint"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing checkpoint in upsert response: %v", created)
+	}
+	serverID, _ := cp1["id"].(string)
+	if serverID == "" || cp1["client_id"] != "uc_private-1" {
+		t.Fatalf("unexpected upsert response: %v", cp1)
+	}
+	if _, hasDeleted := cp1["deleted_at"]; hasDeleted {
+		t.Fatalf("new personal checkpoint should not be deleted: %v", cp1)
+	}
+
+	// Idempotent retry keeps the same server id.
+	payload["name"] = map[string]any{"en": "Secret Camp Spot Updated"}
+	resp, updated := doJSON(t, anon, http.MethodPut, baseURL+"/v1/me/checkpoints/uc_private-1", payload, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("second upsert expected 200, got %d (%v)", resp.StatusCode, updated)
+	}
+	updatedCP := updated["checkpoint"].(map[string]any)
+	if updatedCP["id"] != serverID {
+		t.Fatalf("idempotent upsert changed server id: %v -> %v", serverID, updatedCP["id"])
+	}
+
+	// 3. Sync creates a second record and returns canonical list.
+	resp, synced := doJSON(t, anon, http.MethodPost, baseURL+"/v1/me/checkpoints:sync", map[string]any{
+		"changed": []any{map[string]any{
+			"client_id":    "uc_private-2",
+			"name":         map[string]any{"en": "Second Secret Spot"},
+			"province":     "PROVINCE_KAMPOT",
+			"category":     "CHECKPOINT_CATEGORY_VIEWPOINT",
+			"location":     map[string]any{"lng": 104.10, "lat": 10.60},
+			"safety_level": "SAFETY_LEVEL_SAFE",
+		}},
+		"deleted_client_ids": []string{},
+	}, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("sync my checkpoints expected 200, got %d (%v)", resp.StatusCode, synced)
+	}
+	syncCPs, _ := synced["checkpoints"].([]any)
+	if len(syncCPs) != 2 {
+		t.Fatalf("expected 2 synced checkpoints, got %d (%v)", len(syncCPs), synced)
+	}
+	if synced["synced_at"] == nil || synced["synced_at"] == "" {
+		t.Fatalf("expected synced_at timestamp: %v", synced)
+	}
+
+	// 4. List returns only the caller's records; pagination works.
+	resp, listed := doJSON(t, anon, http.MethodGet, baseURL+"/v1/me/checkpoints?page_size=1", nil, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list my checkpoints expected 200, got %d (%v)", resp.StatusCode, listed)
+	}
+	listedCPs, _ := listed["checkpoints"].([]any)
+	if len(listedCPs) != 1 || listed["next_page_token"] == nil || listed["next_page_token"] == "" {
+		t.Fatalf("expected paginated page of 1 with next_page_token: %v", listed)
+	}
+
+	// Another account never sees user 1's records.
+	resp, otherList := doJSON(t, anon, http.MethodGet, baseURL+"/v1/me/checkpoints", nil, user2)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("user2 list expected 200, got %d (%v)", resp.StatusCode, otherList)
+	}
+	if cps, ok := otherList["checkpoints"].([]any); ok && len(cps) != 0 {
+		t.Fatalf("user2 saw another account's checkpoints: %v", cps)
+	}
+
+	// 5. Private records never appear in public map bundle or public checkpoint list,
+	// even when requested by their authenticated owner.
+	resp, bundle := doJSON(t, anon, http.MethodGet, baseURL+"/v1/map-bundle", nil, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("map-bundle expected 200, got %d (%v)", resp.StatusCode, bundle)
+	}
+	if cps, ok := bundle["checkpoints"].([]any); ok && len(cps) != 0 {
+		t.Fatalf("personal checkpoints leaked into /v1/map-bundle: %v", cps)
+	}
+	resp, pubList := doJSON(t, anon, http.MethodGet, baseURL+"/v1/checkpoints", nil, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("public checkpoints expected 200, got %d (%v)", resp.StatusCode, pubList)
+	}
+	if cps, ok := pubList["checkpoints"].([]any); ok && len(cps) != 0 {
+		t.Fatalf("personal checkpoints leaked into /v1/checkpoints: %v", cps)
+	}
+	rawResp, err := anon.Get(baseURL + "/v1/map-bundle")
+	if err != nil {
+		t.Fatalf("raw map-bundle: %v", err)
+	}
+	rawBody, _ := io.ReadAll(rawResp.Body)
+	_ = rawResp.Body.Close()
+	if strings.Contains(string(rawBody), "Secret Camp Spot") {
+		t.Fatalf("personal checkpoint name leaked into map-bundle body")
+	}
+
+	// 6. DELETE soft-deletes; next sync exposes tombstone and deleted_client_ids.
+	resp, del := doJSON(t, anon, http.MethodDelete, baseURL+"/v1/me/checkpoints/uc_private-2", nil, user1)
+	if resp.StatusCode != http.StatusOK || del["deleted"] != true {
+		t.Fatalf("delete my checkpoint expected 200 deleted=true, got %d (%v)", resp.StatusCode, del)
+	}
+	resp, afterDelete := doJSON(t, anon, http.MethodPost, baseURL+"/v1/me/checkpoints:sync", map[string]any{}, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("sync after delete expected 200, got %d (%v)", resp.StatusCode, afterDelete)
+	}
+	deletedIDs, _ := afterDelete["deleted_client_ids"].([]any)
+	if len(deletedIDs) != 1 || deletedIDs[0] != "uc_private-2" {
+		t.Fatalf("expected deleted_client_ids=[uc_private-2], got %v", afterDelete["deleted_client_ids"])
+	}
+	tombstoneFound := false
+	for _, rawCP := range afterDelete["checkpoints"].([]any) {
+		cp := rawCP.(map[string]any)
+		if cp["client_id"] == "uc_private-2" && cp["deleted_at"] != nil {
+			tombstoneFound = true
+		}
+	}
+	if !tombstoneFound {
+		t.Fatalf("expected tombstone with deleted_at in sync response: %v", afterDelete)
+	}
+
+	// 7. User 2 cannot delete user 1's record.
+	resp, crossDelete := doJSON(t, anon, http.MethodDelete, baseURL+"/v1/me/checkpoints/uc_private-1", nil, user2)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("cross-account delete should be a no-op 200, got %d (%v)", resp.StatusCode, crossDelete)
+	}
+	if crossDelete["deleted"] == true {
+		t.Fatalf("user2 should not delete user1's checkpoint: %v", crossDelete)
+	}
+	resp, user1List := doJSON(t, anon, http.MethodGet, baseURL+"/v1/me/checkpoints", nil, user1)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("user1 list expected 200, got %d", resp.StatusCode)
+	}
+	user1CPs, _ := user1List["checkpoints"].([]any)
+	if len(user1CPs) != 1 || user1CPs[0].(map[string]any)["client_id"] != "uc_private-1" {
+		t.Fatalf("expected user1 to keep uc_private-1, got %v", user1List)
+	}
+
+	// 8. Invalid input maps to 400.
+	resp, _ = doJSON(t, anon, http.MethodPut, baseURL+"/v1/me/checkpoints/uc_bad", map[string]any{
+		"client_id":    "uc_bad",
+		"name":         map[string]any{"en": "Outside"},
+		"province":     "PROVINCE_KAMPOT",
+		"category":     "CHECKPOINT_CATEGORY_ATTRACTION",
+		"location":     map[string]any{"lng": 2.35, "lat": 48.85},
+		"safety_level": "SAFETY_LEVEL_CAUTION",
+	}, user1)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("invalid coordinates expected 400, got %d", resp.StatusCode)
 	}
 }

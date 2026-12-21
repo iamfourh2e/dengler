@@ -27,7 +27,10 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
     id: "khmer_roneat",
     labelEn: "Angkor Roneat (Pinpeat)",
     labelKm: "រនាតឯក — មន្តស្នេហ៍អង្គរ",
-    notesHz: [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 493.88, 440.0, 369.99, 440.0, 329.63, 293.66],
+    notesHz: [
+      293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 493.88, 440.0, 369.99,
+      440.0, 329.63, 293.66,
+    ],
     bassHz: 146.83,
     tempoMs: 320,
     wave: "triangle",
@@ -37,7 +40,10 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
     id: "khmer_romvong",
     labelEn: "Festive Khmer Romvong",
     labelKm: "រាំវង់ — សប្បាយស្រុកយើង",
-    notesHz: [329.63, 392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 392.0, 329.63, 293.66],
+    notesHz: [
+      329.63, 392.0, 440.0, 523.25, 587.33, 523.25, 440.0, 392.0, 440.0, 392.0,
+      329.63, 293.66,
+    ],
     bassHz: 164.81,
     tempoMs: 280,
     wave: "triangle",
@@ -101,7 +107,55 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
   },
 ]
 
-export function getTrailerSongLabel(songValue: string | undefined, locale: Locale): string {
+const SONG_NAME_HASH_PREFIX = "#name="
+
+export function stripSongTitleFragment(songValue: string): string {
+  const idx = songValue.indexOf(SONG_NAME_HASH_PREFIX)
+  return idx >= 0 ? songValue.slice(0, idx) : songValue
+}
+
+export function encodeSongWithTitle(url: string, title: string): string {
+  const base = stripSongTitleFragment(url.trim())
+  const cleanTitle = title.trim()
+  if (!base || !cleanTitle) return base
+  return `${base}${SONG_NAME_HASH_PREFIX}${encodeURIComponent(cleanTitle)}`
+}
+
+export function extractSongTitle(songValue: string | undefined): string {
+  const val = (songValue ?? "").trim()
+  if (!val) return ""
+  const hashIdx = val.indexOf(SONG_NAME_HASH_PREFIX)
+  if (hashIdx >= 0) {
+    const rawTitle = val.slice(hashIdx + SONG_NAME_HASH_PREFIX.length)
+    try {
+      const decoded = decodeURIComponent(rawTitle).trim()
+      if (decoded) return decoded
+    } catch {
+      if (rawTitle.trim()) return rawTitle.trim()
+    }
+  }
+  const cleanUrl = stripSongTitleFragment(val)
+  try {
+    const u = cleanUrl.startsWith("/")
+      ? new URL(cleanUrl, "https://dengler.local")
+      : new URL(cleanUrl)
+    const seg = decodeURIComponent(
+      u.pathname.split("/").filter(Boolean).pop() ?? ""
+    )
+    const leaf = seg.split("/").filter(Boolean).pop() ?? ""
+    if (leaf && !/^sub-[0-9a-f-]+\.[a-z0-9]+$/i.test(leaf)) {
+      return leaf
+    }
+  } catch {
+    // ignore non-URL
+  }
+  return ""
+}
+
+export function getTrailerSongLabel(
+  songValue: string | undefined,
+  locale: Locale
+): string {
   const val = (songValue ?? "").trim()
   if (!val) {
     return locale === "km" ? "រនាតឯក — មន្តស្នេហ៍អង្គរ" : "Angkor Roneat"
@@ -110,7 +164,15 @@ export function getTrailerSongLabel(songValue: string | undefined, locale: Local
   if (preset) {
     return locale === "km" ? preset.labelKm : preset.labelEn
   }
-  if (val.startsWith("http://") || val.startsWith("https://") || val.startsWith("/media/")) {
+  const customTitle = extractSongTitle(val)
+  if (customTitle) {
+    return customTitle
+  }
+  if (
+    val.startsWith("http://") ||
+    val.startsWith("https://") ||
+    val.startsWith("/media/")
+  ) {
     return locale === "km" ? "បទចម្រៀងខ្មែរ (ផ្ទាល់ខ្លួន)" : "Custom Khmer Song"
   }
   return val
@@ -216,8 +278,13 @@ export class TrailerAudioPlayer {
       return
     }
     const target = (songValue ?? "").trim()
-    const resolvedTarget = !target || target === "https://" ? "khmer_roneat" : target
-    if (this.activeKey === resolvedTarget && (this.timer !== null || this.htmlAudio !== null)) {
+    const cleanTarget = stripSongTitleFragment(target)
+    const resolvedTarget =
+      !cleanTarget || cleanTarget === "https://" ? "khmer_roneat" : cleanTarget
+    if (
+      this.activeKey === resolvedTarget &&
+      (this.timer !== null || this.htmlAudio !== null)
+    ) {
       return
     }
     this.stop()
@@ -251,11 +318,13 @@ export class TrailerAudioPlayer {
   private startSynth(presetId: string): void {
     const AudioCtx =
       window.AudioContext ||
-      (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      (window as Window & { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext
     if (!AudioCtx) return
 
     const preset =
-      TRAILER_SONG_PRESETS.find((p) => p.id === presetId) ?? TRAILER_SONG_PRESETS[0]
+      TRAILER_SONG_PRESETS.find((p) => p.id === presetId) ??
+      TRAILER_SONG_PRESETS[0]
     if (!this.ctx || this.ctx.state === "closed") {
       this.ctx = new AudioCtx()
     }
@@ -278,7 +347,10 @@ export class TrailerAudioPlayer {
       lead.frequency.setValueAtTime(freq, now)
       leadGain.gain.setValueAtTime(0.0001, now)
       leadGain.gain.exponentialRampToValueAtTime(0.075, now + 0.035)
-      leadGain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.34)
+      leadGain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        now + preset.tempoMs / 1000 + 0.34
+      )
       lead.connect(leadGain)
       leadGain.connect(this.ctx.destination)
       lead.start(now)
@@ -292,7 +364,10 @@ export class TrailerAudioPlayer {
         harm.frequency.setValueAtTime(freq * 1.5, now + 0.04)
         harmGain.gain.setValueAtTime(0.0001, now + 0.04)
         harmGain.gain.exponentialRampToValueAtTime(0.025, now + 0.09)
-        harmGain.gain.exponentialRampToValueAtTime(0.0001, now + preset.tempoMs / 1000 + 0.42)
+        harmGain.gain.exponentialRampToValueAtTime(
+          0.0001,
+          now + preset.tempoMs / 1000 + 0.42
+        )
         harm.connect(harmGain)
         harmGain.connect(this.ctx.destination)
         harm.start(now + 0.04)
@@ -307,7 +382,10 @@ export class TrailerAudioPlayer {
         bass.frequency.setValueAtTime(preset.bassHz, now)
         bassGain.gain.setValueAtTime(0.0001, now)
         bassGain.gain.exponentialRampToValueAtTime(0.055, now + 0.06)
-        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + (preset.tempoMs * 3.5) / 1000)
+        bassGain.gain.exponentialRampToValueAtTime(
+          0.0001,
+          now + (preset.tempoMs * 3.5) / 1000
+        )
         bass.connect(bassGain)
         bassGain.connect(this.ctx.destination)
         bass.start(now)
