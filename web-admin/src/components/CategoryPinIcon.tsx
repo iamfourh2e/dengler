@@ -38,7 +38,14 @@ export function CategoryPinIcon({
         className={className}
         aria-hidden="true"
       >
-        <circle cx="16" cy="16" r="14.5" fill={fill} stroke="#ffffff" strokeWidth="2.2" />
+        <circle
+          cx="16"
+          cy="16"
+          r="14.5"
+          fill={fill}
+          stroke="#ffffff"
+          strokeWidth="2.2"
+        />
         <circle cx="16" cy="16" r="11.2" fill="#ffffff" />
         <svg
           x="8.5"

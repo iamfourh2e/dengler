@@ -165,5 +165,35 @@ func EnsureIndexes(ctx context.Context, database *mongo.Database) error {
 		return fmt.Errorf("create bookmarks indexes: %w", err)
 	}
 
+	// user_checkpoints (private per-user map checkpoints)
+	ucIndexes := []mongo.IndexModel{
+		{
+			Keys: bson.D{
+				{Key: "user_id", Value: 1},
+				{Key: "client_id", Value: 1},
+			},
+			Options: options.Index().SetName("idx_user_cp_user_client_unique").SetUnique(true),
+		},
+		{
+			Keys: bson.D{
+				{Key: "user_id", Value: 1},
+				{Key: "deleted_at", Value: 1},
+				{Key: "location", Value: "2dsphere"},
+			},
+			Options: options.Index().SetName("idx_user_cp_geo_active"),
+		},
+		{
+			Keys: bson.D{
+				{Key: "user_id", Value: 1},
+				{Key: "updated_at", Value: 1},
+				{Key: "_id", Value: 1},
+			},
+			Options: options.Index().SetName("idx_user_cp_updated"),
+		},
+	}
+	if _, err := database.Collection("user_checkpoints").Indexes().CreateMany(ctx, ucIndexes); err != nil {
+		return fmt.Errorf("create user_checkpoints indexes: %w", err)
+	}
+
 	return nil
 }

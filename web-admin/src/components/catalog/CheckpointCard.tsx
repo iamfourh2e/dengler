@@ -1,11 +1,19 @@
-import { Bookmark, Clock, Navigation, ShieldCheck, ThumbsUp, Users } from "lucide-react"
+import {
+  Bookmark,
+  Clock,
+  Navigation,
+  ShieldCheck,
+  ThumbsUp,
+  Users,
+} from "lucide-react"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { API_BASE } from "@/api/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatDistanceKm } from "@/lib/geo"
+import { categoryLabel, provinceLabel } from "@/lib/labels"
 import { t } from "@/lib/i18n"
-import { CATEGORIES, PROVINCES, formatEnumLabel, localize, type Checkpoint, type Locale } from "@/api/types"
+import { localize, type Checkpoint, type Locale } from "@/api/types"
 import { SafetyBadge } from "./SafetyBadge"
 
 export interface CheckpointCardProps {
@@ -14,7 +22,10 @@ export interface CheckpointCardProps {
   distanceKm?: number
   isBookmarked?: boolean
   isSelected?: boolean
-  onAction?: (action: "open_checkpoint" | "toggle_bookmark", payload: { id: string }) => void
+  onAction?: (
+    action: "open_checkpoint" | "toggle_bookmark",
+    payload: { id: string }
+  ) => void
 }
 
 /** A2UI Catalog Component: CheckpointCard */
@@ -27,22 +38,16 @@ export function CheckpointCard({
   onAction,
 }: CheckpointCardProps) {
   const verifiedDate = checkpoint.safety?.last_verified_at
-    ? new Date(checkpoint.safety.last_verified_at).toLocaleDateString()
+    ? new Date(checkpoint.safety.last_verified_at).toLocaleDateString(
+        locale === "km" ? "km-KH" : "en-US"
+      )
     : t(locale, "unverified")
-  const isVerifiedTrust = checkpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
+  const isVerifiedTrust =
+    checkpoint.safety.trust_level !== "TRUST_LEVEL_COMMUNITY_REPORTED"
+  const isPersonal = Boolean(checkpoint.is_user_checkpoint)
   const confirms = checkpoint.safety.confirm_count ?? 0
-  const provinceObj = PROVINCES.find((p) => p.value === checkpoint.province)
-  const provinceLabel = provinceObj
-    ? locale === "km"
-      ? provinceObj.km
-      : provinceObj.label
-    : formatEnumLabel(checkpoint.province)
-  const categoryObj = CATEGORIES.find((c) => c.value === checkpoint.category)
-  const categoryLabel = categoryObj
-    ? locale === "km"
-      ? categoryObj.km
-      : categoryObj.label
-    : formatEnumLabel(checkpoint.category)
+  const provinceText = provinceLabel(checkpoint.province, locale)
+  const categoryText = categoryLabel(checkpoint.category, locale)
 
   const rawPhoto = checkpoint.photos?.[0]?.url
   const thumbUrl = rawPhoto
@@ -86,45 +91,77 @@ export function CheckpointCard({
               <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <CategoryPinIcon category={checkpoint.category} size={16} />
                 <span className="truncate">
-                  {provinceLabel} · {categoryLabel}
+                  {provinceText} · {categoryText}
                 </span>
               </p>
             </div>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant={isBookmarked ? "default" : "ghost"}
-              className="size-7.5 shrink-0 rounded-full"
-              onClick={(e) => {
-                e.stopPropagation()
-                onAction?.("toggle_bookmark", { id: checkpoint.id })
-              }}
-              aria-label="Toggle bookmark"
-            >
-              <Bookmark className={`size-3.5 ${isBookmarked ? "fill-current" : ""}`} />
-            </Button>
+            {!isPersonal && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant={isBookmarked ? "default" : "ghost"}
+                className="size-7.5 shrink-0 rounded-full"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onAction?.("toggle_bookmark", { id: checkpoint.id })
+                }}
+                aria-label={t(locale, "toggleBookmark")}
+              >
+                <Bookmark
+                  className={`size-3.5 ${isBookmarked ? "fill-current" : ""}`}
+                />
+              </Button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <SafetyBadge level={checkpoint.safety.status} isStale={checkpoint.safety.is_stale} locale={locale} />
-        <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
-          {isVerifiedTrust ? <ShieldCheck className="size-3 text-emerald-600" /> : <Users className="size-3 text-blue-600" />}
-          {isVerifiedTrust ? t(locale, "verified") : t(locale, "communityReported")}
-        </Badge>
+        <SafetyBadge
+          level={checkpoint.safety.status}
+          isStale={checkpoint.safety.is_stale}
+          locale={locale}
+        />
+        {isPersonal ? (
+          <Badge
+            variant="secondary"
+            className="gap-1 border border-violet-500/30 bg-violet-500/10 text-[11px] font-medium text-violet-700 dark:text-violet-300"
+          >
+            <Users className="size-3" />
+            {t(locale, "myCheckpointBadge")}
+          </Badge>
+        ) : (
+          <Badge variant="secondary" className="gap-1 text-[11px] font-normal">
+            {isVerifiedTrust ? (
+              <ShieldCheck className="size-3 text-emerald-600" />
+            ) : (
+              <Users className="size-3 text-blue-600" />
+            )}
+            {isVerifiedTrust
+              ? t(locale, "verified")
+              : t(locale, "communityReported")}
+          </Badge>
+        )}
         {confirms > 0 && (
           <Badge variant="outline" className="gap-1 text-[11px] font-normal">
             <ThumbsUp className="size-3" />
             {confirms}
           </Badge>
         )}
-        <Badge variant="outline" className="gap-1 text-[11px] font-normal text-muted-foreground">
-          <Clock className="size-3" />
-          {verifiedDate}
-        </Badge>
+        {!isPersonal && (
+          <Badge
+            variant="outline"
+            className="gap-1 text-[11px] font-normal text-muted-foreground"
+          >
+            <Clock className="size-3" />
+            {verifiedDate}
+          </Badge>
+        )}
         {typeof distanceKm === "number" && Number.isFinite(distanceKm) && (
-          <Badge variant="outline" className="gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400">
+          <Badge
+            variant="outline"
+            className="gap-1 text-[11px] font-medium text-blue-600 dark:text-blue-400"
+          >
             <Navigation className="size-3" />
             {formatDistanceKm(distanceKm, locale)}
           </Badge>

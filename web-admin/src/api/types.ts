@@ -67,18 +67,13 @@ export type CheckpointCategory =
   | "CHECKPOINT_CATEGORY_BUS_TRANSPORT"
 
 export type SafetyLevel =
-  | "SAFETY_LEVEL_SAFE"
-  | "SAFETY_LEVEL_CAUTION"
-  | "SAFETY_LEVEL_RESTRICTED"
+  "SAFETY_LEVEL_SAFE" | "SAFETY_LEVEL_CAUTION" | "SAFETY_LEVEL_RESTRICTED"
 
 export type ReviewState =
-  | "REVIEW_STATE_ACTIVE"
-  | "REVIEW_STATE_EXPIRED_PENDING_REVIEW"
+  "REVIEW_STATE_ACTIVE" | "REVIEW_STATE_EXPIRED_PENDING_REVIEW"
 
 export type SignalStrength =
-  | "SIGNAL_STRENGTH_NONE"
-  | "SIGNAL_STRENGTH_WEAK"
-  | "SIGNAL_STRENGTH_GOOD"
+  "SIGNAL_STRENGTH_NONE" | "SIGNAL_STRENGTH_WEAK" | "SIGNAL_STRENGTH_GOOD"
 
 export type AccessType =
   | "ACCESS_TYPE_CAR"
@@ -112,13 +107,10 @@ export type SubmissionStatus =
   | "SUBMISSION_STATUS_REJECTED"
 
 export type UserRole =
-  | "USER_ROLE_USER"
-  | "USER_ROLE_APPROVER"
-  | "USER_ROLE_ADMIN"
+  "USER_ROLE_USER" | "USER_ROLE_APPROVER" | "USER_ROLE_ADMIN"
 
 export type TrustLevel =
-  | "TRUST_LEVEL_COMMUNITY_REPORTED"
-  | "TRUST_LEVEL_VERIFIED"
+  "TRUST_LEVEL_COMMUNITY_REPORTED" | "TRUST_LEVEL_VERIFIED"
 
 export interface EntryFee {
   local_khr?: number
@@ -171,6 +163,70 @@ export interface Checkpoint {
   is_published?: boolean
   created_at?: string
   updated_at?: string
+  /** Client-side only: true for checkpoints stored locally on this device. */
+  is_user_checkpoint?: boolean
+  /** Client-side only: sync state of a local personal checkpoint. */
+  user_sync_state?: UserCheckpointSyncState
+}
+
+/** Wire shape of a personal checkpoint returned by /v1/me/checkpoints* (protojson, snake_case). */
+export interface RemoteUserCheckpoint {
+  id?: string
+  client_id: string
+  name: LocalizedText
+  notes?: LocalizedText
+  province: Province
+  category: CheckpointCategory
+  location: GeoPoint
+  safety_level: SafetyLevel
+  safety_summary?: LocalizedText
+  access_types?: AccessType[]
+  facilities?: Facility[]
+  signal_coverage?: SignalCoverage
+  emergency_contacts?: EmergencyContact[]
+  photos?: Photo[]
+  created_at?: string
+  updated_at?: string
+  deleted_at?: string | null
+}
+
+export type UserCheckpointSyncState =
+  "local" | "pending_upsert" | "pending_delete" | "synced"
+
+export interface UserCheckpointPhoto {
+  id: string
+  /** Local compressed data URL (authoritative offline copy). */
+  data_url?: string
+  /** Server URL after upload/sync. */
+  url?: string
+}
+
+export interface UserCheckpoint {
+  /** Client UUID, e.g. `uc_<uuid>`. */
+  id: string
+  /** Server document id once synced. */
+  server_id?: string
+  /** Stable idempotency key for sync (= id). */
+  client_id: string
+  /** `device:<deviceId>` or `user:<userId>`. */
+  owner_key: string
+  name: LocalizedText
+  notes?: LocalizedText
+  province: Province
+  category: CheckpointCategory
+  location: GeoPoint
+  safety_level: SafetyLevel
+  safety_summary?: LocalizedText
+  access_types?: AccessType[]
+  facilities?: Facility[]
+  signal_coverage?: SignalCoverage
+  emergency_contacts?: EmergencyContact[]
+  photos?: UserCheckpointPhoto[]
+  created_at: string
+  updated_at: string
+  sync_state: UserCheckpointSyncState
+  deleted_at?: string | null
+  submitted_submission_id?: string
 }
 
 export interface SafetyZone {
@@ -264,82 +320,73 @@ export interface CheckpointComment {
   updated_at?: string
 }
 
-export const PROVINCES: { value: Province; label: string; km: string }[] = [
-  { value: "PROVINCE_PHNOM_PENH", label: "Phnom Penh", km: "ភ្នំពេញ" },
-  { value: "PROVINCE_BANTEAY_MEANCHEY", label: "Banteay Meanchey", km: "បន្ទាយមានជ័យ" },
-  { value: "PROVINCE_BATTAMBANG", label: "Battambang", km: "បាត់ដំបង" },
-  { value: "PROVINCE_KAMPONG_CHAM", label: "Kampong Cham", km: "កំពង់ចាម" },
-  { value: "PROVINCE_KAMPONG_CHHNANG", label: "Kampong Chhnang", km: "កំពង់ឆ្នាំង" },
-  { value: "PROVINCE_KAMPONG_SPEU", label: "Kampong Speu", km: "កំពង់ស្ពឺ" },
-  { value: "PROVINCE_KAMPONG_THOM", label: "Kampong Thom", km: "កំពង់ធំ" },
-  { value: "PROVINCE_KAMPOT", label: "Kampot", km: "កំពត" },
-  { value: "PROVINCE_KANDAL", label: "Kandal", km: "កណ្តាល" },
-  { value: "PROVINCE_KEP", label: "Kep", km: "កែប" },
-  { value: "PROVINCE_KOH_KONG", label: "Koh Kong / Cardamom", km: "កោះកុង" },
-  { value: "PROVINCE_KRATIE", label: "Kratie", km: "ក្រចេះ" },
-  { value: "PROVINCE_MONDULKIRI", label: "Mondulkiri", km: "មណ្ឌលគិរី" },
-  { value: "PROVINCE_ODDAR_MEANCHEY", label: "Oddar Meanchey", km: "ឧត្តរមានជ័យ" },
-  { value: "PROVINCE_PAILIN", label: "Pailin", km: "ប៉ៃលិន" },
-  { value: "PROVINCE_PREAH_SIHANOUK", label: "Preah Sihanouk / Koh Rong", km: "ព្រះសីហនុ" },
-  { value: "PROVINCE_PREAH_VIHEAR", label: "Preah Vihear", km: "ព្រះវិហារ" },
-  { value: "PROVINCE_PREY_VENG", label: "Prey Veng", km: "ព្រៃវែង" },
-  { value: "PROVINCE_PURSAT", label: "Pursat", km: "ពោធិ៍សាត់" },
-  { value: "PROVINCE_RATANAKIRI", label: "Ratanakiri", km: "រតនគិរី" },
-  { value: "PROVINCE_SIEM_REAP", label: "Siem Reap", km: "សៀមរាប" },
-  { value: "PROVINCE_STUNG_TRENG", label: "Stung Treng", km: "ស្ទឹងត្រែង" },
-  { value: "PROVINCE_SVAY_RIENG", label: "Svay Rieng", km: "ស្វាយរៀង" },
-  { value: "PROVINCE_TAKEO", label: "Takeo", km: "តាកែវ" },
-  { value: "PROVINCE_TBOUNG_KHMUM", label: "Tboung Khmum", km: "ត្បូងឃ្មុំ" },
-  { value: "PROVINCE_OTHER", label: "Other", km: "ផ្សេងៗ" },
+export const PROVINCES: { value: Province }[] = [
+  { value: "PROVINCE_PHNOM_PENH" },
+  { value: "PROVINCE_BANTEAY_MEANCHEY" },
+  { value: "PROVINCE_BATTAMBANG" },
+  { value: "PROVINCE_KAMPONG_CHAM" },
+  { value: "PROVINCE_KAMPONG_CHHNANG" },
+  { value: "PROVINCE_KAMPONG_SPEU" },
+  { value: "PROVINCE_KAMPONG_THOM" },
+  { value: "PROVINCE_KAMPOT" },
+  { value: "PROVINCE_KANDAL" },
+  { value: "PROVINCE_KEP" },
+  { value: "PROVINCE_KOH_KONG" },
+  { value: "PROVINCE_KRATIE" },
+  { value: "PROVINCE_MONDULKIRI" },
+  { value: "PROVINCE_ODDAR_MEANCHEY" },
+  { value: "PROVINCE_PAILIN" },
+  { value: "PROVINCE_PREAH_SIHANOUK" },
+  { value: "PROVINCE_PREAH_VIHEAR" },
+  { value: "PROVINCE_PREY_VENG" },
+  { value: "PROVINCE_PURSAT" },
+  { value: "PROVINCE_RATANAKIRI" },
+  { value: "PROVINCE_SIEM_REAP" },
+  { value: "PROVINCE_STUNG_TRENG" },
+  { value: "PROVINCE_SVAY_RIENG" },
+  { value: "PROVINCE_TAKEO" },
+  { value: "PROVINCE_TBOUNG_KHMUM" },
+  { value: "PROVINCE_OTHER" },
 ]
 
-export const CATEGORIES: { value: CheckpointCategory; label: string; km: string }[] = [
-  { value: "CHECKPOINT_CATEGORY_ATTRACTION", label: "Attraction", km: "តំបន់ទេសចរណ៍" },
-  { value: "CHECKPOINT_CATEGORY_TRAILHEAD", label: "Trailhead", km: "ច្រកចូលផ្លូវដើរព្រៃ" },
-  { value: "CHECKPOINT_CATEGORY_REST_STOP", label: "Rest Stop", km: "កន្លែងឈប់សម្រាក" },
-  { value: "CHECKPOINT_CATEGORY_CAMPING", label: "Camping", km: "កន្លែងបោះតង់" },
-  { value: "CHECKPOINT_CATEGORY_RANGER_STATION", label: "Ranger Station", km: "ស្ថានីយ៍ឧទ្យានុរក្ស" },
-  { value: "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL", label: "Emergency Medical", km: "សង្គ្រោះបន្ទាន់វេជ្ជសាស្ត្រ" },
-  { value: "CHECKPOINT_CATEGORY_POLICE_TOURIST", label: "Tourist Police", km: "នគរបាលទេសចរណ៍" },
-  { value: "CHECKPOINT_CATEGORY_WATER_SOURCE", label: "Water Source", km: "ប្រភពទឹក" },
-  { value: "CHECKPOINT_CATEGORY_FUEL_CHARGING", label: "Fuel / Charging", km: "សាំង / សាកថ្ម" },
-  { value: "CHECKPOINT_CATEGORY_HAZARD", label: "Hazard", km: "តំបន់គ្រោះថ្នាក់" },
-  { value: "CHECKPOINT_CATEGORY_WATERFALL", label: "Waterfall", km: "ទឹកជ្រោះ" },
-  { value: "CHECKPOINT_CATEGORY_VIEWPOINT", label: "Viewpoint", km: "កន្លែងទស្សនាទេសភាព" },
-  { value: "CHECKPOINT_CATEGORY_TEMPLE_PAGODA", label: "Temple / Pagoda", km: "ប្រាសាទ / វត្តអារាម" },
-  { value: "CHECKPOINT_CATEGORY_BEACH_ISLAND", label: "Beach / Island", km: "ឆ្នេរ / កោះ" },
-  { value: "CHECKPOINT_CATEGORY_FOOD_CAFE", label: "Food / Cafe", km: "អាហារដ្ឋាន / កាហ្វេ" },
-  { value: "CHECKPOINT_CATEGORY_LODGING", label: "Homestay / Hotel", km: "ផ្ទះសំណាក់ / សណ្ឋាគារ" },
-  { value: "CHECKPOINT_CATEGORY_REPAIR_GARAGE", label: "Mechanic / Garage", km: "ជាងជួសជុលយានយន្ត" },
-  { value: "CHECKPOINT_CATEGORY_BORDER_GATE", label: "Border / Checkpoint", km: "ច្រកព្រំដែន / ប៉ុស្តិ៍ត្រួតពិនិត្យ" },
-  { value: "CHECKPOINT_CATEGORY_PHARMACY", label: "Pharmacy", km: "ឱសថស្ថាន / លក់ថ្នាំពេទ្យ" },
-  { value: "CHECKPOINT_CATEGORY_RESORT", label: "Resort", km: "រីស័ត" },
-  { value: "CHECKPOINT_CATEGORY_MARKET_MART", label: "Market / Mini-Mart", km: "ផ្សារ / ម៉ាត" },
-  { value: "CHECKPOINT_CATEGORY_ATM_BANK", label: "ATM / Bank", km: "ធនាគារ / ទូ ATM" },
-  { value: "CHECKPOINT_CATEGORY_PARKING", label: "Parking", km: "ចំណតយានយន្ត" },
-  { value: "CHECKPOINT_CATEGORY_RESTROOM", label: "Public Restroom", km: "បន្ទប់ទឹកសាធារណៈ" },
-  { value: "CHECKPOINT_CATEGORY_BOAT_PIER", label: "Boat / Pier", km: "កំពង់ទូក / កំពង់ផែ" },
-  { value: "CHECKPOINT_CATEGORY_BUS_TRANSPORT", label: "Bus / Transport", km: "ចំណតរថយន្តក្រុង" },
+export const CATEGORIES: { value: CheckpointCategory }[] = [
+  { value: "CHECKPOINT_CATEGORY_ATTRACTION" },
+  { value: "CHECKPOINT_CATEGORY_TRAILHEAD" },
+  { value: "CHECKPOINT_CATEGORY_REST_STOP" },
+  { value: "CHECKPOINT_CATEGORY_CAMPING" },
+  { value: "CHECKPOINT_CATEGORY_RANGER_STATION" },
+  { value: "CHECKPOINT_CATEGORY_EMERGENCY_MEDICAL" },
+  { value: "CHECKPOINT_CATEGORY_POLICE_TOURIST" },
+  { value: "CHECKPOINT_CATEGORY_WATER_SOURCE" },
+  { value: "CHECKPOINT_CATEGORY_FUEL_CHARGING" },
+  { value: "CHECKPOINT_CATEGORY_HAZARD" },
+  { value: "CHECKPOINT_CATEGORY_WATERFALL" },
+  { value: "CHECKPOINT_CATEGORY_VIEWPOINT" },
+  { value: "CHECKPOINT_CATEGORY_TEMPLE_PAGODA" },
+  { value: "CHECKPOINT_CATEGORY_BEACH_ISLAND" },
+  { value: "CHECKPOINT_CATEGORY_FOOD_CAFE" },
+  { value: "CHECKPOINT_CATEGORY_LODGING" },
+  { value: "CHECKPOINT_CATEGORY_REPAIR_GARAGE" },
+  { value: "CHECKPOINT_CATEGORY_BORDER_GATE" },
+  { value: "CHECKPOINT_CATEGORY_PHARMACY" },
+  { value: "CHECKPOINT_CATEGORY_RESORT" },
+  { value: "CHECKPOINT_CATEGORY_MARKET_MART" },
+  { value: "CHECKPOINT_CATEGORY_ATM_BANK" },
+  { value: "CHECKPOINT_CATEGORY_PARKING" },
+  { value: "CHECKPOINT_CATEGORY_RESTROOM" },
+  { value: "CHECKPOINT_CATEGORY_BOAT_PIER" },
+  { value: "CHECKPOINT_CATEGORY_BUS_TRANSPORT" },
 ]
 
-export function localize(text: LocalizedText | undefined, locale: Locale): string {
+export function localize(
+  text: LocalizedText | undefined,
+  locale: Locale
+): string {
   if (!text) return ""
   if (locale === "km" && text.km && text.km.trim().length > 0) {
     return text.km
   }
   return text.en
-}
-
-export function formatEnumLabel(raw: string | undefined): string {
-  if (!raw) return "Unknown"
-  return raw
-    .replace(
-      /^(PROVINCE_|CHECKPOINT_CATEGORY_|SAFETY_LEVEL_|REVIEW_STATE_|ACCESS_TYPE_|FACILITY_|SIGNAL_STRENGTH_|EMERGENCY_CONTACT_TYPE_|SUBMISSION_TYPE_|SUBMISSION_STATUS_|USER_ROLE_)/,
-      ""
-    )
-    .toLowerCase()
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
 export type PopularFeedTab = "trending" | "nearby" | "province"

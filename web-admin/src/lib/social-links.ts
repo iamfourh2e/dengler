@@ -1,9 +1,11 @@
 import { api } from "@/api/client"
 import type { Locale } from "@/api/types"
+import { t } from "@/lib/i18n"
 
 export type SocialPlatform = "facebook" | "youtube" | "tiktok"
 
-export type SocialSyncStatus = "empty" | "valid_direct" | "needs_resolve" | "invalid"
+export type SocialSyncStatus =
+  "empty" | "valid_direct" | "needs_resolve" | "invalid"
 
 export interface SocialSyncValidation {
   status: SocialSyncStatus
@@ -22,7 +24,9 @@ export interface SocialReelsCheckResult {
 function normalizeUrlInput(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ""
-  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`
+  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+    ? trimmed
+    : `https://${trimmed}`
   try {
     const u = new URL(candidate)
     if (u.protocol !== "http:" && u.protocol !== "https:") return ""
@@ -40,11 +44,18 @@ export function extractYouTubeVideoId(url: string): string | null {
       const id = u.pathname.split("/").filter(Boolean)[0]
       return id && /^[a-zA-Z0-9_-]{6,}$/.test(id) ? id : null
     }
-    if (host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com") {
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
       const v = u.searchParams.get("v")
       if (v && /^[a-zA-Z0-9_-]{6,}$/.test(v)) return v
       const parts = u.pathname.split("/").filter(Boolean)
-      if (parts.length >= 2 && ["shorts", "embed", "live", "v"].includes(parts[0])) {
+      if (
+        parts.length >= 2 &&
+        ["shorts", "embed", "live", "v"].includes(parts[0])
+      ) {
         return /^[a-zA-Z0-9_-]{6,}$/.test(parts[1]) ? parts[1] : null
       }
     }
@@ -61,13 +72,28 @@ export function extractTikTokVideoId(url: string): string | null {
 
 function detectPlatformFromHost(host: string): SocialPlatform | null {
   const h = host.toLowerCase().replace(/^www\./, "")
-  if (h === "facebook.com" || h === "web.facebook.com" || h === "m.facebook.com" || h === "fb.watch") {
+  if (
+    h === "facebook.com" ||
+    h === "web.facebook.com" ||
+    h === "m.facebook.com" ||
+    h === "fb.watch"
+  ) {
     return "facebook"
   }
-  if (h === "youtube.com" || h === "m.youtube.com" || h === "youtu.be" || h === "youtube-nocookie.com") {
+  if (
+    h === "youtube.com" ||
+    h === "m.youtube.com" ||
+    h === "youtu.be" ||
+    h === "youtube-nocookie.com"
+  ) {
     return "youtube"
   }
-  if (h === "tiktok.com" || h === "m.tiktok.com" || h === "vt.tiktok.com" || h === "vm.tiktok.com") {
+  if (
+    h === "tiktok.com" ||
+    h === "m.tiktok.com" ||
+    h === "vt.tiktok.com" ||
+    h === "vm.tiktok.com"
+  ) {
     return "tiktok"
   }
   return null
@@ -104,10 +130,9 @@ export function validateSocialLinkSync(
     return {
       status: "invalid",
       normalizedUrl: "",
-      reason:
-        locale === "km"
-          ? `តំណភ្ជាប់ ${platformDisplayName(platform)} មិនត្រឹមត្រូវទេ។ សូមបិទភ្ជាប់ URL ពេញលេញ (https://...)`
-          : `Invalid ${platformDisplayName(platform)} link. Please paste a valid video URL.`,
+      reason: t(locale, "socialInvalidLink", {
+        platform: platformDisplayName(platform),
+      }),
     }
   }
 
@@ -120,12 +145,10 @@ export function validateSocialLinkSync(
       normalizedUrl: normalized,
       reason:
         detected && detected !== platform
-          ? locale === "km"
-            ? `នេះជាតំណភ្ជាប់ ${platformDisplayName(detected)} — សូមបិទភ្ជាប់តែតំណភ្ជាប់វីដេអូ ${label} ប៉ុណ្ណោះ។`
-            : `This is a ${platformDisplayName(detected)} link. Please paste it in the ${platformDisplayName(detected)} box instead.`
-          : locale === "km"
-            ? `សូមបិទភ្ជាប់តែតំណភ្ជាប់ ${label} ដែលអាចលេងលើ Reels បាន។`
-            : `Only ${label} video/reel links can be pasted here for Reels.`,
+          ? t(locale, "socialWrongPlatform", {
+              detected: platformDisplayName(detected),
+            })
+          : t(locale, "socialOnlyPlatform", { platform: label }),
     }
   }
 
@@ -136,10 +159,7 @@ export function validateSocialLinkSync(
     return {
       status: "invalid",
       normalizedUrl: normalized,
-      reason:
-        locale === "km"
-          ? "តំណភ្ជាប់ YouTube នេះមិនមែនជាវីដេអូ ឬ Shorts ទេ ដូច្នេះមិនអាចបើកមើលលើ Reels បានឡើយ។"
-          : "This YouTube link is not a video or Shorts URL and cannot be viewed in Reels.",
+      reason: t(locale, "socialYouTubeInvalid"),
     }
   }
 
@@ -148,16 +168,17 @@ export function validateSocialLinkSync(
     if (extractTikTokVideoId(u.pathname)) {
       return { status: "valid_direct", normalizedUrl: normalized }
     }
-    if (host === "vt.tiktok.com" || host === "vm.tiktok.com" || /^\/t\/[a-z0-9]+/i.test(u.pathname)) {
+    if (
+      host === "vt.tiktok.com" ||
+      host === "vm.tiktok.com" ||
+      /^\/t\/[a-z0-9]+/i.test(u.pathname)
+    ) {
       return { status: "needs_resolve", normalizedUrl: normalized }
     }
     return {
       status: "invalid",
       normalizedUrl: normalized,
-      reason:
-        locale === "km"
-          ? "តំណភ្ជាប់ TikTok នេះមិនមែនជាវីដេអូទេ (ឧ. ទំព័រគណនី) មិនអាចបើកមើលលើ Reels បានឡើយ។"
-          : "This TikTok link is not a video/photo post (e.g. profile page) and cannot be viewed in Reels.",
+      reason: t(locale, "socialTikTokInvalid"),
     }
   }
 
@@ -165,20 +186,22 @@ export function validateSocialLinkSync(
   const host = u.hostname.toLowerCase().replace(/^www\./, "")
   if (
     /^\/([^?#]+\/videos\/\d+|reel\/\d+|reels\/\d+)/i.test(u.pathname) ||
-    (/^\/watch\/?$/i.test(u.pathname) && /^\d+$/.test(u.searchParams.get("v") ?? ""))
+    (/^\/watch\/?$/i.test(u.pathname) &&
+      /^\d+$/.test(u.searchParams.get("v") ?? ""))
   ) {
     return { status: "valid_direct", normalizedUrl: normalized }
   }
-  if (host === "fb.watch" || /^\/share\/(r|v|p)\//i.test(u.pathname) || /^\/share\//i.test(u.pathname)) {
+  if (
+    host === "fb.watch" ||
+    /^\/share\/(r|v|p)\//i.test(u.pathname) ||
+    /^\/share\//i.test(u.pathname)
+  ) {
     return { status: "needs_resolve", normalizedUrl: normalized }
   }
   return {
     status: "invalid",
     normalizedUrl: normalized,
-    reason:
-      locale === "km"
-        ? "តំណភ្ជាប់ Facebook នេះមិនមែនជា Reel ឬ Video ដែលអាចលេងលើ Reels បានទេ (សូមប្រើតំណ /reel/... ឬ /videos/...)។"
-        : "This Facebook link is not a playable Reel or Video URL and cannot be viewed in Reels.",
+    reason: t(locale, "socialFacebookInvalid"),
   }
 }
 
@@ -209,9 +232,9 @@ export async function verifySocialLinkForReels(
         resolvedUrl: resolved.resolved_url || sync.normalizedUrl,
         reason:
           resolved.reason ||
-          (locale === "km"
-            ? `វីដេអូ ${platformDisplayName(platform)} នេះឯកជន ឬមិនអាចបើកមើលក្នុង Reels បានទេ។`
-            : `This ${platformDisplayName(platform)} link is private, unavailable, or cannot play in Reels.`),
+          t(locale, "socialUnavailable", {
+            platform: platformDisplayName(platform),
+          }),
       }
     }
     return {
@@ -227,10 +250,7 @@ export async function verifySocialLinkForReels(
     return {
       playable: false,
       resolvedUrl: sync.normalizedUrl,
-      reason:
-        locale === "km"
-          ? "មិនអាចផ្ទៀងផ្ទាត់តំណភ្ជាប់ខ្លីនេះសម្រាប់ Reels បានទេ។ សូមបិទភ្ជាប់តំណវីដេអូពេញលេញ។"
-          : "Could not verify this short/share link for Reels. Please paste the full video or reel URL.",
+      reason: t(locale, "socialShortUnverified"),
     }
   }
 }

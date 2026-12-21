@@ -13,11 +13,7 @@ function SignalBars({ strength }: { strength: SignalStrength }) {
   }
   const isGood = strength === "SIGNAL_STRENGTH_GOOD"
   return (
-    <svg
-      viewBox="0 0 16 14"
-      className="size-3 shrink-0"
-      aria-hidden="true"
-    >
+    <svg viewBox="0 0 16 14" className="size-3 shrink-0" aria-hidden="true">
       <rect x="1" y="9" width="3" height="4" rx="1" fill="currentColor" />
       <rect x="6.5" y="5.5" width="3" height="7.5" rx="1" fill="currentColor" />
       <rect
@@ -58,23 +54,44 @@ function StrengthCard({
         : t(locale, "signalNone")
 
   return (
-    <div className={`flex min-w-0 flex-col gap-0.5 rounded-xl border px-2 py-1.5 ${styles}`}>
+    <div
+      className={`flex min-w-0 flex-col gap-0.5 rounded-xl border px-2 py-1.5 ${styles}`}
+    >
       <div className="flex items-center justify-between gap-1">
-        <span className="truncate text-[10.5px] font-semibold tracking-tight">{carrier}</span>
+        <span className="truncate text-[10.5px] font-semibold tracking-tight">
+          {carrier}
+        </span>
         <SignalBars strength={s} />
       </div>
-      <span className="truncate text-[11px] font-medium leading-tight">{label}</span>
+      <span className="truncate text-[11px] leading-tight font-medium">
+        {label}
+      </span>
     </div>
   )
 }
 
 /** A2UI Catalog Component: SignalCoverageBadge */
-export function SignalCoverageBadge({ coverage, locale = "en" }: SignalCoverageBadgeProps) {
+export function SignalCoverageBadge({
+  coverage,
+  locale = "en",
+}: SignalCoverageBadgeProps) {
   return (
     <div className="grid grid-cols-3 gap-1.5">
-      <StrengthCard carrier="Smart" strength={coverage?.smart} locale={locale} />
-      <StrengthCard carrier="Cellcard" strength={coverage?.cellcard} locale={locale} />
-      <StrengthCard carrier="Metfone" strength={coverage?.metfone} locale={locale} />
+      <StrengthCard
+        carrier="Smart"
+        strength={coverage?.smart}
+        locale={locale}
+      />
+      <StrengthCard
+        carrier="Cellcard"
+        strength={coverage?.cellcard}
+        locale={locale}
+      />
+      <StrengthCard
+        carrier="Metfone"
+        strength={coverage?.metfone}
+        locale={locale}
+      />
     </div>
   )
 }

@@ -1,10 +1,15 @@
 import { DEMO_MAP_BUNDLE } from "./demo-data"
-import { getCachedMapBundle, saveCachedMapBundle } from "@/lib/offline-map-store"
+import { loadSavedLocale, t } from "@/lib/i18n"
+import {
+  getCachedMapBundle,
+  saveCachedMapBundle,
+} from "@/lib/offline-map-store"
 import type {
   Checkpoint,
   CheckpointComment,
   MapBundle,
   Province,
+  RemoteUserCheckpoint,
   SafetyLevel,
   SafetyZone,
   Submission,
@@ -17,13 +22,18 @@ import type {
 } from "./types"
 
 function resolveApiBase(): string {
-  const configured = ((import.meta.env.VITE_API_BASE_URL as string | undefined) || "http://localhost:8080").trim()
+  const configured = (
+    (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+    "http://localhost:8080"
+  ).trim()
   if (typeof window === "undefined") return configured
   try {
     const u = new URL(configured)
-    const isConfiguredLoopback = u.hostname === "localhost" || u.hostname === "127.0.0.1"
+    const isConfiguredLoopback =
+      u.hostname === "localhost" || u.hostname === "127.0.0.1"
     const currentHost = window.location.hostname
-    const isCurrentLoopback = currentHost === "localhost" || currentHost === "127.0.0.1"
+    const isCurrentLoopback =
+      currentHost === "localhost" || currentHost === "127.0.0.1"
     if (isConfiguredLoopback && currentHost && !isCurrentLoopback) {
       u.hostname = currentHost
       return u.toString().replace(/\/$/, "")
@@ -49,13 +59,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     credentials: "include",
     headers: {
-      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(init?.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
       ...(init?.headers ?? {}),
     },
   })
 
   if (!res.ok) {
-    let msg = `Request failed (${res.status})`
+    let msg = t(loadSavedLocale(), "requestFailed", { status: res.status })
     try {
       const errBody = (await res.json()) as { message?: string; error?: string }
       msg = errBody.message || errBody.error || msg
@@ -71,7 +83,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
-function getOrCreateDeviceIdentity(): { deviceId: string; deviceLabel: string } {
+function getOrCreateDeviceIdentity(): {
+  deviceId: string
+  deviceLabel: string
+} {
   const key = "dengler_device_id"
   let deviceId = ""
   if (typeof window !== "undefined") {
@@ -85,11 +100,13 @@ function getOrCreateDeviceIdentity(): { deviceId: string; deviceLabel: string } 
     }
   }
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
-  let deviceLabel = "Guest (PC)"
-  if (/iphone|ipad|ipod/i.test(ua)) deviceLabel = "Guest (iPhone)"
-  else if (/android/i.test(ua)) deviceLabel = "Guest (Android)"
-  else if (/macintosh|mac os x/i.test(ua)) deviceLabel = "Guest (Mac)"
-  else if (/windows/i.test(ua)) deviceLabel = "Guest (Windows)"
+  const locale = loadSavedLocale()
+  let deviceLabel = t(locale, "guestDevicePc")
+  if (/iphone|ipad|ipod/i.test(ua)) deviceLabel = t(locale, "guestDeviceIphone")
+  else if (/android/i.test(ua)) deviceLabel = t(locale, "guestDeviceAndroid")
+  else if (/macintosh|mac os x/i.test(ua))
+    deviceLabel = t(locale, "guestDeviceMac")
+  else if (/windows/i.test(ua)) deviceLabel = t(locale, "guestDeviceWindows")
   return { deviceId, deviceLabel }
 }
 
@@ -103,7 +120,11 @@ export const api = {
     const qs = province ? `?province=${encodeURIComponent(province)}` : ""
     const cached = await getCachedMapBundle(province)
 
-    if (typeof navigator !== "undefined" && navigator.onLine === false && cached) {
+    if (
+      typeof navigator !== "undefined" &&
+      navigator.onLine === false &&
+      cached
+    ) {
       return {
         ...cached,
         is_demo: false,
@@ -134,7 +155,10 @@ export const api = {
       }
 
       if (!res.ok) {
-        throw new ApiError(res.status, `Request failed (${res.status})`)
+        throw new ApiError(
+          res.status,
+          t(loadSavedLocale(), "requestFailed", { status: res.status })
+        )
       }
 
       const data = (await res.json()) as MapBundle
@@ -168,10 +192,18 @@ export const api = {
     })
   },
 
-  async register(email: string, password: string, displayName?: string): Promise<{ user: UserProfile }> {
+  async register(
+    email: string,
+    password: string,
+    displayName?: string
+  ): Promise<{ user: UserProfile }> {
     return request<{ user: UserProfile }>("/v1/auth/register", {
       method: "POST",
-      body: JSON.stringify({ email, password, display_name: displayName ?? "" }),
+      body: JSON.stringify({
+        email,
+        password,
+        display_name: displayName ?? "",
+      }),
     })
   },
 
@@ -216,12 +248,17 @@ export const api = {
   },
 
   async logout(): Promise<void> {
-    await request("/v1/auth/logout", { method: "POST", body: JSON.stringify({}) })
+    await request("/v1/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({}),
+    })
   },
 
   async getMe(): Promise<UserProfile | null> {
     try {
-      const res = await request<{ user?: UserProfile | null }>("/v1/auth/session")
+      const res = await request<{ user?: UserProfile | null }>(
+        "/v1/auth/session"
+      )
       return res.user ?? null
     } catch {
       // Network errors (backend offline) return null silently
@@ -238,10 +275,13 @@ export const api = {
     id: string,
     patch: { role?: UserProfile["role"]; is_active?: boolean }
   ): Promise<UserProfile> {
-    const data = await request<{ user: UserProfile }>(`/v1/users/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      body: JSON.stringify(patch),
-    })
+    const data = await request<{ user: UserProfile }>(
+      `/v1/users/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }
+    )
     return data.user
   },
 
@@ -283,30 +323,50 @@ export const api = {
     return data.checkpoint
   },
 
-  async updateCheckpoint(id: string, checkpoint: Partial<Checkpoint>, paths: string[]): Promise<Checkpoint> {
-    const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ checkpoint, update_mask: paths.map(toFieldMaskPath).join(",") }),
-    })
+  async updateCheckpoint(
+    id: string,
+    checkpoint: Partial<Checkpoint>,
+    paths: string[]
+  ): Promise<Checkpoint> {
+    const data = await request<{ checkpoint: Checkpoint }>(
+      `/v1/checkpoints/${id}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          checkpoint,
+          update_mask: paths.map(toFieldMaskPath).join(","),
+        }),
+      }
+    )
     return data.checkpoint
   },
 
-  async verifyCheckpoint(id: string, safetyLevel?: SafetyLevel, summaryEn?: string): Promise<Checkpoint> {
-    const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}:verify`, {
-      method: "POST",
-      body: JSON.stringify({
-        ...(safetyLevel ? { safety_level: safetyLevel } : {}),
-        ...(summaryEn ? { safety_summary: { en: summaryEn } } : {}),
-      }),
-    })
+  async verifyCheckpoint(
+    id: string,
+    safetyLevel?: SafetyLevel,
+    summaryEn?: string
+  ): Promise<Checkpoint> {
+    const data = await request<{ checkpoint: Checkpoint }>(
+      `/v1/checkpoints/${id}:verify`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...(safetyLevel ? { safety_level: safetyLevel } : {}),
+          ...(summaryEn ? { safety_summary: { en: summaryEn } } : {}),
+        }),
+      }
+    )
     return data.checkpoint
   },
 
   async confirmCheckpoint(id: string): Promise<Checkpoint> {
-    const data = await request<{ checkpoint: Checkpoint }>(`/v1/checkpoints/${id}:confirm`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    })
+    const data = await request<{ checkpoint: Checkpoint }>(
+      `/v1/checkpoints/${id}:confirm`,
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      }
+    )
     return data.checkpoint
   },
 
@@ -314,7 +374,9 @@ export const api = {
     await request(`/v1/checkpoints/${id}`, { method: "DELETE" })
   },
 
-  async listCheckpointComments(checkpointId: string): Promise<CheckpointComment[]> {
+  async listCheckpointComments(
+    checkpointId: string
+  ): Promise<CheckpointComment[]> {
     try {
       const data = await request<{ comments?: CheckpointComment[] }>(
         `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}`
@@ -340,7 +402,9 @@ export const api = {
           content,
           ...(parentId ? { parent_id: parentId } : {}),
           ...(linkUrl ? { link_url: linkUrl } : {}),
-          ...(mediaUrls && mediaUrls.length > 0 ? { media_urls: mediaUrls } : {}),
+          ...(mediaUrls && mediaUrls.length > 0
+            ? { media_urls: mediaUrls }
+            : {}),
         }),
       }
     )
@@ -358,15 +422,22 @@ export const api = {
         method: "PATCH",
         body: JSON.stringify({
           content: payload.content,
-          ...(payload.linkUrl !== undefined ? { link_url: payload.linkUrl } : {}),
-          ...(payload.mediaUrls !== undefined ? { media_urls: payload.mediaUrls } : {}),
+          ...(payload.linkUrl !== undefined
+            ? { link_url: payload.linkUrl }
+            : {}),
+          ...(payload.mediaUrls !== undefined
+            ? { media_urls: payload.mediaUrls }
+            : {}),
         }),
       }
     )
     return data.comment
   },
 
-  async deleteCheckpointComment(checkpointId: string, commentId: string): Promise<void> {
+  async deleteCheckpointComment(
+    checkpointId: string,
+    commentId: string
+  ): Promise<void> {
     await request(
       `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}/${encodeURIComponent(commentId)}`,
       { method: "DELETE" }
@@ -376,23 +447,36 @@ export const api = {
   // Safety Zones
   async listSafetyZones(includeInactive = true): Promise<SafetyZone[]> {
     const qs = includeInactive ? "?include_inactive=true" : ""
-    const data = await request<{ safety_zones?: SafetyZone[] }>(`/v1/safety-zones${qs}`)
+    const data = await request<{ safety_zones?: SafetyZone[] }>(
+      `/v1/safety-zones${qs}`
+    )
     return data.safety_zones ?? []
   },
 
   async createSafetyZone(body: Record<string, unknown>): Promise<SafetyZone> {
-    const data = await request<{ safety_zone: SafetyZone }>("/v1/safety-zones", {
-      method: "POST",
-      body: JSON.stringify(body),
-    })
+    const data = await request<{ safety_zone: SafetyZone }>(
+      "/v1/safety-zones",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    )
     return data.safety_zone
   },
 
-  async verifySafetyZone(id: string, validUntilISO?: string): Promise<SafetyZone> {
-    const data = await request<{ safety_zone: SafetyZone }>(`/v1/safety-zones/${id}:verify`, {
-      method: "POST",
-      body: JSON.stringify(validUntilISO ? { valid_until: validUntilISO } : {}),
-    })
+  async verifySafetyZone(
+    id: string,
+    validUntilISO?: string
+  ): Promise<SafetyZone> {
+    const data = await request<{ safety_zone: SafetyZone }>(
+      `/v1/safety-zones/${id}:verify`,
+      {
+        method: "POST",
+        body: JSON.stringify(
+          validUntilISO ? { valid_until: validUntilISO } : {}
+        ),
+      }
+    )
     return data.safety_zone
   },
 
@@ -426,7 +510,9 @@ export const api = {
     next_page_token: string
     pending_count: number
   }> {
-    const qs = new URLSearchParams({ page_size: String(params?.pageSize ?? 50) })
+    const qs = new URLSearchParams({
+      page_size: String(params?.pageSize ?? 50),
+    })
     if (params?.status) qs.set("status", params.status)
     if (params?.type) qs.set("type", params.type)
     if (params?.province) qs.set("province", params.province)
@@ -449,23 +535,110 @@ export const api = {
     overridePayload?: SubmissionPayload,
     trustLevel?: TrustLevel
   ): Promise<Submission> {
-    const data = await request<{ submission: Submission }>(`/v1/submissions/${id}:approve`, {
-      method: "POST",
-      body: JSON.stringify({
-        review_note: reviewNote,
-        ...(overridePayload ? { override_payload: overridePayload } : {}),
-        ...(trustLevel ? { trust_level: trustLevel } : {}),
-      }),
-    })
+    const data = await request<{ submission: Submission }>(
+      `/v1/submissions/${id}:approve`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          review_note: reviewNote,
+          ...(overridePayload ? { override_payload: overridePayload } : {}),
+          ...(trustLevel ? { trust_level: trustLevel } : {}),
+        }),
+      }
+    )
     return data.submission
   },
 
   async rejectSubmission(id: string, reviewNote: string): Promise<Submission> {
-    const data = await request<{ submission: Submission }>(`/v1/submissions/${id}:reject`, {
-      method: "POST",
-      body: JSON.stringify({ review_note: reviewNote }),
-    })
+    const data = await request<{ submission: Submission }>(
+      `/v1/submissions/${id}:reject`,
+      {
+        method: "POST",
+        body: JSON.stringify({ review_note: reviewNote }),
+      }
+    )
     return data.submission
+  },
+
+  // Personal user checkpoints (authenticated account sync; private to the owner)
+  async listMyCheckpoints(params?: {
+    updatedSince?: string
+    pageSize?: number
+    pageToken?: string
+  }): Promise<{
+    checkpoints: RemoteUserCheckpoint[]
+    next_page_token: string
+    total_count: number
+  }> {
+    const qs = new URLSearchParams()
+    if (params?.updatedSince) qs.set("updated_since", params.updatedSince)
+    if (params?.pageSize) qs.set("page_size", String(params.pageSize))
+    if (params?.pageToken) qs.set("page_token", params.pageToken)
+    const suffix = qs.toString() ? `?${qs.toString()}` : ""
+    const data = await request<{
+      checkpoints?: RemoteUserCheckpoint[]
+      next_page_token?: string
+      total_count?: string | number
+    }>(`/v1/me/checkpoints${suffix}`)
+    return {
+      checkpoints: data.checkpoints ?? [],
+      next_page_token: data.next_page_token ?? "",
+      total_count: Number(data.total_count ?? 0),
+    }
+  },
+
+  async upsertMyCheckpoint(
+    clientId: string,
+    body: Omit<
+      RemoteUserCheckpoint,
+      "id" | "client_id" | "created_at" | "updated_at" | "deleted_at"
+    >
+  ): Promise<RemoteUserCheckpoint> {
+    const data = await request<{ checkpoint: RemoteUserCheckpoint }>(
+      `/v1/me/checkpoints/${encodeURIComponent(clientId)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ client_id: clientId, ...body }),
+      }
+    )
+    return data.checkpoint
+  },
+
+  async deleteMyCheckpoint(clientId: string): Promise<void> {
+    await request(`/v1/me/checkpoints/${encodeURIComponent(clientId)}`, {
+      method: "DELETE",
+    })
+  },
+
+  async syncMyCheckpoints(body: {
+    changed: Array<
+      Omit<
+        RemoteUserCheckpoint,
+        "id" | "created_at" | "updated_at" | "deleted_at"
+      >
+    >
+    deletedClientIds: string[]
+  }): Promise<{
+    checkpoints: RemoteUserCheckpoint[]
+    deleted_client_ids: string[]
+    synced_at: string
+  }> {
+    const data = await request<{
+      checkpoints?: RemoteUserCheckpoint[]
+      deleted_client_ids?: string[]
+      synced_at?: string
+    }>("/v1/me/checkpoints:sync", {
+      method: "POST",
+      body: JSON.stringify({
+        changed: body.changed,
+        deleted_client_ids: body.deletedClientIds,
+      }),
+    })
+    return {
+      checkpoints: data.checkpoints ?? [],
+      deleted_client_ids: data.deleted_client_ids ?? [],
+      synced_at: data.synced_at ?? new Date().toISOString(),
+    }
   },
 
   // Bookmarks (Authenticated USER / APPROVER / ADMIN)
@@ -475,18 +648,25 @@ export const api = {
   },
 
   async addBookmark(checkpointId: string): Promise<void> {
-    await request(`/v1/bookmarks/${encodeURIComponent(checkpointId)}`, { method: "POST" })
+    await request(`/v1/bookmarks/${encodeURIComponent(checkpointId)}`, {
+      method: "POST",
+    })
   },
 
   async removeBookmark(checkpointId: string): Promise<void> {
-    await request(`/v1/bookmarks/${encodeURIComponent(checkpointId)}`, { method: "DELETE" })
+    await request(`/v1/bookmarks/${encodeURIComponent(checkpointId)}`, {
+      method: "DELETE",
+    })
   },
 
   async syncBookmarks(checkpointIds: string[]): Promise<string[]> {
-    const data = await request<{ checkpoint_ids?: string[] }>("/v1/bookmarks:sync", {
-      method: "POST",
-      body: JSON.stringify({ checkpoint_ids: checkpointIds }),
-    })
+    const data = await request<{ checkpoint_ids?: string[] }>(
+      "/v1/bookmarks:sync",
+      {
+        method: "POST",
+        body: JSON.stringify({ checkpoint_ids: checkpointIds }),
+      }
+    )
     return data.checkpoint_ids ?? []
   },
 
@@ -521,8 +701,10 @@ export const api = {
   }): Promise<import("./types").PopularFeedResponse> {
     const qs = new URLSearchParams()
     if (params?.tab) qs.set("tab", params.tab)
-    if (params?.province && params.province !== "ALL") qs.set("province", params.province)
-    if (params?.category && params.category !== "ALL") qs.set("category", params.category)
+    if (params?.province && params.province !== "ALL")
+      qs.set("province", params.province)
+    if (params?.category && params.category !== "ALL")
+      qs.set("category", params.category)
     if (params?.lat !== undefined && params?.lng !== undefined) {
       qs.set("lat", String(params.lat))
       qs.set("lng", String(params.lng))
@@ -532,29 +714,57 @@ export const api = {
     return request(`/v1/popular-feed?${qs.toString()}`)
   },
 
-  async recordPopularView(checkpointId: string): Promise<{ view_count: number; like_count: number; nav_start_count: number }> {
-    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/view`, {
-      method: "POST",
-    })
+  async recordPopularView(checkpointId: string): Promise<{
+    view_count: number
+    like_count: number
+    nav_start_count: number
+  }> {
+    return request(
+      `/v1/popular-feed/${encodeURIComponent(checkpointId)}/view`,
+      {
+        method: "POST",
+      }
+    )
   },
 
-  async recordPopularNavStart(checkpointId: string): Promise<{ view_count: number; like_count: number; nav_start_count: number }> {
-    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/nav-start`, {
-      method: "POST",
-    })
+  async recordPopularNavStart(checkpointId: string): Promise<{
+    view_count: number
+    like_count: number
+    nav_start_count: number
+  }> {
+    return request(
+      `/v1/popular-feed/${encodeURIComponent(checkpointId)}/nav-start`,
+      {
+        method: "POST",
+      }
+    )
   },
 
-  async togglePopularLike(checkpointId: string): Promise<{ liked: boolean; like_count: number }> {
-    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/like`, {
-      method: "POST",
-    })
+  async togglePopularLike(
+    checkpointId: string
+  ): Promise<{ liked: boolean; like_count: number }> {
+    return request(
+      `/v1/popular-feed/${encodeURIComponent(checkpointId)}/like`,
+      {
+        method: "POST",
+      }
+    )
   },
 
-  async getCheckpointRating(checkpointId: string): Promise<import("./types").CheckpointRatingSummary> {
+  async getCheckpointRating(
+    checkpointId: string
+  ): Promise<import("./types").CheckpointRatingSummary> {
     try {
-      return await request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/rating`)
+      return await request(
+        `/v1/popular-feed/${encodeURIComponent(checkpointId)}/rating`
+      )
     } catch {
-      return { average_rating: 0, rating_count: 0, user_rating: 0, user_confirmed: false }
+      return {
+        average_rating: 0,
+        rating_count: 0,
+        user_rating: 0,
+        user_confirmed: false,
+      }
     }
   },
 
@@ -562,17 +772,22 @@ export const api = {
     checkpointId: string,
     score: number
   ): Promise<import("./types").CheckpointRatingSummary> {
-    return request(`/v1/popular-feed/${encodeURIComponent(checkpointId)}/rate`, {
-      method: "POST",
-      body: JSON.stringify({ score }),
-    })
+    return request(
+      `/v1/popular-feed/${encodeURIComponent(checkpointId)}/rate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ score }),
+      }
+    )
   },
 
   async getAutoApproveSetting(): Promise<{ auto_approve: boolean }> {
     return request("/v1/admin/auto-approve")
   },
 
-  async setAutoApproveSetting(autoApprove: boolean): Promise<{ auto_approve: boolean }> {
+  async setAutoApproveSetting(
+    autoApprove: boolean
+  ): Promise<{ auto_approve: boolean }> {
     return request("/v1/admin/auto-approve", {
       method: "POST",
       body: JSON.stringify({ auto_approve: autoApprove }),

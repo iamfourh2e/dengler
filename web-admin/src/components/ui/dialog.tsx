@@ -3,6 +3,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
+import { t, useLocale } from "@/lib/i18n"
 import { X } from "lucide-react"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
@@ -45,6 +46,7 @@ function DialogContent({
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
 }) {
+  const { locale } = useLocale()
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -70,7 +72,7 @@ function DialogContent({
               }
             >
               <X className="size-4" strokeWidth={2} />
-              <span className="sr-only">Close</span>
+              <span className="sr-only">{t(locale, "uiClose")}</span>
             </DialogPrimitive.Close>
           )}
         </DialogPrimitive.Popup>
@@ -97,6 +99,7 @@ function DialogFooter({
 }: React.ComponentProps<"div"> & {
   showCloseButton?: boolean
 }) {
+  const { locale } = useLocale()
   return (
     <div
       data-slot="dialog-footer"
@@ -109,7 +112,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close render={<Button variant="outline" />}>
-          Close
+          {t(locale, "uiClose")}
         </DialogPrimitive.Close>
       )}
     </div>

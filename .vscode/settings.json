@@ -1,0 +1,66 @@
+{
+  // Editor hygiene
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"
+  },
+  "files.trimTrailingWhitespace": true,
+  "files.insertFinalNewline": true,
+  "files.trimFinalNewlines": true,
+  "[markdown]": {
+    "files.trimTrailingWhitespace": false
+  },
+
+  // Web admin (React + TypeScript + Vite)
+  "[typescript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "[typescriptreact]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.quickSuggestions": { "strings": "on" }
+  },
+  "[javascript]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "[javascriptreact]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "editor.quickSuggestions": { "strings": "on" }
+  },
+  "[css]": {
+    "editor.defaultFormatter": "esbenp.prettier-vscode"
+  },
+  "prettier.requireConfig": true,
+  "eslint.useFlatConfig": true,
+  "eslint.workingDirectories": ["web-admin"],
+  "typescript.tsdk": "web-admin/node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "typescript.preferences.importModuleSpecifier": "non-relative",
+  "typescript.updateImportsOnFileMove.enabled": "always",
+
+  // Tailwind CSS v4
+  "tailwindCSS.experimental.configFile": {
+    "web-admin/src/index.css": "web-admin/src/**"
+  },
+  "tailwindCSS.classFunctions": ["cn", "cva"],
+  "css.lint.unknownAtRules": "ignore",
+
+  // Go backend
+  "[go]": {
+    "editor.defaultFormatter": "golang.go",
+    "editor.insertSpaces": false,
+    "editor.tabSize": 4
+  },
+  "go.testFlags": ["-race"],
+
+  // Files
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "backend/tmp": true
+  },
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/dist/**": true,
+    "backend/tmp/**": true
+  }
+}

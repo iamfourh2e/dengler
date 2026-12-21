@@ -11,9 +11,9 @@ import {
 } from "lucide-react"
 import { api } from "@/api/client"
 import { queryKeys, useMe, useSubmissions } from "@/api/queries"
-import { formatEnumLabel } from "@/api/types"
+import { enumLabel } from "@/lib/labels"
 import { signOutFirebase } from "@/lib/firebase"
-import { useLocale } from "@/lib/i18n"
+import { t, useLocale } from "@/lib/i18n"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -23,8 +23,10 @@ export function AdminLayout() {
   const qc = useQueryClient()
   const { locale, toggleLocale } = useLocale()
   const isKm = locale === "km"
+  const uiLang = isKm ? t(locale, "langKhmer") : t(locale, "langEnglish")
   const { data: me, isLoading } = useMe()
-  const isAuthorized = me && (me.role === "USER_ROLE_ADMIN" || me.role === "USER_ROLE_APPROVER")
+  const isAuthorized =
+    me && (me.role === "USER_ROLE_ADMIN" || me.role === "USER_ROLE_APPROVER")
   const { data: subs } = useSubmissions(
     { status: "SUBMISSION_STATUS_PENDING", pageSize: 1 },
     Boolean(isAuthorized)
@@ -39,7 +41,7 @@ export function AdminLayout() {
   if (isLoading) {
     return (
       <div className="flex h-dvh items-center justify-center pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-sm text-muted-foreground">
-        Checking session...
+        {t(locale, "adminCheckingSession")}
       </div>
     )
   }
@@ -47,16 +49,18 @@ export function AdminLayout() {
   if (!isAuthorized) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-4 p-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center">
-        <h2 className="text-lg font-semibold">Authorized Reviewer or Admin Required</h2>
+        <h2 className="text-lg font-semibold">
+          {t(locale, "adminAuthRequired")}
+        </h2>
         <p className="max-w-sm text-sm text-muted-foreground">
-          Please sign in with an <code>APPROVER</code> or <code>ADMIN</code> account to access the Dengler operations console.
+          {t(locale, "adminAuthRequiredDesc")}
         </p>
         <div className="flex gap-2">
           <Link to="/login">
-            <Button>Sign In</Button>
+            <Button>{t(locale, "signIn")}</Button>
           </Link>
           <Link to="/">
-            <Button variant="outline">Back to Map</Button>
+            <Button variant="outline">{t(locale, "backToMap")}</Button>
           </Link>
         </div>
       </div>
@@ -67,7 +71,7 @@ export function AdminLayout() {
 
   return (
     <div className="grid min-h-dvh grid-cols-1 bg-background md:grid-cols-[240px_1fr] lg:grid-cols-[260px_1fr]">
-      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))] md:pr-4">
+      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pr-4 md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))]">
         <div className="flex items-center justify-between gap-2.5 px-1 py-1 md:px-2">
           <div className="flex items-center gap-2.5">
             <img
@@ -76,9 +80,11 @@ export function AdminLayout() {
               className="size-8 shrink-0 rounded-xl shadow-sm md:size-9"
             />
             <div>
-              <p className="text-sm font-semibold">Dengler Admin</p>
+              <p className="text-sm font-semibold">
+                {t(locale, "denglerAdmin")}
+              </p>
               <p className="text-xs text-muted-foreground">
-                {isKm ? "គ្រប់គ្រងសុវត្ថិភាព" : "Safety Operations"}
+                {t(locale, "safetyOperations")}
               </p>
             </div>
           </div>
@@ -91,11 +97,11 @@ export function AdminLayout() {
               onClick={toggleLocale}
             >
               <Globe className="mr-1 size-3.5" />
-              {isKm ? "EN" : "ខ្មែរ"}
+              {isKm ? t(locale, "langCodeEn") : t(locale, "langCodeKm")}
             </Button>
             <Button variant="outline" size="sm" onClick={handleLogout}>
               <LogOut className="mr-1 size-3.5" />
-              {isKm ? "ចាកចេញ" : "Sign Out"}
+              {t(locale, "signOut")}
             </Button>
           </div>
         </div>
@@ -109,10 +115,13 @@ export function AdminLayout() {
           >
             <span className="flex items-center gap-2">
               <CheckSquare className="size-4" />
-              {isKm ? "ជួរត្រួតពិនិត្យ" : "Approval Queue"}
+              {t(locale, "approvalQueue")}
             </span>
             {pendingCount > 0 && (
-              <Badge variant="destructive" className="min-h-5 min-w-5 justify-center px-1.5 text-[11px]">
+              <Badge
+                variant="destructive"
+                className="min-h-5 min-w-5 justify-center px-1.5 text-[11px]"
+              >
                 {pendingCount}
               </Badge>
             )}
@@ -123,7 +132,7 @@ export function AdminLayout() {
             className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
           >
             <MapPin className="size-4" />
-            {isKm ? "ចំណុចទីតាំង" : "Checkpoints"}
+            {t(locale, "navCheckpoints")}
           </Link>
 
           <Link
@@ -131,7 +140,7 @@ export function AdminLayout() {
             className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
           >
             <ShieldAlert className="size-4" />
-            {isKm ? "តំបន់សុវត្ថិភាព" : "Safety Zones"}
+            {t(locale, "navSafetyZones")}
           </Link>
 
           {me?.role === "USER_ROLE_ADMIN" && (
@@ -140,7 +149,7 @@ export function AdminLayout() {
               className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs font-medium transition hover:bg-muted sm:text-sm [&.active]:bg-primary [&.active]:text-primary-foreground"
             >
               <Users className="size-4" />
-              {isKm ? "អ្នកប្រើប្រាស់" : "Users"}
+              {t(locale, "navUsers")}
             </Link>
           )}
 
@@ -151,7 +160,7 @@ export function AdminLayout() {
             className="flex shrink-0 items-center gap-2 rounded-2xl px-3 py-2 text-xs text-muted-foreground transition hover:bg-muted hover:text-foreground sm:text-sm"
           >
             <MapIcon className="size-4" />
-            {isKm ? "ផែនទីសាធារណៈ" : "Public Explorer Map"}
+            {t(locale, "publicExplorerMap")}
           </Link>
 
           <button
@@ -161,10 +170,10 @@ export function AdminLayout() {
           >
             <span className="flex items-center gap-2">
               <Globe className="size-4" />
-              {isKm ? "ភាសា: ខ្មែរ" : "Language: English"}
+              {t(locale, "languageLabel")}: {uiLang}
             </span>
             <Badge variant="outline" className="text-[10.5px]">
-              {isKm ? "EN" : "ខ្មែរ"}
+              {isKm ? t(locale, "langCodeEn") : t(locale, "langCodeKm")}
             </Badge>
           </button>
         </nav>
@@ -174,17 +183,22 @@ export function AdminLayout() {
             <p className="truncate text-sm font-medium">{me.display_name}</p>
             <p className="truncate text-xs text-muted-foreground">{me.email}</p>
             <Badge variant="secondary" className="mt-1.5 text-[11px]">
-              {formatEnumLabel(me.role)}
+              {enumLabel(me.role, locale)}
             </Badge>
           </div>
-          <Button variant="outline" size="sm" className="w-full" onClick={handleLogout}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={handleLogout}
+          >
             <LogOut className="mr-1.5 size-3.5" />
-            {isKm ? "ចាកចេញ" : "Sign Out"}
+            {t(locale, "signOut")}
           </Button>
         </div>
       </aside>
 
-      <main className="min-w-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pt-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] md:p-6 md:pt-[max(1.5rem,env(safe-area-inset-top))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))] md:pr-[max(1.5rem,env(safe-area-inset-right))]">
+      <main className="min-w-0 pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pt-4 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] md:p-6 md:pt-[max(1.5rem,env(safe-area-inset-top))] md:pr-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <Outlet />
       </main>
     </div>

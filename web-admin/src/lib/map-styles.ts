@@ -107,7 +107,8 @@ export const MAP_STYLES: MapStyleOption[] = [
 export const TERRAIN_DEM_URL =
   "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 
-export const GLYPHS_URL = "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
+export const GLYPHS_URL =
+  "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
 
 export function isLightMapStyle(style: MapStyleId): boolean {
   return style === "osm" || style === "google_terrain" || style === "opentopo"

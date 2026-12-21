@@ -48,6 +48,11 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+@theme {
+    --breakpoint-xs: 30rem;
+    --breakpoint-3xl: 120rem;
+}
+
 :root {
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
@@ -271,4 +276,41 @@
 }
 .dengler-eq-bar-3 {
   animation: dengler-eq-bar 0.75s ease-in-out 0.4s infinite;
+}
+
+
+
+/* ============================================
+ Hide scrollbar for Chrome, Safari and Edge
+   ============================================ */
+
+::-webkit-scrollbar {
+  @apply w-0 transition-all duration-300 ease-in-out;
+}
+
+/* Show only on hover */
+:hover::-webkit-scrollbar {
+  @apply w-0.75;
+}
+
+::-webkit-scrollbar-track {
+  @apply bg-transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  @apply bg-(--color-base-100) rounded-full transition-all duration-200 ease-in-out;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  @apply bg-(--color-primary);
+}
+
+/* Firefox - completely hidden until hover */
+* {
+  scrollbar-width: none;
+}
+
+*:hover {
+  scrollbar-width: none;
+  scrollbar-color: var(--color-primary) transparent;
 }

@@ -1,4 +1,5 @@
 import type { GeoPoint, Locale, SafetyLevel, SafetyZone } from "@/api/types"
+import { t } from "@/lib/i18n"
 
 const EARTH_RADIUS_KM = 6371
 
@@ -20,10 +21,10 @@ export function formatDistanceKm(km: number, locale: Locale = "en"): string {
   if (!Number.isFinite(km) || km < 0) return ""
   if (km < 1) {
     const meters = Math.round(km * 1000)
-    return locale === "km" ? `${meters} ម៉ែត្រ` : `${meters} m`
+    return t(locale, "distMeters", { meters })
   }
   const formatted = km < 10 ? km.toFixed(1) : Math.round(km).toString()
-  return locale === "km" ? `${formatted} គ.ម` : `${formatted} km`
+  return t(locale, "distKm", { formatted })
 }
 
 /** Pure client-side point-in-circle check for offline safety zone alerts. */
@@ -54,29 +55,35 @@ function safetySeverityRank(level: SafetyLevel): number {
 }
 
 /** Returns all active/pending safety zones containing `pt`, ordered most severe first. */
-export function findContainingSafetyZones(pt: GeoPoint, zones: SafetyZone[]): SafetyZone[] {
+export function findContainingSafetyZones(
+  pt: GeoPoint,
+  zones: SafetyZone[]
+): SafetyZone[] {
   return zones
     .filter((z) => isPointInSafetyZone(pt, z))
     .sort((a, b) => safetySeverityRank(b.level) - safetySeverityRank(a.level))
 }
 
 /** Formats an ISO sync timestamp into a compact relative age string (EN / KM). */
-export function formatRelativeSyncTime(iso: string | undefined, locale: Locale = "en"): string {
-  if (!iso) return locale === "km" ? "មិនទាន់ធ្វើសមកាលកម្ម" : "never"
+export function formatRelativeSyncTime(
+  iso: string | undefined,
+  locale: Locale = "en"
+): string {
+  if (!iso) return t(locale, "syncNever")
   const ts = Date.parse(iso)
-  if (Number.isNaN(ts)) return locale === "km" ? "ថ្មីៗនេះ" : "recently"
+  if (Number.isNaN(ts)) return t(locale, "syncRecently")
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000))
   if (diffSec < 60) {
-    return locale === "km" ? "អម្បាញ់មិញ" : "just now"
+    return t(locale, "syncJustNow")
   }
   const diffMin = Math.floor(diffSec / 60)
   if (diffMin < 60) {
-    return locale === "km" ? `${diffMin} នាទីមុន` : `${diffMin}m ago`
+    return t(locale, "syncMinAgo", { n: diffMin })
   }
   const diffHr = Math.floor(diffMin / 60)
   if (diffHr < 24) {
-    return locale === "km" ? `${diffHr} ម៉ោងមុន` : `${diffHr}h ago`
+    return t(locale, "syncHourAgo", { n: diffHr })
   }
   const diffDays = Math.floor(diffHr / 24)
-  return locale === "km" ? `${diffDays} ថ្ងៃមុន` : `${diffDays}d ago`
+  return t(locale, "syncDayAgo", { n: diffDays })
 }
