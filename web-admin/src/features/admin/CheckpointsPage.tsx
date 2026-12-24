@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Loader2,
+  MapPin,
   Pencil,
   Plus,
   Search,
@@ -38,6 +40,7 @@ import { CambodiaMap } from "@/components/CambodiaMap"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { parseLocationInput } from "@/lib/geo"
 import { t, useLocale, type TranslationKey } from "@/lib/i18n"
 import {
   ACCESS_TYPE_OPTIONS,
@@ -205,6 +208,9 @@ export function CheckpointsPage() {
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [locationPaste, setLocationPaste] = useState("")
+  const [resolvingLocation, setResolvingLocation] = useState(false)
+  const [locationPasteError, setLocationPasteError] = useState<string | null>(null)
 
   // New emergency contact inline inputs
   const [newContactLabel, setNewContactLabel] = useState("")
@@ -223,6 +229,8 @@ export function CheckpointsPage() {
     setEditingId(null)
     setForm(EMPTY_FORM)
     setFormError(null)
+    setLocationPaste("")
+    setLocationPasteError(null)
     setDialogOpen(true)
   }
 
@@ -230,7 +238,46 @@ export function CheckpointsPage() {
     setEditingId(cp.id)
     setForm(formFromCheckpoint(cp))
     setFormError(null)
+    setLocationPaste("")
+    setLocationPasteError(null)
     setDialogOpen(true)
+  }
+
+  const handleApplyLocationInput = async (rawOverride?: string) => {
+    const raw = (rawOverride ?? locationPaste).trim()
+    if (!raw) return
+    setLocationPasteError(null)
+
+    const localPt = parseLocationInput(raw)
+    if (localPt) {
+      setForm((f) => ({ ...f, point: localPt }))
+      return
+    }
+
+    if (/^https?:\/\//i.test(raw)) {
+      setResolvingLocation(true)
+      try {
+        const res = await api.resolveMapLocation(raw)
+        setForm((f) => ({ ...f, point: { lat: res.lat, lng: res.lng } }))
+      } catch (err) {
+        setLocationPasteError(
+          err instanceof Error
+            ? err.message
+            : locale === "km"
+              ? "មិនអាចទាញយកទីតាំងពីតំណនេះបានទេ"
+              : "Could not resolve coordinates from this link",
+        )
+      } finally {
+        setResolvingLocation(false)
+      }
+      return
+    }
+
+    setLocationPasteError(
+      locale === "km"
+        ? "សូមបញ្ចូលតំណ Google Maps ឬកូអរដោណេ (ឧ. 11.52856, 104.81327)"
+        : "Enter a Google Maps share link or lat, lng (e.g. 11.52856, 104.81327)",
+    )
   }
 
   const toggleAccess = (val: AccessType) => {
@@ -768,6 +815,59 @@ export function CheckpointsPage() {
                   </Select>
                 </div>
               </div>
+
+              {isAdmin && (
+                <div className="space-y-1.5">
+                  <Label>
+                    {locale === "km"
+                      ? "បិទភ្ជាប់តំណ Google Maps ឬកូអរដោណេ (Lat, Lng)"
+                      : "Paste Google Maps Share Link or Lat, Lng"}
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={locationPaste}
+                      onChange={(e) => {
+                        setLocationPaste(e.target.value)
+                        if (locationPasteError) setLocationPasteError(null)
+                      }}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData.getData("text").trim()
+                        if (pasted) {
+                          setLocationPaste(pasted)
+                          e.preventDefault()
+                          void handleApplyLocationInput(pasted)
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault()
+                          void handleApplyLocationInput()
+                        }
+                      }}
+                      placeholder="https://maps.app.goo.gl/... or 11.52856, 104.81327"
+                      className="flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={resolvingLocation || !locationPaste.trim()}
+                      onClick={() => void handleApplyLocationInput()}
+                      className="shrink-0"
+                    >
+                      {resolvingLocation ? (
+                        <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                      ) : (
+                        <MapPin className="mr-1.5 size-3.5" />
+                      )}
+                      {locale === "km" ? "កំណត់ទីតាំង" : "Pin"}
+                    </Button>
+                  </div>
+                  {locationPasteError && (
+                    <p className="text-xs text-destructive">{locationPasteError}</p>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-1.5">
                 <Label>

@@ -103,6 +103,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.body instanceof FormData
         ? {}
         : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   })
@@ -230,24 +231,8 @@ export const api = {
     return authRequest("/v1/auth/login", { email, password })
   },
 
-<<<<<<< HEAD
   async register(email: string, password: string, displayName?: string): Promise<{ user: UserProfile }> {
     return authRequest("/v1/auth/register", { email, password, display_name: displayName ?? "" })
-=======
-  async register(
-    email: string,
-    password: string,
-    displayName?: string
-  ): Promise<{ user: UserProfile }> {
-    return request<{ user: UserProfile }>("/v1/auth/register", {
-      method: "POST",
-      body: JSON.stringify({
-        email,
-        password,
-        display_name: displayName ?? "",
-      }),
-    })
->>>>>>> main
   },
 
   async guestSignIn(displayName?: string): Promise<{ user: UserProfile }> {
@@ -279,23 +264,15 @@ export const api = {
   },
 
   async logout(): Promise<void> {
-<<<<<<< HEAD
     try {
       await request("/v1/auth/logout", { method: "POST", body: JSON.stringify({}) })
     } finally {
       setStoredAccessToken("")
     }
-=======
-    await request("/v1/auth/logout", {
-      method: "POST",
-      body: JSON.stringify({}),
-    })
->>>>>>> main
   },
 
   async getMe(): Promise<UserProfile | null> {
     try {
-<<<<<<< HEAD
       const res = await request<{ user: UserProfile }>("/v1/auth/me")
       return res.user
     } catch (err) {
@@ -303,14 +280,6 @@ export const api = {
         setStoredAccessToken("")
       }
       // 401 = not signed in; network errors (backend offline) also return null silently
-=======
-      const res = await request<{ user?: UserProfile | null }>(
-        "/v1/auth/session"
-      )
-      return res.user ?? null
-    } catch {
-      // Network errors (backend offline) return null silently
->>>>>>> main
       return null
     }
   },
@@ -853,5 +822,13 @@ export const api = {
     title?: string
   }> {
     return request(`/v1/social/resolve?url=${encodeURIComponent(url)}`)
+  },
+
+  async resolveMapLocation(url: string): Promise<{
+    resolved_url: string
+    lat: number
+    lng: number
+  }> {
+    return request(`/v1/maps/resolve?url=${encodeURIComponent(url)}`)
   },
 }
