@@ -83,7 +83,10 @@ type AuthApiResponse = {
   access_token?: string
 }
 
-async function authRequest(path: string, body: unknown): Promise<{ user: UserProfile }> {
+async function authRequest(
+  path: string,
+  body: unknown
+): Promise<{ user: UserProfile }> {
   const res = await request<AuthApiResponse>(path, {
     method: "POST",
     body: JSON.stringify(body),
@@ -231,8 +234,16 @@ export const api = {
     return authRequest("/v1/auth/login", { email, password })
   },
 
-  async register(email: string, password: string, displayName?: string): Promise<{ user: UserProfile }> {
-    return authRequest("/v1/auth/register", { email, password, display_name: displayName ?? "" })
+  async register(
+    email: string,
+    password: string,
+    displayName?: string
+  ): Promise<{ user: UserProfile }> {
+    return authRequest("/v1/auth/register", {
+      email,
+      password,
+      display_name: displayName ?? "",
+    })
   },
 
   async guestSignIn(displayName?: string): Promise<{ user: UserProfile }> {
@@ -265,7 +276,10 @@ export const api = {
 
   async logout(): Promise<void> {
     try {
-      await request("/v1/auth/logout", { method: "POST", body: JSON.stringify({}) })
+      await request("/v1/auth/logout", {
+        method: "POST",
+        body: JSON.stringify({}),
+      })
     } finally {
       setStoredAccessToken("")
     }

@@ -182,6 +182,7 @@ import { SignalCoverageBadge } from "@/components/catalog/SignalCoverageBadge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import {
   Dialog,
   DialogContent,
@@ -5992,7 +5993,7 @@ export function ExplorerPage() {
       </div>
 
       {/* Public Suggest / Report Dialog (Maker-Checker Submission) */}
-      <Dialog
+      <ResponsiveModal
         open={suggestOpen}
         onOpenChange={(open) => {
           setSuggestOpen(open)
@@ -6001,700 +6002,26 @@ export function ExplorerPage() {
             setSubmitForMyCheckpointId(null)
           }
         }}
-      >
-        <DialogContent
-          className={`flex flex-col gap-0 overflow-hidden p-0 ${
-            subMapExpanded
-              ? "h-dvh max-h-dvh w-screen max-w-none rounded-none border-0 sm:max-w-none"
-              : "max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top)+env(safe-area-inset-bottom)+1rem))] w-[calc(100%-0.75rem)] sm:max-w-4xl"
-          }`}
-        >
-          <DialogHeader
-            className={`shrink-0 border-b border-border/70 bg-background/95 px-4 pr-12 backdrop-blur-md sm:px-6 ${
-              subMapExpanded ? "py-2" : "py-3"
-            }`}
-          >
-            <DialogTitle className="text-[15px] leading-snug sm:text-lg">
-              {subMapExpanded
-                ? t(locale, "pickExactLocation")
-                : t(locale, "suggestTitle")}
-            </DialogTitle>
-            {!subMapExpanded && (
-              <DialogDescription className="text-[11.5px] leading-relaxed sm:text-xs">
-                {t(locale, "suggestDesc")}
-              </DialogDescription>
-            )}
-          </DialogHeader>
-
-          <div
-            className={`min-h-0 flex-1 ${
-              subMapExpanded
-                ? "flex flex-col overflow-hidden p-2.5 sm:p-4"
-                : "overflow-y-auto px-4 py-3.5 sm:px-6 sm:py-4"
-            }`}
-          >
-            <div
-              className={
-                subMapExpanded
-                  ? "flex min-h-0 flex-1 flex-col"
-                  : "grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5"
-              }
-            >
-              {/* Left Column: Details Form */}
-              <div className={subMapExpanded ? "hidden" : "space-y-3"}>
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <Label className="block truncate text-xs leading-normal font-medium">
-                      {t(locale, "requestType")}
-                    </Label>
-                    <Select
-                      value={subType}
-                      onValueChange={(v) =>
-                        v && setSubType(v as SubmissionType)
-                      }
-                    >
-                      <SelectTrigger className="w-full text-xs sm:text-sm">
-                        <SelectValue>
-                          {subType === "SUBMISSION_TYPE_NEW_CHECKPOINT"
-                            ? t(locale, "newCheckpoint")
-                            : subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT"
-                              ? t(locale, "updateCheckpointSafety")
-                              : t(locale, "newSafetyZone")}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">
-                          {t(locale, "newCheckpoint")}
-                        </SelectItem>
-                        <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">
-                          {t(locale, "updateCheckpointSafety")}
-                        </SelectItem>
-                        <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">
-                          {t(locale, "newSafetyZone")}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <Label className="block truncate text-xs leading-normal font-medium">
-                      {t(locale, "province")}
-                    </Label>
-                    <Select
-                      value={subProvince}
-                      onValueChange={(v) => v && setSubProvince(v as Province)}
-                    >
-                      <SelectTrigger className="w-full text-xs sm:text-sm">
-                        <SelectValue>
-                          {(() => {
-                            return provinceLabel(subProvince, locale)
-                          })()}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {PROVINCES.map((p) => (
-                          <SelectItem key={p.value} value={p.value}>
-                            {provinceLabel(p.value, locale)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <Label className="block truncate text-xs leading-normal font-medium">
-                      {t(locale, "placeNameEn")}
-                    </Label>
-                    <Input
-                      className="text-base sm:text-sm"
-                      value={subNameEn}
-                      onChange={(e) => setSubNameEn(e.target.value)}
-                      placeholder={t(locale, "placeNameEnPlaceholder")}
-                    />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <Label className="block truncate text-xs leading-normal font-medium">
-                      {t(locale, "placeNameKm")}
-                    </Label>
-                    <Input
-                      className="text-base sm:text-sm"
-                      value={subNameKm}
-                      onChange={(e) => setSubNameKm(e.target.value)}
-                      placeholder={t(locale, "placeNameKmPlaceholder")}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <Label className="block truncate text-xs leading-normal font-medium">
-                      {t(locale, "safetyLevel")}
-                    </Label>
-                    <Select
-                      value={subSafety}
-                      onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}
-                    >
-                      <SelectTrigger className="w-full text-xs sm:text-sm">
-                        <SelectValue>
-                          {subSafety === "SAFETY_LEVEL_SAFE"
-                            ? t(locale, "safe")
-                            : subSafety === "SAFETY_LEVEL_CAUTION"
-                              ? t(locale, "caution")
-                              : t(locale, "restrictedDanger")}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="SAFETY_LEVEL_SAFE">
-                          {t(locale, "safe")}
-                        </SelectItem>
-                        <SelectItem value="SAFETY_LEVEL_CAUTION">
-                          {t(locale, "caution")}
-                        </SelectItem>
-                        <SelectItem value="SAFETY_LEVEL_RESTRICTED">
-                          {t(locale, "restrictedDanger")}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? (
-                    <div className="space-y-1.5">
-                      <Label>{t(locale, "zoneRadiusMeters")}</Label>
-                      <Input
-                        type="number"
-                        min={10}
-                        max={50000}
-                        value={subRadius}
-                        onChange={(e) => setSubRadius(e.target.value)}
-                      />
-                    </div>
-                  ) : (
-                    <div className="min-w-0 space-y-1">
-                      <Label className="block truncate text-xs leading-normal font-medium">
-                        {t(locale, "category")}
-                      </Label>
-                      <Select
-                        value={subCategory}
-                        onValueChange={(v) =>
-                          v && setSubCategory(v as CheckpointCategory)
-                        }
-                      >
-                        <SelectTrigger className="w-full text-xs sm:text-sm">
-                          <SelectValue>
-                            <span className="inline-flex items-center gap-2">
-                              <CategoryPinIcon
-                                category={subCategory}
-                                size={16}
-                              />
-                              {categoryLabel(subCategory, locale)}
-                            </span>
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {CATEGORIES.map((c) => (
-                            <SelectItem key={c.value} value={c.value}>
-                              <span className="inline-flex items-center gap-2">
-                                <CategoryPinIcon category={c.value} size={16} />
-                                {categoryLabel(c.value, locale)}
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-                  <div className="space-y-1">
-                    <Label className="text-xs font-medium">
-                      {t(locale, "safetySummaryLabel")}
-                    </Label>
-                    <Textarea
-                      className="text-base sm:text-sm"
-                      value={subSummary}
-                      onChange={(e) => setSubSummary(e.target.value)}
-                      placeholder={t(locale, "safetySummaryPlaceholder")}
-                      rows={2}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs font-medium">
-                      {t(locale, "fieldNotesTravelTips")}
-                    </Label>
-                    <Textarea
-                      className="text-base sm:text-sm"
-                      value={subNotes}
-                      onChange={(e) => setSubNotes(e.target.value)}
-                      placeholder={t(locale, "fieldNotesTravelTipsPlaceholder")}
-                      rows={2}
-                    />
-                  </div>
-                </div>
-
-                {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
-                  <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-muted/20 p-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">
-                        {t(locale, "access")}
-                      </Label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ACCESS_TYPE_OPTIONS.map((opt) => {
-                          const active = subAccessTypes.includes(opt.value)
-                          return (
-                            <Button
-                              key={opt.value}
-                              type="button"
-                              size="sm"
-                              variant={active ? "default" : "outline"}
-                              className="h-7 rounded-full px-2.5 text-[11px]"
-                              onClick={() =>
-                                setSubAccessTypes((prev) =>
-                                  prev.includes(opt.value)
-                                    ? prev.filter((x) => x !== opt.value)
-                                    : [...prev, opt.value]
-                                )
-                              }
-                            >
-                              {t(locale, opt.key)}
-                            </Button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">
-                        {t(locale, "facilities")}
-                      </Label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {FACILITY_OPTIONS.map((opt) => {
-                          const active = subFacilities.includes(opt.value)
-                          return (
-                            <Button
-                              key={opt.value}
-                              type="button"
-                              size="sm"
-                              variant={active ? "default" : "outline"}
-                              className="h-7 rounded-full px-2.5 text-[11px]"
-                              onClick={() =>
-                                setSubFacilities((prev) =>
-                                  prev.includes(opt.value)
-                                    ? prev.filter((x) => x !== opt.value)
-                                    : [...prev, opt.value]
-                                )
-                              }
-                            >
-                              {t(locale, opt.key)}
-                            </Button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
-                  <SignalCoveragePicker
-                    value={subSignal}
-                    onChange={setSubSignal}
-                    locale={locale}
-                  />
-                )}
-
-                <div className="space-y-2 rounded-2xl border p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2 text-xs leading-relaxed">
-                      <Upload className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0">
-                        {subUploading
-                          ? t(locale, "uploadingPhotos")
-                          : `${t(locale, "attachPhotoEvidence")} (${subPhotos.length}/4, ${t(locale, "max5MbEach")})`}
-                      </span>
-                    </div>
-                    <label
-                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
-                        subUploading || subPhotos.length >= 4
-                          ? "pointer-events-none opacity-50"
-                          : ""
-                      }`}
-                    >
-                      <ImagePlus className="size-3.5" />
-                      <span>{t(locale, "choose")}</span>
-                      <input
-                        type="file"
-                        multiple
-                        accept="image/jpeg,image/png,image/webp"
-                        disabled={subUploading || subPhotos.length >= 4}
-                        className="hidden"
-                        onChange={async (e) => {
-                          const files = Array.from(e.target.files ?? []).slice(
-                            0,
-                            4 - subPhotos.length
-                          )
-                          if (files.length === 0) return
-                          setSubUploading(true)
-                          try {
-                            const uploaded: string[] = []
-                            for (const file of files) {
-                              const res = await api.uploadPublicMedia(file)
-                              uploaded.push(res.url)
-                            }
-                            setSubPhotos((prev) => [...prev, ...uploaded])
-                          } catch (err) {
-                            setSubFeedback(
-                              err instanceof Error
-                                ? err.message
-                                : t(locale, "photoUploadFailed")
-                            )
-                          } finally {
-                            setSubUploading(false)
-                            e.target.value = ""
-                          }
-                        }}
-                      />
-                    </label>
-                  </div>
-                  {subPhotos.length > 0 && (
-                    <div className="grid grid-cols-4 gap-2 pt-1">
-                      {subPhotos.map((url, idx) => (
-                        <div
-                          key={idx}
-                          className="relative overflow-hidden rounded-xl border"
-                        >
-                          <img
-                            src={
-                              url.startsWith("http") ? url : `${API_BASE}${url}`
-                            }
-                            alt=""
-                            className="h-16 w-full object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSubPhotos((prev) =>
-                                prev.filter((_, i) => i !== idx)
-                              )
-                            }
-                            className="absolute top-1 right-1 rounded-full bg-black/60 p-0.5 text-white"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2 rounded-2xl border bg-muted/30 p-3">
-                  <Label className="text-xs font-medium">
-                    {t(locale, "socialLinksOptional")}
-                  </Label>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    {(
-                      [
-                        {
-                          platform: "facebook" as const,
-                          value: subFacebookUrl,
-                          placeholder: t(locale, "facebookLinkPlaceholder"),
-                        },
-                        {
-                          platform: "youtube" as const,
-                          value: subYoutubeUrl,
-                          placeholder: t(locale, "youtubeLinkPlaceholder"),
-                        },
-                        {
-                          platform: "tiktok" as const,
-                          value: subTiktokUrl,
-                          placeholder: t(locale, "tiktokLinkPlaceholder"),
-                        },
-                      ] as const
-                    ).map((item) => {
-                      const st = socialCheckStatus[item.platform]
-                      return (
-                        <div key={item.platform} className="min-w-0 space-y-1">
-                          <Input
-                            value={item.value}
-                            onChange={(e) =>
-                              handleSocialChange(item.platform, e.target.value)
-                            }
-                            onPaste={(e) => handleSocialPaste(item.platform, e)}
-                            onBlur={(e) => {
-                              if (e.target.value.trim() && st.state !== "ok") {
-                                void runSocialReelsVerification(
-                                  item.platform,
-                                  e.target.value
-                                )
-                              }
-                            }}
-                            placeholder={item.placeholder}
-                            aria-invalid={st.state === "error"}
-                            className={`h-8 text-base sm:text-xs ${
-                              st.state === "ok"
-                                ? "border-emerald-500/60 focus-visible:ring-emerald-500/30"
-                                : st.state === "error"
-                                  ? "border-destructive focus-visible:ring-destructive/30"
-                                  : ""
-                            }`}
-                          />
-                          {st.state === "checking" && (
-                            <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
-                              <RefreshCw className="size-2.5 animate-spin" />
-                              <span>{t(locale, "socialCheckingReels")}</span>
-                            </p>
-                          )}
-                          {st.state === "ok" && (
-                            <p className="flex items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
-                              <Check className="size-2.5" />
-                              <span>{t(locale, "socialReadyReels")}</span>
-                            </p>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                  <div className="pt-1">
-                    <KhmerSongPicker
-                      value={subTrailerSong}
-                      onChange={setSubTrailerSong}
-                      locale={locale}
-                      onError={(msg) => setSubFeedback(msg)}
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-                    <div className="min-w-0 space-y-1">
-                      <Label className="text-xs leading-normal font-medium">
-                        {t(locale, "yourNameOptional")}
-                      </Label>
-                      <Input
-                        className="text-base sm:text-sm"
-                        value={subSubmitterName}
-                        onChange={(e) => setSubSubmitterName(e.target.value)}
-                        placeholder={t(locale, "submitterNamePlaceholder")}
-                      />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <Label className="text-xs leading-normal font-medium">
-                        {t(locale, "phoneEmailOptional")}
-                      </Label>
-                      <Input
-                        className="text-base sm:text-sm"
-                        value={subSubmitterContact}
-                        onChange={(e) => setSubSubmitterContact(e.target.value)}
-                        placeholder={t(locale, "submitterContactPlaceholder")}
-                      />
-                    </div>
-                  </div>
-                  {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
-                    <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-muted-foreground select-none">
-                      <input
-                        type="checkbox"
-                        checked={subShowContactPublic}
-                        onChange={(e) =>
-                          setSubShowContactPublic(e.target.checked)
-                        }
-                        className="size-3.5 rounded border-border accent-emerald-600"
-                      />
-                      <span>{t(locale, "showContactPublic")}</span>
-                    </label>
-                  )}
-                </div>
-              </div>
-
-              {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng (shown first on mobile) */}
-              <div
-                className={`order-first flex flex-col lg:order-last ${
-                  subMapExpanded
-                    ? "min-h-0 flex-1 space-y-2"
-                    : "space-y-2 lg:space-y-2.5"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label className="text-xs font-semibold sm:text-sm">
-                    {t(locale, "pickExactLocation")}
-                  </Label>
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        if (!navigator.geolocation) return
-                        const applyPos = (pos: GeolocationPosition) => {
-                          const pt = {
-                            lat: Number(pos.coords.latitude.toFixed(6)),
-                            lng: Number(pos.coords.longitude.toFixed(6)),
-                          }
-                          handleSubMapPick(pt)
-                          setSubMapFocus({ ...pt, zoom: 17 })
-                        }
-                        navigator.geolocation.getCurrentPosition(
-                          applyPos,
-                          () => {
-                            navigator.geolocation.getCurrentPosition(
-                              applyPos,
-                              () => setSubFeedback(t(locale, "gpsError")),
-                              {
-                                enableHighAccuracy: false,
-                                timeout: 8000,
-                                maximumAge: 600_000,
-                              }
-                            )
-                          },
-                          { enableHighAccuracy: true, timeout: 6000 }
-                        )
-                      }}
-                    >
-                      <Crosshair className="mr-1.5 size-3.5" />
-                      {t(locale, "useMyGps")}
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={subMapExpanded ? "default" : "outline"}
-                      onClick={() => setSubMapExpanded((v) => !v)}
-                      title={
-                        subMapExpanded
-                          ? t(locale, "doneShrinkMap")
-                          : t(locale, "extendMap")
-                      }
-                      aria-label={
-                        subMapExpanded
-                          ? t(locale, "shrinkMap")
-                          : t(locale, "extendMap")
-                      }
-                    >
-                      {subMapExpanded ? (
-                        <>
-                          <Minimize2 className="mr-1.5 size-3.5" />
-                          <span>{t(locale, "done")}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Maximize2 className="mr-1.5 size-3.5" />
-                          <span>{t(locale, "extend")}</span>
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                <div
-                  className={`relative overflow-hidden rounded-2xl border ${
-                    subMapExpanded
-                      ? "min-h-0 flex-1"
-                      : "h-52.5 shrink-0 sm:h-80 lg:min-h-105 lg:flex-1"
-                  }`}
-                >
-                  <CambodiaMap
-                    defaultStyle={mainMapStyle}
-                    locale={locale}
-                    selectedPoint={subPoint}
-                    selectedCategory={
-                      subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
-                        ? "CHECKPOINT_CATEGORY_HAZARD"
-                        : subCategory
-                    }
-                    selectedSafetyLevel={subSafety}
-                    focusTarget={subMapFocus}
-                    previewRadiusM={
-                      subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
-                        ? Number(subRadius)
-                        : undefined
-                    }
-                    onPickLocation={handleSubMapPick}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSubMapExpanded((v) => !v)}
-                    className="absolute top-2.5 right-2.5 z-20 flex size-8 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/90 text-foreground shadow-md backdrop-blur-md transition hover:bg-card"
-                    title={
-                      subMapExpanded
-                        ? t(locale, "shrinkMap")
-                        : t(locale, "extendMap")
-                    }
-                    aria-label={
-                      subMapExpanded
-                        ? t(locale, "shrinkMap")
-                        : t(locale, "extendMap")
-                    }
-                  >
-                    {subMapExpanded ? (
-                      <Minimize2 className="size-4" />
-                    ) : (
-                      <Maximize2 className="size-4" />
-                    )}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">
-                      {t(locale, "latitude")}
-                    </Label>
-                    <Input
-                      type="number"
-                      step="0.0001"
-                      value={subPoint.lat}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value)
-                        if (Number.isFinite(val)) {
-                          const next = { ...subPoint, lat: val }
-                          setSubPoint(next)
-                          setSubProvince(
-                            inferProvinceFromCoords(next.lng, next.lat)
-                          )
-                        }
-                      }}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs text-muted-foreground">
-                      {t(locale, "longitude")}
-                    </Label>
-                    <Input
-                      type="number"
-                      step="0.0001"
-                      value={subPoint.lng}
-                      onChange={(e) => {
-                        const val = parseFloat(e.target.value)
-                        if (Number.isFinite(val)) {
-                          const next = { ...subPoint, lng: val }
-                          setSubPoint(next)
-                          setSubProvince(
-                            inferProvinceFromCoords(next.lng, next.lat)
-                          )
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {!isPointInCambodia(subPoint.lng, subPoint.lat) && (
-              <Alert variant="destructive" className="mt-3 rounded-2xl">
-                <AlertDescription className="text-xs">
-                  {t(locale, "outsideCambodia", {
-                    lat: subPoint.lat.toFixed(5),
-                    lng: subPoint.lng.toFixed(5),
-                  })}
-                </AlertDescription>
-              </Alert>
-            )}
-
-            {subFeedback && (
-              <Alert className="mt-3 rounded-2xl">
-                <AlertDescription className="text-xs">
-                  {subFeedback}
-                </AlertDescription>
-              </Alert>
-            )}
-          </div>
-
-          <DialogFooter className="shrink-0 flex-row items-center gap-2 border-t border-border/70 bg-background/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:justify-end sm:px-6">
+        disabled={createSubmission.isPending || directPublishBusy}
+        maxWidthClass={
+          subMapExpanded
+            ? "h-dvh max-h-dvh w-screen max-w-none rounded-none border-0 sm:max-w-none"
+            : "sm:max-w-4xl"
+        }
+        headerClassName={subMapExpanded ? "py-2" : undefined}
+        bodyClassName={
+          subMapExpanded
+            ? "flex flex-col overflow-hidden p-2.5 sm:p-4"
+            : undefined
+        }
+        title={
+          subMapExpanded
+            ? t(locale, "pickExactLocation")
+            : t(locale, "suggestTitle")
+        }
+        subtitle={!subMapExpanded ? t(locale, "suggestDesc") : undefined}
+        footer={
+          <>
             <Button
               type="button"
               variant="outline"
@@ -6735,9 +6062,660 @@ export function ExplorerPage() {
                 ? t(locale, "submitting")
                 : t(locale, "submitForVerification")}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        <div
+          className={
+            subMapExpanded
+              ? "flex min-h-0 flex-1 flex-col"
+              : "grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5"
+          }
+        >
+          {/* Left Column: Details Form */}
+          <div className={subMapExpanded ? "hidden" : "space-y-3"}>
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="min-w-0 space-y-1">
+                <Label className="block truncate text-xs leading-normal font-medium">
+                  {t(locale, "requestType")}
+                </Label>
+                <Select
+                  value={subType}
+                  onValueChange={(v) => v && setSubType(v as SubmissionType)}
+                >
+                  <SelectTrigger className="w-full text-xs sm:text-sm">
+                    <SelectValue>
+                      {subType === "SUBMISSION_TYPE_NEW_CHECKPOINT"
+                        ? t(locale, "newCheckpoint")
+                        : subType === "SUBMISSION_TYPE_UPDATE_CHECKPOINT"
+                          ? t(locale, "updateCheckpointSafety")
+                          : t(locale, "newSafetyZone")}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="SUBMISSION_TYPE_NEW_CHECKPOINT">
+                      {t(locale, "newCheckpoint")}
+                    </SelectItem>
+                    <SelectItem value="SUBMISSION_TYPE_UPDATE_CHECKPOINT">
+                      {t(locale, "updateCheckpointSafety")}
+                    </SelectItem>
+                    <SelectItem value="SUBMISSION_TYPE_NEW_SAFETY_ZONE">
+                      {t(locale, "newSafetyZone")}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="block truncate text-xs leading-normal font-medium">
+                  {t(locale, "province")}
+                </Label>
+                <Select
+                  value={subProvince}
+                  onValueChange={(v) => v && setSubProvince(v as Province)}
+                >
+                  <SelectTrigger className="w-full text-xs sm:text-sm">
+                    <SelectValue>
+                      {(() => {
+                        return provinceLabel(subProvince, locale)
+                      })()}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROVINCES.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {provinceLabel(p.value, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="min-w-0 space-y-1">
+                <Label className="block truncate text-xs leading-normal font-medium">
+                  {t(locale, "placeNameEn")}
+                </Label>
+                <Input
+                  className="text-base sm:text-sm"
+                  value={subNameEn}
+                  onChange={(e) => setSubNameEn(e.target.value)}
+                  placeholder={t(locale, "placeNameEnPlaceholder")}
+                />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <Label className="block truncate text-xs leading-normal font-medium">
+                  {t(locale, "placeNameKm")}
+                </Label>
+                <Input
+                  className="text-base sm:text-sm"
+                  value={subNameKm}
+                  onChange={(e) => setSubNameKm(e.target.value)}
+                  placeholder={t(locale, "placeNameKmPlaceholder")}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div className="min-w-0 space-y-1">
+                <Label className="block truncate text-xs leading-normal font-medium">
+                  {t(locale, "safetyLevel")}
+                </Label>
+                <Select
+                  value={subSafety}
+                  onValueChange={(v) => v && setSubSafety(v as SafetyLevel)}
+                >
+                  <SelectTrigger className="w-full text-xs sm:text-sm">
+                    <SelectValue>
+                      {subSafety === "SAFETY_LEVEL_SAFE"
+                        ? t(locale, "safe")
+                        : subSafety === "SAFETY_LEVEL_CAUTION"
+                          ? t(locale, "caution")
+                          : t(locale, "restrictedDanger")}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="SAFETY_LEVEL_SAFE">
+                      {t(locale, "safe")}
+                    </SelectItem>
+                    <SelectItem value="SAFETY_LEVEL_CAUTION">
+                      {t(locale, "caution")}
+                    </SelectItem>
+                    <SelectItem value="SAFETY_LEVEL_RESTRICTED">
+                      {t(locale, "restrictedDanger")}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE" ? (
+                <div className="space-y-1.5">
+                  <Label>{t(locale, "zoneRadiusMeters")}</Label>
+                  <Input
+                    type="number"
+                    min={10}
+                    max={50000}
+                    value={subRadius}
+                    onChange={(e) => setSubRadius(e.target.value)}
+                  />
+                </div>
+              ) : (
+                <div className="min-w-0 space-y-1">
+                  <Label className="block truncate text-xs leading-normal font-medium">
+                    {t(locale, "category")}
+                  </Label>
+                  <Select
+                    value={subCategory}
+                    onValueChange={(v) =>
+                      v && setSubCategory(v as CheckpointCategory)
+                    }
+                  >
+                    <SelectTrigger className="w-full text-xs sm:text-sm">
+                      <SelectValue>
+                        <span className="inline-flex items-center gap-2">
+                          <CategoryPinIcon category={subCategory} size={16} />
+                          {categoryLabel(subCategory, locale)}
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CATEGORIES.map((c) => (
+                        <SelectItem key={c.value} value={c.value}>
+                          <span className="inline-flex items-center gap-2">
+                            <CategoryPinIcon category={c.value} size={16} />
+                            {categoryLabel(c.value, locale)}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">
+                  {t(locale, "safetySummaryLabel")}
+                </Label>
+                <Textarea
+                  className="text-base sm:text-sm"
+                  value={subSummary}
+                  onChange={(e) => setSubSummary(e.target.value)}
+                  placeholder={t(locale, "safetySummaryPlaceholder")}
+                  rows={2}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-medium">
+                  {t(locale, "fieldNotesTravelTips")}
+                </Label>
+                <Textarea
+                  className="text-base sm:text-sm"
+                  value={subNotes}
+                  onChange={(e) => setSubNotes(e.target.value)}
+                  placeholder={t(locale, "fieldNotesTravelTipsPlaceholder")}
+                  rows={2}
+                />
+              </div>
+            </div>
+
+            {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+              <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-muted/20 p-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">
+                    {t(locale, "access")}
+                  </Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACCESS_TYPE_OPTIONS.map((opt) => {
+                      const active = subAccessTypes.includes(opt.value)
+                      return (
+                        <Button
+                          key={opt.value}
+                          type="button"
+                          size="sm"
+                          variant={active ? "default" : "outline"}
+                          className="h-7 rounded-full px-2.5 text-[11px]"
+                          onClick={() =>
+                            setSubAccessTypes((prev) =>
+                              prev.includes(opt.value)
+                                ? prev.filter((x) => x !== opt.value)
+                                : [...prev, opt.value]
+                            )
+                          }
+                        >
+                          {t(locale, opt.key)}
+                        </Button>
+                      )
+                    })}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-medium">
+                    {t(locale, "facilities")}
+                  </Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FACILITY_OPTIONS.map((opt) => {
+                      const active = subFacilities.includes(opt.value)
+                      return (
+                        <Button
+                          key={opt.value}
+                          type="button"
+                          size="sm"
+                          variant={active ? "default" : "outline"}
+                          className="h-7 rounded-full px-2.5 text-[11px]"
+                          onClick={() =>
+                            setSubFacilities((prev) =>
+                              prev.includes(opt.value)
+                                ? prev.filter((x) => x !== opt.value)
+                                : [...prev, opt.value]
+                            )
+                          }
+                        >
+                          {t(locale, opt.key)}
+                        </Button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+              <SignalCoveragePicker
+                value={subSignal}
+                onChange={setSubSignal}
+                locale={locale}
+              />
+            )}
+
+            <div className="space-y-2 rounded-2xl border p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2 text-xs leading-relaxed">
+                  <Upload className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    {subUploading
+                      ? t(locale, "uploadingPhotos")
+                      : `${t(locale, "attachPhotoEvidence")} (${subPhotos.length}/4, ${t(locale, "max5MbEach")})`}
+                  </span>
+                </div>
+                <label
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
+                    subUploading || subPhotos.length >= 4
+                      ? "pointer-events-none opacity-50"
+                      : ""
+                  }`}
+                >
+                  <ImagePlus className="size-3.5" />
+                  <span>{t(locale, "choose")}</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={subUploading || subPhotos.length >= 4}
+                    className="hidden"
+                    onChange={async (e) => {
+                      const files = Array.from(e.target.files ?? []).slice(
+                        0,
+                        4 - subPhotos.length
+                      )
+                      if (files.length === 0) return
+                      setSubUploading(true)
+                      try {
+                        const uploaded: string[] = []
+                        for (const file of files) {
+                          const res = await api.uploadPublicMedia(file)
+                          uploaded.push(res.url)
+                        }
+                        setSubPhotos((prev) => [...prev, ...uploaded])
+                      } catch (err) {
+                        setSubFeedback(
+                          err instanceof Error
+                            ? err.message
+                            : t(locale, "photoUploadFailed")
+                        )
+                      } finally {
+                        setSubUploading(false)
+                        e.target.value = ""
+                      }
+                    }}
+                  />
+                </label>
+              </div>
+              {subPhotos.length > 0 && (
+                <div className="grid grid-cols-4 gap-2 pt-1">
+                  {subPhotos.map((url, idx) => (
+                    <div
+                      key={idx}
+                      className="relative overflow-hidden rounded-xl border"
+                    >
+                      <img
+                        src={url.startsWith("http") ? url : `${API_BASE}${url}`}
+                        alt=""
+                        className="h-16 w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSubPhotos((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="absolute top-1 right-1 rounded-full bg-black/60 p-0.5 text-white"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2 rounded-2xl border bg-muted/30 p-3">
+              <Label className="text-xs font-medium">
+                {t(locale, "socialLinksOptional")}
+              </Label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {(
+                  [
+                    {
+                      platform: "facebook" as const,
+                      value: subFacebookUrl,
+                      placeholder: t(locale, "facebookLinkPlaceholder"),
+                    },
+                    {
+                      platform: "youtube" as const,
+                      value: subYoutubeUrl,
+                      placeholder: t(locale, "youtubeLinkPlaceholder"),
+                    },
+                    {
+                      platform: "tiktok" as const,
+                      value: subTiktokUrl,
+                      placeholder: t(locale, "tiktokLinkPlaceholder"),
+                    },
+                  ] as const
+                ).map((item) => {
+                  const st = socialCheckStatus[item.platform]
+                  return (
+                    <div key={item.platform} className="min-w-0 space-y-1">
+                      <Input
+                        value={item.value}
+                        onChange={(e) =>
+                          handleSocialChange(item.platform, e.target.value)
+                        }
+                        onPaste={(e) => handleSocialPaste(item.platform, e)}
+                        onBlur={(e) => {
+                          if (e.target.value.trim() && st.state !== "ok") {
+                            void runSocialReelsVerification(
+                              item.platform,
+                              e.target.value
+                            )
+                          }
+                        }}
+                        placeholder={item.placeholder}
+                        aria-invalid={st.state === "error"}
+                        className={`h-8 text-base sm:text-xs ${
+                          st.state === "ok"
+                            ? "border-emerald-500/60 focus-visible:ring-emerald-500/30"
+                            : st.state === "error"
+                              ? "border-destructive focus-visible:ring-destructive/30"
+                              : ""
+                        }`}
+                      />
+                      {st.state === "checking" && (
+                        <p className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
+                          <RefreshCw className="size-2.5 animate-spin" />
+                          <span>{t(locale, "socialCheckingReels")}</span>
+                        </p>
+                      )}
+                      {st.state === "ok" && (
+                        <p className="flex items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                          <Check className="size-2.5" />
+                          <span>{t(locale, "socialReadyReels")}</span>
+                        </p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="pt-1">
+                <KhmerSongPicker
+                  value={subTrailerSong}
+                  onChange={setSubTrailerSong}
+                  locale={locale}
+                  onError={(msg) => setSubFeedback(msg)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs leading-normal font-medium">
+                    {t(locale, "yourNameOptional")}
+                  </Label>
+                  <Input
+                    className="text-base sm:text-sm"
+                    value={subSubmitterName}
+                    onChange={(e) => setSubSubmitterName(e.target.value)}
+                    placeholder={t(locale, "submitterNamePlaceholder")}
+                  />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <Label className="text-xs leading-normal font-medium">
+                    {t(locale, "phoneEmailOptional")}
+                  </Label>
+                  <Input
+                    className="text-base sm:text-sm"
+                    value={subSubmitterContact}
+                    onChange={(e) => setSubSubmitterContact(e.target.value)}
+                    placeholder={t(locale, "submitterContactPlaceholder")}
+                  />
+                </div>
+              </div>
+              {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] text-muted-foreground select-none">
+                  <input
+                    type="checkbox"
+                    checked={subShowContactPublic}
+                    onChange={(e) => setSubShowContactPublic(e.target.checked)}
+                    className="size-3.5 rounded border-border accent-emerald-600"
+                  />
+                  <span>{t(locale, "showContactPublic")}</span>
+                </label>
+              )}
+            </div>
+          </div>
+
+          {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng (shown first on mobile) */}
+          <div
+            className={`order-first flex flex-col lg:order-last ${
+              subMapExpanded
+                ? "min-h-0 flex-1 space-y-2"
+                : "space-y-2 lg:space-y-2.5"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="text-xs font-semibold sm:text-sm">
+                {t(locale, "pickExactLocation")}
+              </Label>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (!navigator.geolocation) return
+                    const applyPos = (pos: GeolocationPosition) => {
+                      const pt = {
+                        lat: Number(pos.coords.latitude.toFixed(6)),
+                        lng: Number(pos.coords.longitude.toFixed(6)),
+                      }
+                      handleSubMapPick(pt)
+                      setSubMapFocus({ ...pt, zoom: 17 })
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      applyPos,
+                      () => {
+                        navigator.geolocation.getCurrentPosition(
+                          applyPos,
+                          () => setSubFeedback(t(locale, "gpsError")),
+                          {
+                            enableHighAccuracy: false,
+                            timeout: 8000,
+                            maximumAge: 600_000,
+                          }
+                        )
+                      },
+                      { enableHighAccuracy: true, timeout: 6000 }
+                    )
+                  }}
+                >
+                  <Crosshair className="mr-1.5 size-3.5" />
+                  {t(locale, "useMyGps")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={subMapExpanded ? "default" : "outline"}
+                  onClick={() => setSubMapExpanded((v) => !v)}
+                  title={
+                    subMapExpanded
+                      ? t(locale, "doneShrinkMap")
+                      : t(locale, "extendMap")
+                  }
+                  aria-label={
+                    subMapExpanded
+                      ? t(locale, "shrinkMap")
+                      : t(locale, "extendMap")
+                  }
+                >
+                  {subMapExpanded ? (
+                    <>
+                      <Minimize2 className="mr-1.5 size-3.5" />
+                      <span>{t(locale, "done")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="mr-1.5 size-3.5" />
+                      <span>{t(locale, "extend")}</span>
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            <div
+              className={`relative overflow-hidden rounded-2xl border ${
+                subMapExpanded
+                  ? "min-h-0 flex-1"
+                  : "h-52.5 shrink-0 sm:h-80 lg:min-h-105 lg:flex-1"
+              }`}
+            >
+              <CambodiaMap
+                defaultStyle={mainMapStyle}
+                locale={locale}
+                selectedPoint={subPoint}
+                selectedCategory={
+                  subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+                    ? "CHECKPOINT_CATEGORY_HAZARD"
+                    : subCategory
+                }
+                selectedSafetyLevel={subSafety}
+                focusTarget={subMapFocus}
+                previewRadiusM={
+                  subType === "SUBMISSION_TYPE_NEW_SAFETY_ZONE"
+                    ? Number(subRadius)
+                    : undefined
+                }
+                onPickLocation={handleSubMapPick}
+              />
+              <button
+                type="button"
+                onClick={() => setSubMapExpanded((v) => !v)}
+                className="absolute top-2.5 right-2.5 z-20 flex size-8 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/90 text-foreground shadow-md backdrop-blur-md transition hover:bg-card"
+                title={
+                  subMapExpanded
+                    ? t(locale, "shrinkMap")
+                    : t(locale, "extendMap")
+                }
+                aria-label={
+                  subMapExpanded
+                    ? t(locale, "shrinkMap")
+                    : t(locale, "extendMap")
+                }
+              >
+                {subMapExpanded ? (
+                  <Minimize2 className="size-4" />
+                ) : (
+                  <Maximize2 className="size-4" />
+                )}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">
+                  {t(locale, "latitude")}
+                </Label>
+                <Input
+                  type="number"
+                  step="0.0001"
+                  value={subPoint.lat}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value)
+                    if (Number.isFinite(val)) {
+                      const next = { ...subPoint, lat: val }
+                      setSubPoint(next)
+                      setSubProvince(
+                        inferProvinceFromCoords(next.lng, next.lat)
+                      )
+                    }
+                  }}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">
+                  {t(locale, "longitude")}
+                </Label>
+                <Input
+                  type="number"
+                  step="0.0001"
+                  value={subPoint.lng}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value)
+                    if (Number.isFinite(val)) {
+                      const next = { ...subPoint, lng: val }
+                      setSubPoint(next)
+                      setSubProvince(
+                        inferProvinceFromCoords(next.lng, next.lat)
+                      )
+                    }
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {!isPointInCambodia(subPoint.lng, subPoint.lat) && (
+          <Alert variant="destructive" className="mt-3 rounded-2xl">
+            <AlertDescription className="text-xs">
+              {t(locale, "outsideCambodia", {
+                lat: subPoint.lat.toFixed(5),
+                lng: subPoint.lng.toFixed(5),
+              })}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {subFeedback && (
+          <Alert className="mt-3 rounded-2xl">
+            <AlertDescription className="text-xs">
+              {subFeedback}
+            </AlertDescription>
+          </Alert>
+        )}
+      </ResponsiveModal>
 
       {/* Quick Account / Guest Sign-In Dialog */}
       <Dialog open={authDialogOpen} onOpenChange={setAuthDialogOpen}>

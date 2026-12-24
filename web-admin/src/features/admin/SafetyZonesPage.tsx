@@ -25,14 +25,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -223,122 +216,15 @@ export function SafetyZonesPage() {
         </CardContent>
       </Card>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{t(locale, "createSafetyZone")}</DialogTitle>
-            <DialogDescription>
-              {t(locale, "createSafetyZoneDesc")}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t(locale, "zoneNameEn")}</Label>
-                <Input
-                  value={nameEn}
-                  onChange={(e) => setNameEn(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t(locale, "zoneNameKm")}</Label>
-                <Input
-                  value={nameKm}
-                  onChange={(e) => setNameKm(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t(locale, "province")}</Label>
-                <Select
-                  value={province}
-                  onValueChange={(v) => v && setProvince(v as Province)}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PROVINCES.map((p) => (
-                      <SelectItem key={p.value} value={p.value}>
-                        {provinceLabel(p.value, locale)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t(locale, "safetyLevel")}</Label>
-                <Select
-                  value={level}
-                  onValueChange={(v) => v && setLevel(v as SafetyLevel)}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SAFETY_LEVEL_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {t(locale, opt.key)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t(locale, "radiusMeters")}</Label>
-                <Input
-                  type="number"
-                  min={10}
-                  max={50000}
-                  value={radiusM}
-                  onChange={(e) => setRadiusM(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t(locale, "reviewExpiryDays")}</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={365}
-                  value={daysValid}
-                  onChange={(e) => setDaysValid(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>
-                {t(locale, "centerLabel", {
-                  lat: center.lat.toFixed(4),
-                  lng: center.lng.toFixed(4),
-                })}
-              </Label>
-              <div className="h-48 overflow-hidden rounded-2xl border">
-                <CambodiaMap
-                  selectedPoint={center}
-                  previewRadiusM={Number(radiusM) || 1500}
-                  onPickLocation={setCenter}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>{t(locale, "advisoryReasonEn")}</Label>
-              <Textarea
-                value={reasonEn}
-                onChange={(e) => setReasonEn(e.target.value)}
-                rows={2}
-              />
-            </div>
-          </div>
-
-          <DialogFooter>
+      <ResponsiveModal
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        disabled={saving}
+        maxWidthClass="sm:max-w-xl"
+        title={t(locale, "createSafetyZone")}
+        subtitle={t(locale, "createSafetyZoneDesc")}
+        footer={
+          <>
             <Button variant="outline" onClick={() => setCreateOpen(false)}>
               {t(locale, "cancel")}
             </Button>
@@ -348,9 +234,115 @@ export function SafetyZonesPage() {
             >
               {saving ? t(locale, "creating") : t(locale, "createSafetyZone")}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>{t(locale, "zoneNameEn")}</Label>
+              <Input
+                value={nameEn}
+                onChange={(e) => setNameEn(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t(locale, "zoneNameKm")}</Label>
+              <Input
+                value={nameKm}
+                onChange={(e) => setNameKm(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>{t(locale, "province")}</Label>
+              <Select
+                value={province}
+                onValueChange={(v) => v && setProvince(v as Province)}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {PROVINCES.map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {provinceLabel(p.value, locale)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t(locale, "safetyLevel")}</Label>
+              <Select
+                value={level}
+                onValueChange={(v) => v && setLevel(v as SafetyLevel)}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SAFETY_LEVEL_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {t(locale, opt.key)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label>{t(locale, "radiusMeters")}</Label>
+              <Input
+                type="number"
+                min={10}
+                max={50000}
+                value={radiusM}
+                onChange={(e) => setRadiusM(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t(locale, "reviewExpiryDays")}</Label>
+              <Input
+                type="number"
+                min={1}
+                max={365}
+                value={daysValid}
+                onChange={(e) => setDaysValid(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>
+              {t(locale, "centerLabel", {
+                lat: center.lat.toFixed(4),
+                lng: center.lng.toFixed(4),
+              })}
+            </Label>
+            <div className="h-48 overflow-hidden rounded-2xl border">
+              <CambodiaMap
+                selectedPoint={center}
+                previewRadiusM={Number(radiusM) || 1500}
+                onPickLocation={setCenter}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label>{t(locale, "advisoryReasonEn")}</Label>
+            <Textarea
+              value={reasonEn}
+              onChange={(e) => setReasonEn(e.target.value)}
+              rows={2}
+            />
+          </div>
+        </div>
+      </ResponsiveModal>
     </div>
   )
 }

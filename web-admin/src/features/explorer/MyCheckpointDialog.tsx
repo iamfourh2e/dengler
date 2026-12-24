@@ -21,14 +21,7 @@ import { CambodiaMap, type MapStyleId } from "@/components/CambodiaMap"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -429,434 +422,23 @@ export function MyCheckpointDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[calc(100dvh-1rem)] w-[calc(100%-0.75rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="shrink-0 border-b border-border/70 px-4 py-3 pr-12 sm:px-6">
-          <DialogTitle className="flex items-center gap-2 text-[15px] sm:text-base">
-            <span className="inline-flex size-6 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">
-              <MapPin className="size-3.5" />
-            </span>
-            {editing
-              ? t(locale, "editMyCheckpoint")
-              : t(locale, "addMyCheckpoint")}
-          </DialogTitle>
-          <DialogDescription className="text-[11.5px] leading-relaxed sm:text-xs">
-            {t(locale, "personalCheckpointPrivacy")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3.5 sm:px-6">
-          <Alert className="rounded-2xl border-violet-500/30 bg-violet-500/8 py-2">
-            <AlertDescription className="text-[11.5px] leading-relaxed">
-              {t(locale, "myCheckpointBadge")}
-            </AlertDescription>
-          </Alert>
-
-          {error && (
-            <Alert variant="destructive" className="rounded-2xl py-2">
-              <AlertDescription className="text-xs">{error}</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-            <div className="space-y-1">
-              <Label className="text-xs font-medium">
-                {t(locale, "placeNameEn")}
-              </Label>
-              <Input
-                value={nameEn}
-                onChange={(e) => setNameEn(e.target.value)}
-                placeholder={t(locale, "myCheckpointNamePlaceholder")}
-                className="text-base sm:text-sm"
-                maxLength={120}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-medium">
-                {t(locale, "placeNameKm")}
-              </Label>
-              <Input
-                value={nameKm}
-                onChange={(e) => setNameKm(e.target.value)}
-                placeholder={t(locale, "myCheckpointNamePlaceholder")}
-                className="text-base sm:text-sm"
-                maxLength={160}
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-            <div className="min-w-0 space-y-1">
-              <Label className="text-xs font-medium">
-                {t(locale, "category")}
-              </Label>
-              <Select
-                value={category}
-                onValueChange={(v) => v && setCategory(v as CheckpointCategory)}
-              >
-                <SelectTrigger className="w-full text-xs sm:text-sm">
-                  <SelectValue>
-                    <span className="inline-flex items-center gap-2">
-                      <CategoryPinIcon category={category} size={16} />
-                      {categoryLabel(category, locale)}
-                    </span>
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {CATEGORIES.map((c) => (
-                    <SelectItem key={c.value} value={c.value}>
-                      <span className="inline-flex items-center gap-2">
-                        <CategoryPinIcon category={c.value} size={16} />
-                        {categoryLabel(c.value, locale)}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="min-w-0 space-y-1">
-              <Label className="text-xs font-medium">
-                {t(locale, "province")}
-              </Label>
-              <Select
-                value={province}
-                onValueChange={(v) => v && setProvince(v as Province)}
-              >
-                <SelectTrigger className="w-full text-xs sm:text-sm">
-                  <SelectValue>{provinceLabel(province, locale)}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {PROVINCES.map((p) => (
-                    <SelectItem key={p.value} value={p.value}>
-                      {provinceLabel(p.value, locale)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <Label className="text-xs font-medium">
-              {t(locale, "safetyLevel")}
-            </Label>
-            <Select
-              value={safetyLevel}
-              onValueChange={(v) => v && setSafetyLevel(v as SafetyLevel)}
-            >
-              <SelectTrigger className="w-full text-xs sm:text-sm">
-                <SelectValue>
-                  {t(
-                    locale,
-                    SAFETY_LEVEL_OPTIONS.find((o) => o.value === safetyLevel)
-                      ?.key ?? "caution"
-                  )}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {SAFETY_LEVEL_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {t(locale, opt.key)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
-            <div className="space-y-1">
-              <Label className="text-xs font-medium">
-                {t(locale, "safetySummaryLabel")}
-              </Label>
-              <Textarea
-                value={summary}
-                onChange={(e) => setSummary(e.target.value)}
-                placeholder={t(locale, "safetySummaryPlaceholder")}
-                className="text-base sm:text-sm"
-                rows={2}
-                maxLength={500}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-medium">
-                {t(locale, "fieldNotesTips")}
-              </Label>
-              <Textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder={t(locale, "myCheckpointNotesPlaceholder")}
-                className="text-base sm:text-sm"
-                rows={2}
-                maxLength={2000}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 rounded-2xl border bg-muted/20 p-3">
-            <Label className="flex items-center gap-1.5 text-xs font-medium">
-              <Crosshair className="size-3.5 text-muted-foreground" />
-              {t(locale, "pickExactLocation")}
-            </Label>
-            <div className="relative h-47.5 overflow-hidden rounded-xl border sm:h-60">
-              <CambodiaMap
-                locale={locale}
-                defaultStyle={mapStyle}
-                selectedPoint={point}
-                selectedCategory={category}
-                selectedSafetyLevel={safetyLevel}
-                previewRadiusM={120}
-                focusTarget={mapFocus}
-                onPickLocation={handlePickLocation}
-              />
-            </div>
-            <div className="flex flex-wrap items-end gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-8 rounded-full text-xs"
-                disabled={locating}
-                onClick={handleUseMyLocation}
-              >
-                {locating ? (
-                  <RefreshCw className="mr-1.5 size-3.5 animate-spin" />
-                ) : (
-                  <Crosshair className="mr-1.5 size-3.5" />
-                )}
-                {t(locale, "useMyLocation")}
-              </Button>
-              <div className="min-w-24 flex-1 space-y-0.5">
-                <Label className="text-[10px] text-muted-foreground">
-                  {t(locale, "latitude")}
-                </Label>
-                <Input
-                  type="number"
-                  step="0.000001"
-                  value={latText}
-                  onChange={(e) => {
-                    setLatText(e.target.value)
-                    const val = parseFloat(e.target.value)
-                    if (Number.isFinite(val)) {
-                      setPoint((prev) => ({ ...prev, lat: val }))
-                      if (Number.isFinite(point.lng)) {
-                        setProvince(inferProvinceFromCoords(point.lng, val))
-                      }
-                    } else {
-                      // Keep the invalid state explicit so saving cannot silently use the
-                      // previous coordinates while the field shows something else.
-                      setPoint((prev) => ({ ...prev, lat: Number.NaN }))
-                    }
-                  }}
-                  onBlur={() => {
-                    if (isPointInCambodia(point.lng, point.lat)) {
-                      setMapFocus({ ...point, zoom: 15 })
-                    }
-                  }}
-                  className="h-8 text-base sm:text-xs"
-                />
-              </div>
-              <div className="min-w-24 flex-1 space-y-0.5">
-                <Label className="text-[10px] text-muted-foreground">
-                  {t(locale, "longitude")}
-                </Label>
-                <Input
-                  type="number"
-                  step="0.000001"
-                  value={lngText}
-                  onChange={(e) => {
-                    setLngText(e.target.value)
-                    const val = parseFloat(e.target.value)
-                    if (Number.isFinite(val)) {
-                      setPoint((prev) => ({ ...prev, lng: val }))
-                      if (Number.isFinite(point.lat)) {
-                        setProvince(inferProvinceFromCoords(val, point.lat))
-                      }
-                    } else {
-                      setPoint((prev) => ({ ...prev, lng: Number.NaN }))
-                    }
-                  }}
-                  onBlur={() => {
-                    if (isPointInCambodia(point.lng, point.lat)) {
-                      setMapFocus({ ...point, zoom: 15 })
-                    }
-                  }}
-                  className="h-8 text-base sm:text-xs"
-                />
-              </div>
-            </div>
-            {!isPointInCambodia(point.lng, point.lat) && (
-              <p className="text-[11px] font-medium text-destructive">
-                {t(locale, "validationOutsideCambodia")}
-              </p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-muted/20 p-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">
-                {t(locale, "access")}
-              </Label>
-              <div className="flex flex-wrap gap-1.5">
-                {ACCESS_TYPE_OPTIONS.map((opt) => {
-                  const active = accessTypes.includes(opt.value)
-                  return (
-                    <Button
-                      key={opt.value}
-                      type="button"
-                      size="sm"
-                      variant={active ? "default" : "outline"}
-                      className="h-7 rounded-full px-2.5 text-[11px]"
-                      onClick={() =>
-                        setAccessTypes((prev) =>
-                          prev.includes(opt.value)
-                            ? prev.filter((x) => x !== opt.value)
-                            : [...prev, opt.value]
-                        )
-                      }
-                    >
-                      {t(locale, opt.key)}
-                    </Button>
-                  )
-                })}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label className="text-xs font-medium">
-                {t(locale, "facilities")}
-              </Label>
-              <div className="flex flex-wrap gap-1.5">
-                {FACILITY_OPTIONS.map((opt) => {
-                  const active = facilities.includes(opt.value)
-                  return (
-                    <Button
-                      key={opt.value}
-                      type="button"
-                      size="sm"
-                      variant={active ? "default" : "outline"}
-                      className="h-7 rounded-full px-2.5 text-[11px]"
-                      onClick={() =>
-                        setFacilities((prev) =>
-                          prev.includes(opt.value)
-                            ? prev.filter((x) => x !== opt.value)
-                            : [...prev, opt.value]
-                        )
-                      }
-                    >
-                      {t(locale, opt.key)}
-                    </Button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-
-          <SignalCoveragePicker
-            value={signal}
-            onChange={setSignal}
-            locale={locale}
-          />
-
-          <div className="space-y-2 rounded-2xl border p-3">
-            <Label className="text-xs font-medium">
-              {t(locale, "emergencyContact")}
-            </Label>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Input
-                value={contactLabel}
-                onChange={(e) => setContactLabel(e.target.value)}
-                placeholder={t(locale, "emergencyContactName")}
-                className="h-8 text-base sm:text-xs"
-                maxLength={80}
-              />
-              <Input
-                value={contactPhone}
-                onChange={(e) => setContactPhone(e.target.value)}
-                placeholder={t(locale, "emergencyContactPhone")}
-                className="h-8 text-base sm:text-xs"
-                inputMode="tel"
-                maxLength={40}
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 rounded-2xl border p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <Label className="text-xs font-medium">
-                  {t(locale, "photosLabel")} ({photos.length}/
-                  {USER_CHECKPOINT_MAX_PHOTOS})
-                </Label>
-                <p className="text-[10.5px] leading-snug text-muted-foreground">
-                  {t(locale, "myCheckpointPhotosHint")}
-                </p>
-              </div>
-              <label
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
-                  photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
-                    ? "pointer-events-none opacity-50"
-                    : ""
-                }`}
-              >
-                {photoBusy ? (
-                  <RefreshCw className="size-3.5 animate-spin" />
-                ) : (
-                  <ImagePlus className="size-3.5" />
-                )}
-                <span>{t(locale, "choosePhotos")}</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  accept="image/jpeg,image/png,image/webp"
-                  disabled={
-                    photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
-                  }
-                  className="hidden"
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files ?? [])
-                    e.target.value = ""
-                    void handleAddPhotos(files)
-                  }}
-                />
-              </label>
-            </div>
-            {photos.length > 0 && (
-              <div className="grid grid-cols-3 gap-2">
-                {photos.map((p, idx) => {
-                  const src = photoPreviewSrc(p)
-                  return (
-                    <div
-                      key={p.id ?? idx}
-                      className="relative overflow-hidden rounded-xl border bg-muted"
-                    >
-                      {src ? (
-                        <img
-                          src={src}
-                          alt=""
-                          className="h-20 w-full object-cover"
-                        />
-                      ) : (
-                        <div className="h-20 w-full" />
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPhotos((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="absolute top-1 right-1 rounded-full bg-black/60 p-0.5 text-white"
-                        aria-label={t(locale, "delete")}
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 border-t border-border/70 px-4 py-3 sm:px-6">
+    <ResponsiveModal
+      open={open}
+      onOpenChange={onOpenChange}
+      disabled={saving}
+      maxWidthClass="sm:max-w-2xl"
+      icon={
+        <span className="inline-flex size-7 items-center justify-center rounded-full bg-violet-500/15 text-violet-600 dark:text-violet-300">
+          <MapPin className="size-4" />
+        </span>
+      }
+      title={
+        editing ? t(locale, "editMyCheckpoint") : t(locale, "addMyCheckpoint")
+      }
+      subtitle={t(locale, "personalCheckpointPrivacy")}
+      bodyClassName="space-y-3"
+      footer={
+        <>
           <Button
             type="button"
             variant="outline"
@@ -875,8 +457,411 @@ export function MyCheckpointDialog({
           >
             {saving ? t(locale, "pleaseWait") : t(locale, "save")}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <Alert className="rounded-2xl border-violet-500/30 bg-violet-500/8 py-2">
+        <AlertDescription className="text-[11.5px] leading-relaxed">
+          {t(locale, "myCheckpointBadge")}
+        </AlertDescription>
+      </Alert>
+
+      {error && (
+        <Alert variant="destructive" className="rounded-2xl py-2">
+          <AlertDescription className="text-xs">{error}</AlertDescription>
+        </Alert>
+      )}
+
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+        <div className="space-y-1">
+          <Label className="text-xs font-medium">
+            {t(locale, "placeNameEn")}
+          </Label>
+          <Input
+            value={nameEn}
+            onChange={(e) => setNameEn(e.target.value)}
+            placeholder={t(locale, "myCheckpointNamePlaceholder")}
+            className="text-base sm:text-sm"
+            maxLength={120}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs font-medium">
+            {t(locale, "placeNameKm")}
+          </Label>
+          <Input
+            value={nameKm}
+            onChange={(e) => setNameKm(e.target.value)}
+            placeholder={t(locale, "myCheckpointNamePlaceholder")}
+            className="text-base sm:text-sm"
+            maxLength={160}
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+        <div className="min-w-0 space-y-1">
+          <Label className="text-xs font-medium">{t(locale, "category")}</Label>
+          <Select
+            value={category}
+            onValueChange={(v) => v && setCategory(v as CheckpointCategory)}
+          >
+            <SelectTrigger className="w-full text-xs sm:text-sm">
+              <SelectValue>
+                <span className="inline-flex items-center gap-2">
+                  <CategoryPinIcon category={category} size={16} />
+                  {categoryLabel(category, locale)}
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {CATEGORIES.map((c) => (
+                <SelectItem key={c.value} value={c.value}>
+                  <span className="inline-flex items-center gap-2">
+                    <CategoryPinIcon category={c.value} size={16} />
+                    {categoryLabel(c.value, locale)}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="min-w-0 space-y-1">
+          <Label className="text-xs font-medium">{t(locale, "province")}</Label>
+          <Select
+            value={province}
+            onValueChange={(v) => v && setProvince(v as Province)}
+          >
+            <SelectTrigger className="w-full text-xs sm:text-sm">
+              <SelectValue>{provinceLabel(province, locale)}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {PROVINCES.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {provinceLabel(p.value, locale)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-xs font-medium">
+          {t(locale, "safetyLevel")}
+        </Label>
+        <Select
+          value={safetyLevel}
+          onValueChange={(v) => v && setSafetyLevel(v as SafetyLevel)}
+        >
+          <SelectTrigger className="w-full text-xs sm:text-sm">
+            <SelectValue>
+              {t(
+                locale,
+                SAFETY_LEVEL_OPTIONS.find((o) => o.value === safetyLevel)
+                  ?.key ?? "caution"
+              )}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {SAFETY_LEVEL_OPTIONS.map((opt) => (
+              <SelectItem key={opt.value} value={opt.value}>
+                {t(locale, opt.key)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+        <div className="space-y-1">
+          <Label className="text-xs font-medium">
+            {t(locale, "safetySummaryLabel")}
+          </Label>
+          <Textarea
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            placeholder={t(locale, "safetySummaryPlaceholder")}
+            className="text-base sm:text-sm"
+            rows={2}
+            maxLength={500}
+          />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs font-medium">
+            {t(locale, "fieldNotesTips")}
+          </Label>
+          <Textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t(locale, "myCheckpointNotesPlaceholder")}
+            className="text-base sm:text-sm"
+            rows={2}
+            maxLength={2000}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2 rounded-2xl border bg-muted/20 p-3">
+        <Label className="flex items-center gap-1.5 text-xs font-medium">
+          <Crosshair className="size-3.5 text-muted-foreground" />
+          {t(locale, "pickExactLocation")}
+        </Label>
+        <div className="relative h-47.5 overflow-hidden rounded-xl border sm:h-60">
+          <CambodiaMap
+            locale={locale}
+            defaultStyle={mapStyle}
+            selectedPoint={point}
+            selectedCategory={category}
+            selectedSafetyLevel={safetyLevel}
+            previewRadiusM={120}
+            focusTarget={mapFocus}
+            onPickLocation={handlePickLocation}
+          />
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 rounded-full text-xs"
+            disabled={locating}
+            onClick={handleUseMyLocation}
+          >
+            {locating ? (
+              <RefreshCw className="mr-1.5 size-3.5 animate-spin" />
+            ) : (
+              <Crosshair className="mr-1.5 size-3.5" />
+            )}
+            {t(locale, "useMyLocation")}
+          </Button>
+          <div className="min-w-24 flex-1 space-y-0.5">
+            <Label className="text-[10px] text-muted-foreground">
+              {t(locale, "latitude")}
+            </Label>
+            <Input
+              type="number"
+              step="0.000001"
+              value={latText}
+              onChange={(e) => {
+                setLatText(e.target.value)
+                const val = parseFloat(e.target.value)
+                if (Number.isFinite(val)) {
+                  setPoint((prev) => ({ ...prev, lat: val }))
+                  if (Number.isFinite(point.lng)) {
+                    setProvince(inferProvinceFromCoords(point.lng, val))
+                  }
+                } else {
+                  // Keep the invalid state explicit so saving cannot silently use the
+                  // previous coordinates while the field shows something else.
+                  setPoint((prev) => ({ ...prev, lat: Number.NaN }))
+                }
+              }}
+              onBlur={() => {
+                if (isPointInCambodia(point.lng, point.lat)) {
+                  setMapFocus({ ...point, zoom: 15 })
+                }
+              }}
+              className="h-8 text-base sm:text-xs"
+            />
+          </div>
+          <div className="min-w-24 flex-1 space-y-0.5">
+            <Label className="text-[10px] text-muted-foreground">
+              {t(locale, "longitude")}
+            </Label>
+            <Input
+              type="number"
+              step="0.000001"
+              value={lngText}
+              onChange={(e) => {
+                setLngText(e.target.value)
+                const val = parseFloat(e.target.value)
+                if (Number.isFinite(val)) {
+                  setPoint((prev) => ({ ...prev, lng: val }))
+                  if (Number.isFinite(point.lat)) {
+                    setProvince(inferProvinceFromCoords(val, point.lat))
+                  }
+                } else {
+                  setPoint((prev) => ({ ...prev, lng: Number.NaN }))
+                }
+              }}
+              onBlur={() => {
+                if (isPointInCambodia(point.lng, point.lat)) {
+                  setMapFocus({ ...point, zoom: 15 })
+                }
+              }}
+              className="h-8 text-base sm:text-xs"
+            />
+          </div>
+        </div>
+        {!isPointInCambodia(point.lng, point.lat) && (
+          <p className="text-[11px] font-medium text-destructive">
+            {t(locale, "validationOutsideCambodia")}
+          </p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-muted/20 p-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label className="text-xs font-medium">{t(locale, "access")}</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {ACCESS_TYPE_OPTIONS.map((opt) => {
+              const active = accessTypes.includes(opt.value)
+              return (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  size="sm"
+                  variant={active ? "default" : "outline"}
+                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  onClick={() =>
+                    setAccessTypes((prev) =>
+                      prev.includes(opt.value)
+                        ? prev.filter((x) => x !== opt.value)
+                        : [...prev, opt.value]
+                    )
+                  }
+                >
+                  {t(locale, opt.key)}
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label className="text-xs font-medium">
+            {t(locale, "facilities")}
+          </Label>
+          <div className="flex flex-wrap gap-1.5">
+            {FACILITY_OPTIONS.map((opt) => {
+              const active = facilities.includes(opt.value)
+              return (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  size="sm"
+                  variant={active ? "default" : "outline"}
+                  className="h-7 rounded-full px-2.5 text-[11px]"
+                  onClick={() =>
+                    setFacilities((prev) =>
+                      prev.includes(opt.value)
+                        ? prev.filter((x) => x !== opt.value)
+                        : [...prev, opt.value]
+                    )
+                  }
+                >
+                  {t(locale, opt.key)}
+                </Button>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      <SignalCoveragePicker
+        value={signal}
+        onChange={setSignal}
+        locale={locale}
+      />
+
+      <div className="space-y-2 rounded-2xl border p-3">
+        <Label className="text-xs font-medium">
+          {t(locale, "emergencyContact")}
+        </Label>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Input
+            value={contactLabel}
+            onChange={(e) => setContactLabel(e.target.value)}
+            placeholder={t(locale, "emergencyContactName")}
+            className="h-8 text-base sm:text-xs"
+            maxLength={80}
+          />
+          <Input
+            value={contactPhone}
+            onChange={(e) => setContactPhone(e.target.value)}
+            placeholder={t(locale, "emergencyContactPhone")}
+            className="h-8 text-base sm:text-xs"
+            inputMode="tel"
+            maxLength={40}
+          />
+        </div>
+      </div>
+
+      <div className="space-y-2 rounded-2xl border p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <Label className="text-xs font-medium">
+              {t(locale, "photosLabel")} ({photos.length}/
+              {USER_CHECKPOINT_MAX_PHOTOS})
+            </Label>
+            <p className="text-[10.5px] leading-snug text-muted-foreground">
+              {t(locale, "myCheckpointPhotosHint")}
+            </p>
+          </div>
+          <label
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
+              photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
+                ? "pointer-events-none opacity-50"
+                : ""
+            }`}
+          >
+            {photoBusy ? (
+              <RefreshCw className="size-3.5 animate-spin" />
+            ) : (
+              <ImagePlus className="size-3.5" />
+            )}
+            <span>{t(locale, "choosePhotos")}</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/jpeg,image/png,image/webp"
+              disabled={
+                photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
+              }
+              className="hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? [])
+                e.target.value = ""
+                void handleAddPhotos(files)
+              }}
+            />
+          </label>
+        </div>
+        {photos.length > 0 && (
+          <div className="grid grid-cols-3 gap-2">
+            {photos.map((p, idx) => {
+              const src = photoPreviewSrc(p)
+              return (
+                <div
+                  key={p.id ?? idx}
+                  className="relative overflow-hidden rounded-xl border bg-muted"
+                >
+                  {src ? (
+                    <img
+                      src={src}
+                      alt=""
+                      className="h-20 w-full object-cover"
+                    />
+                  ) : (
+                    <div className="h-20 w-full" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPhotos((prev) => prev.filter((_, i) => i !== idx))
+                    }
+                    className="absolute top-1 right-1 rounded-full bg-black/60 p-0.5 text-white"
+                    aria-label={t(locale, "delete")}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </ResponsiveModal>
   )
 }
