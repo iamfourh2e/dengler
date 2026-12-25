@@ -58,14 +58,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -595,384 +588,359 @@ export function ApprovalsPage() {
         </CardContent>
       </Card>
 
-      <Dialog
+      <ResponsiveModal
         open={!!reviewing}
         onOpenChange={(open) => !open && setReviewing(null)}
+        disabled={approveMut.isPending || rejectMut.isPending || savingLive}
+        maxWidthClass="sm:max-w-2xl"
+        title={reviewing ? tk(locale, "approvalsDialogTitle") : undefined}
+        subtitle={
+          reviewing
+            ? `${tk(locale, "approvalsDialogDescription", {
+                type: enumLabel(reviewing.type, locale),
+                province: enumLabel(reviewing.province, locale),
+                submitter:
+                  reviewing.submitter?.name || tk(locale, "approvalsAnonymous"),
+              })}${reviewing.submitter?.contact ? ` (${reviewing.submitter.contact})` : ""}`
+            : undefined
+        }
+        footer={
+          reviewing ? (
+            isPending ? (
+              <>
+                <Button
+                  variant="destructive"
+                  disabled={rejectMut.isPending || !reviewNote.trim()}
+                  onClick={handleReject}
+                >
+                  <XCircle className="mr-1.5 size-4" />
+                  {tk(locale, "approvalsReject")}
+                </Button>
+                <Button disabled={approveMut.isPending} onClick={handleApprove}>
+                  <CheckCircle2 className="mr-1.5 size-4" />
+                  {tk(locale, "approvalsApprovePublish")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => setReviewing(null)}>
+                  {tk(locale, "approvalsClose")}
+                </Button>
+                {canEditLive && (
+                  <Button
+                    disabled={savingLive || !editNameEn.trim()}
+                    onClick={handleSaveApprovedCheckpoint}
+                  >
+                    <CheckCircle2 className="mr-1.5 size-4" />
+                    {savingLive
+                      ? tk(locale, "approvalsSaving")
+                      : tk(locale, "approvalsSaveLive")}
+                  </Button>
+                )}
+              </>
+            )
+          ) : undefined
+        }
       >
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-          {reviewing && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{tk(locale, "approvalsDialogTitle")}</DialogTitle>
-                <DialogDescription>
-                  {tk(locale, "approvalsDialogDescription", {
-                    type: enumLabel(reviewing.type, locale),
-                    province: enumLabel(reviewing.province, locale),
-                    submitter:
-                      reviewing.submitter?.name ||
-                      tk(locale, "approvalsAnonymous"),
-                  })}
-                  {reviewing.submitter?.contact
-                    ? ` (${reviewing.submitter.contact})`
-                    : ""}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4">
-                {reviewError && (
-                  <Alert variant="destructive" className="rounded-2xl">
-                    <AlertDescription className="text-xs">
-                      {reviewError}
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {reviewing.submitter?.note && (
-                  <div className="rounded-2xl bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
-                    <strong>{tk(locale, "approvalsSubmitterNoteLabel")}</strong>{" "}
-                    “{reviewing.submitter.note}”
-                  </div>
-                )}
-
-                {reviewing.payload?.photos &&
-                  reviewing.payload.photos.length > 0 && (
-                    <div className="space-y-1.5">
-                      <Label>{tk(locale, "approvalsPhotoEvidence")}</Label>
-                      <div className="grid grid-cols-2 gap-2">
-                        {reviewing.payload.photos.map((ph, idx) => (
-                          <img
-                            key={idx}
-                            src={
-                              ph.url.startsWith("http")
-                                ? ph.url
-                                : `${API_BASE}${ph.url}`
-                            }
-                            alt={
-                              ph.caption?.en ||
-                              tk(locale, "approvalsPhotoEvidenceAlt")
-                            }
-                            className="h-32 w-full rounded-2xl border object-cover"
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                {/* Editable Checkpoint / Zone Fields */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label>{tk(locale, "approvalsNameEn")}</Label>
-                    <Input
-                      disabled={!canEdit}
-                      value={editNameEn}
-                      onChange={(e) => setEditNameEn(e.target.value)}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{tk(locale, "approvalsNameKm")}</Label>
-                    <Input
-                      disabled={!canEdit}
-                      value={editNameKm}
-                      onChange={(e) => setEditNameKm(e.target.value)}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  {isCheckpointSub && (
-                    <div className="space-y-1.5">
-                      <Label>{t(locale, "category")}</Label>
-                      <Select
-                        disabled={!canEdit}
-                        value={editCategory}
-                        onValueChange={(v) =>
-                          v && setEditCategory(v as CheckpointCategory)
-                        }
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue>
-                            <span className="inline-flex items-center gap-2">
-                              <CategoryPinIcon
-                                category={editCategory}
-                                size={16}
-                              />
-                              {categoryLabel(editCategory, locale)}
-                            </span>
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {CATEGORIES.map((c) => (
-                            <SelectItem key={c.value} value={c.value}>
-                              <span className="inline-flex items-center gap-2">
-                                <CategoryPinIcon category={c.value} size={16} />
-                                {categoryLabel(c.value, locale)}
-                              </span>
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5">
-                    <Label>{t(locale, "safetyLevel")}</Label>
-                    <Select
-                      disabled={!canEdit}
-                      value={editSafety}
-                      onValueChange={(v) =>
-                        v && setEditSafety(v as SafetyLevel)
-                      }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue>
-                          {enumLabel(editSafety, locale)}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SAFETY_LEVEL_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {t(locale, opt.key)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label>{tk(locale, "approvalsSafetySummaryEn")}</Label>
-                    <Textarea
-                      disabled={!canEdit}
-                      value={editSummaryEn}
-                      onChange={(e) => setEditSummaryEn(e.target.value)}
-                      rows={2}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>{tk(locale, "approvalsFieldNotesEn")}</Label>
-                    <Textarea
-                      disabled={!canEdit}
-                      value={editNotesEn}
-                      onChange={(e) => setEditNotesEn(e.target.value)}
-                      rows={2}
-                    />
-                  </div>
-                </div>
-
-                {isCheckpointSub && (
-                  <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
-                    <Label className="text-xs font-semibold">
-                      {tk(locale, "approvalsSocialSongLabel")}
-                    </Label>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <Input
-                        disabled={!canEdit}
-                        value={editFacebook}
-                        onChange={(e) => setEditFacebook(e.target.value)}
-                        placeholder={t(locale, "facebookLinkPlaceholder")}
-                        className="h-8 text-xs"
-                      />
-                      <Input
-                        disabled={!canEdit}
-                        value={editYoutube}
-                        onChange={(e) => setEditYoutube(e.target.value)}
-                        placeholder={t(locale, "youtubeLinkPlaceholder")}
-                        className="h-8 text-xs"
-                      />
-                      <Input
-                        disabled={!canEdit}
-                        value={editTiktok}
-                        onChange={(e) => setEditTiktok(e.target.value)}
-                        placeholder={t(locale, "tiktokLinkPlaceholder")}
-                        className="h-8 text-xs"
-                      />
-                    </div>
-                    <KhmerSongPicker
-                      value={editSong}
-                      onChange={setEditSong}
-                      locale={locale}
-                      disabled={!canEdit}
-                      onError={(msg) => setReviewError(msg)}
-                    />
-                  </div>
-                )}
-
-                {isCheckpointSub && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label>{tk(locale, "approvalsAccessTypes")}</Label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {ACCESS_TYPE_OPTIONS.map((opt) => (
-                          <Button
-                            key={opt.value}
-                            type="button"
-                            size="sm"
-                            disabled={!canEdit}
-                            variant={
-                              editAccess.includes(opt.value)
-                                ? "default"
-                                : "outline"
-                            }
-                            onClick={() => toggleAccess(opt.value)}
-                          >
-                            {t(locale, opt.key)}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>{t(locale, "facilities")}</Label>
-                      <div className="flex flex-wrap gap-1.5">
-                        {FACILITY_OPTIONS.map((opt) => (
-                          <Button
-                            key={opt.value}
-                            type="button"
-                            size="sm"
-                            disabled={!canEdit}
-                            variant={
-                              editFacilities.includes(opt.value)
-                                ? "default"
-                                : "outline"
-                            }
-                            onClick={() => toggleFacility(opt.value)}
-                          >
-                            {t(locale, opt.key)}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {isCheckpointSub && (
-                  <SignalCoveragePicker
-                    value={editSignal}
-                    onChange={setEditSignal}
-                    locale={locale}
-                    disabled={!canEdit}
-                  />
-                )}
-
-                {editLocation && (
-                  <div className="space-y-1.5">
-                    <Label>
-                      {tk(locale, "approvalsSatelliteLabel", {
-                        lat: editLocation.lat.toFixed(5),
-                        lng: editLocation.lng.toFixed(5),
-                      })}
-                      {canEdit
-                        ? ` — ${tk(locale, "approvalsClickMapAdjustPin")}`
-                        : ""}
-                    </Label>
-                    <div className="h-52 overflow-hidden rounded-2xl border">
-                      <CambodiaMap
-                        defaultSatellite
-                        selectedPoint={editLocation}
-                        previewRadiusM={reviewing.payload?.radius_m}
-                        focusTarget={{
-                          lng: editLocation.lng,
-                          lat: editLocation.lat,
-                          zoom: 17,
-                        }}
-                        onPickLocation={canEdit ? setEditLocation : undefined}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {isPending && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label>{tk(locale, "approvalsTrustBadge")}</Label>
-                      <Select
-                        value={trustLevel}
-                        onValueChange={(v) =>
-                          setTrustLevel(
-                            (v ??
-                              "TRUST_LEVEL_COMMUNITY_REPORTED") as TrustLevel
-                          )
-                        }
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue>{trustLabel(trustLevel)}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="TRUST_LEVEL_COMMUNITY_REPORTED">
-                            <span className="inline-flex items-center gap-1.5">
-                              <Users className="size-3.5 text-blue-600" />{" "}
-                              {t(locale, "communityReported")}
-                            </span>
-                          </SelectItem>
-                          <SelectItem value="TRUST_LEVEL_VERIFIED">
-                            <span className="inline-flex items-center gap-1.5">
-                              <ShieldCheck className="size-3.5 text-emerald-600" />{" "}
-                              {tk(locale, "approvalsTrustOfficiallyVerified")}
-                            </span>
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label>{tk(locale, "approvalsReviewerNote")}</Label>
-                      <Input
-                        value={reviewNote}
-                        onChange={(e) => setReviewNote(e.target.value)}
-                        placeholder={tk(
-                          locale,
-                          "approvalsReviewerNotePlaceholder"
-                        )}
-                      />
-                    </div>
-                  </div>
-                )}
+        {reviewing && (
+          <div className="space-y-4">
+            {reviewError && (
+              <Alert variant="destructive" className="rounded-2xl">
+                <AlertDescription className="text-xs">
+                  {reviewError}
+                </AlertDescription>
+              </Alert>
+            )}
+            {reviewing.submitter?.note && (
+              <div className="rounded-2xl bg-muted/50 px-3.5 py-2.5 text-xs text-muted-foreground">
+                <strong>{tk(locale, "approvalsSubmitterNoteLabel")}</strong> “
+                {reviewing.submitter.note}”
               </div>
+            )}
 
-              <DialogFooter>
-                {isPending ? (
-                  <>
-                    <Button
-                      variant="destructive"
-                      disabled={rejectMut.isPending || !reviewNote.trim()}
-                      onClick={handleReject}
-                    >
-                      <XCircle className="mr-1.5 size-4" />
-                      {tk(locale, "approvalsReject")}
-                    </Button>
-                    <Button
-                      disabled={approveMut.isPending}
-                      onClick={handleApprove}
-                    >
-                      <CheckCircle2 className="mr-1.5 size-4" />
-                      {tk(locale, "approvalsApprovePublish")}
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <Button
-                      variant="outline"
-                      onClick={() => setReviewing(null)}
-                    >
-                      {tk(locale, "approvalsClose")}
-                    </Button>
-                    {canEditLive && (
+            {reviewing.payload?.photos &&
+              reviewing.payload.photos.length > 0 && (
+                <div className="space-y-1.5">
+                  <Label>{tk(locale, "approvalsPhotoEvidence")}</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {reviewing.payload.photos.map((ph, idx) => (
+                      <img
+                        key={idx}
+                        src={
+                          ph.url.startsWith("http")
+                            ? ph.url
+                            : `${API_BASE}${ph.url}`
+                        }
+                        alt={
+                          ph.caption?.en ||
+                          tk(locale, "approvalsPhotoEvidenceAlt")
+                        }
+                        className="h-32 w-full rounded-2xl border object-cover"
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            {/* Editable Checkpoint / Zone Fields */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "approvalsNameEn")}</Label>
+                <Input
+                  disabled={!canEdit}
+                  value={editNameEn}
+                  onChange={(e) => setEditNameEn(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "approvalsNameKm")}</Label>
+                <Input
+                  disabled={!canEdit}
+                  value={editNameKm}
+                  onChange={(e) => setEditNameKm(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {isCheckpointSub && (
+                <div className="space-y-1.5">
+                  <Label>{t(locale, "category")}</Label>
+                  <Select
+                    disabled={!canEdit}
+                    value={editCategory}
+                    onValueChange={(v) =>
+                      v && setEditCategory(v as CheckpointCategory)
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        <span className="inline-flex items-center gap-2">
+                          <CategoryPinIcon category={editCategory} size={16} />
+                          {categoryLabel(editCategory, locale)}
+                        </span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CATEGORIES.map((c) => (
+                        <SelectItem key={c.value} value={c.value}>
+                          <span className="inline-flex items-center gap-2">
+                            <CategoryPinIcon category={c.value} size={16} />
+                            {categoryLabel(c.value, locale)}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label>{t(locale, "safetyLevel")}</Label>
+                <Select
+                  disabled={!canEdit}
+                  value={editSafety}
+                  onValueChange={(v) => v && setEditSafety(v as SafetyLevel)}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>{enumLabel(editSafety, locale)}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SAFETY_LEVEL_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {t(locale, opt.key)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "approvalsSafetySummaryEn")}</Label>
+                <Textarea
+                  disabled={!canEdit}
+                  value={editSummaryEn}
+                  onChange={(e) => setEditSummaryEn(e.target.value)}
+                  rows={2}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "approvalsFieldNotesEn")}</Label>
+                <Textarea
+                  disabled={!canEdit}
+                  value={editNotesEn}
+                  onChange={(e) => setEditNotesEn(e.target.value)}
+                  rows={2}
+                />
+              </div>
+            </div>
+
+            {isCheckpointSub && (
+              <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
+                <Label className="text-xs font-semibold">
+                  {tk(locale, "approvalsSocialSongLabel")}
+                </Label>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <Input
+                    disabled={!canEdit}
+                    value={editFacebook}
+                    onChange={(e) => setEditFacebook(e.target.value)}
+                    placeholder={t(locale, "facebookLinkPlaceholder")}
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    disabled={!canEdit}
+                    value={editYoutube}
+                    onChange={(e) => setEditYoutube(e.target.value)}
+                    placeholder={t(locale, "youtubeLinkPlaceholder")}
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    disabled={!canEdit}
+                    value={editTiktok}
+                    onChange={(e) => setEditTiktok(e.target.value)}
+                    placeholder={t(locale, "tiktokLinkPlaceholder")}
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <KhmerSongPicker
+                  value={editSong}
+                  onChange={setEditSong}
+                  locale={locale}
+                  disabled={!canEdit}
+                  onError={(msg) => setReviewError(msg)}
+                />
+              </div>
+            )}
+
+            {isCheckpointSub && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>{tk(locale, "approvalsAccessTypes")}</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACCESS_TYPE_OPTIONS.map((opt) => (
                       <Button
-                        disabled={savingLive || !editNameEn.trim()}
-                        onClick={handleSaveApprovedCheckpoint}
+                        key={opt.value}
+                        type="button"
+                        size="sm"
+                        disabled={!canEdit}
+                        variant={
+                          editAccess.includes(opt.value) ? "default" : "outline"
+                        }
+                        onClick={() => toggleAccess(opt.value)}
                       >
-                        <CheckCircle2 className="mr-1.5 size-4" />
-                        {savingLive
-                          ? tk(locale, "approvalsSaving")
-                          : tk(locale, "approvalsSaveLive")}
+                        {t(locale, opt.key)}
                       </Button>
-                    )}
-                  </>
-                )}
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t(locale, "facilities")}</Label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FACILITY_OPTIONS.map((opt) => (
+                      <Button
+                        key={opt.value}
+                        type="button"
+                        size="sm"
+                        disabled={!canEdit}
+                        variant={
+                          editFacilities.includes(opt.value)
+                            ? "default"
+                            : "outline"
+                        }
+                        onClick={() => toggleFacility(opt.value)}
+                      >
+                        {t(locale, opt.key)}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {isCheckpointSub && (
+              <SignalCoveragePicker
+                value={editSignal}
+                onChange={setEditSignal}
+                locale={locale}
+                disabled={!canEdit}
+              />
+            )}
+
+            {editLocation && (
+              <div className="space-y-1.5">
+                <Label>
+                  {tk(locale, "approvalsSatelliteLabel", {
+                    lat: editLocation.lat.toFixed(5),
+                    lng: editLocation.lng.toFixed(5),
+                  })}
+                  {canEdit
+                    ? ` — ${tk(locale, "approvalsClickMapAdjustPin")}`
+                    : ""}
+                </Label>
+                <div className="h-52 overflow-hidden rounded-2xl border">
+                  <CambodiaMap
+                    defaultSatellite
+                    selectedPoint={editLocation}
+                    previewRadiusM={reviewing.payload?.radius_m}
+                    focusTarget={{
+                      lng: editLocation.lng,
+                      lat: editLocation.lat,
+                      zoom: 17,
+                    }}
+                    onPickLocation={canEdit ? setEditLocation : undefined}
+                  />
+                </div>
+              </div>
+            )}
+
+            {isPending && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>{tk(locale, "approvalsTrustBadge")}</Label>
+                  <Select
+                    value={trustLevel}
+                    onValueChange={(v) =>
+                      setTrustLevel(
+                        (v ?? "TRUST_LEVEL_COMMUNITY_REPORTED") as TrustLevel
+                      )
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>{trustLabel(trustLevel)}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="TRUST_LEVEL_COMMUNITY_REPORTED">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Users className="size-3.5 text-blue-600" />{" "}
+                          {t(locale, "communityReported")}
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="TRUST_LEVEL_VERIFIED">
+                        <span className="inline-flex items-center gap-1.5">
+                          <ShieldCheck className="size-3.5 text-emerald-600" />{" "}
+                          {tk(locale, "approvalsTrustOfficiallyVerified")}
+                        </span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>{tk(locale, "approvalsReviewerNote")}</Label>
+                  <Input
+                    value={reviewNote}
+                    onChange={(e) => setReviewNote(e.target.value)}
+                    placeholder={tk(locale, "approvalsReviewerNotePlaceholder")}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </ResponsiveModal>
     </div>
   )
 }

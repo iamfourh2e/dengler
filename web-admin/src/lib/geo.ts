@@ -87,3 +87,5 @@ export function formatRelativeSyncTime(
   const diffDays = Math.floor(diffHr / 24)
   return t(locale, "syncDayAgo", { n: diffDays })
 }
+
+export { parseLocationInput } from "@/lib/location-input"

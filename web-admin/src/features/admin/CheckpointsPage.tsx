@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Loader2,
+  MapPin,
   Pencil,
   Plus,
   Search,
@@ -38,6 +40,7 @@ import { CambodiaMap } from "@/components/CambodiaMap"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { parseLocationInput } from "@/lib/geo"
 import { t, useLocale, type TranslationKey } from "@/lib/i18n"
 import {
   ACCESS_TYPE_OPTIONS,
@@ -54,14 +57,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { ResponsiveModal } from "@/components/ui/responsive-modal"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -205,6 +201,11 @@ export function CheckpointsPage() {
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [locationPaste, setLocationPaste] = useState("")
+  const [resolvingLocation, setResolvingLocation] = useState(false)
+  const [locationPasteError, setLocationPasteError] = useState<string | null>(
+    null
+  )
 
   // New emergency contact inline inputs
   const [newContactLabel, setNewContactLabel] = useState("")
@@ -223,6 +224,8 @@ export function CheckpointsPage() {
     setEditingId(null)
     setForm(EMPTY_FORM)
     setFormError(null)
+    setLocationPaste("")
+    setLocationPasteError(null)
     setDialogOpen(true)
   }
 
@@ -230,7 +233,40 @@ export function CheckpointsPage() {
     setEditingId(cp.id)
     setForm(formFromCheckpoint(cp))
     setFormError(null)
+    setLocationPaste("")
+    setLocationPasteError(null)
     setDialogOpen(true)
+  }
+
+  const handleApplyLocationInput = async (rawOverride?: string) => {
+    const raw = (rawOverride ?? locationPaste).trim()
+    if (!raw) return
+    setLocationPasteError(null)
+
+    const localPt = parseLocationInput(raw)
+    if (localPt) {
+      setForm((f) => ({ ...f, point: localPt }))
+      return
+    }
+
+    if (/^https?:\/\//i.test(raw)) {
+      setResolvingLocation(true)
+      try {
+        const res = await api.resolveMapLocation(raw)
+        setForm((f) => ({ ...f, point: { lat: res.lat, lng: res.lng } }))
+      } catch (err) {
+        setLocationPasteError(
+          err instanceof Error
+            ? err.message
+            : tk(locale, "checkpointsAdminPasteLocationResolveFailed")
+        )
+      } finally {
+        setResolvingLocation(false)
+      }
+      return
+    }
+
+    setLocationPasteError(tk(locale, "checkpointsAdminPasteLocationInvalid"))
   }
 
   const toggleAccess = (val: AccessType) => {
@@ -647,612 +683,19 @@ export function CheckpointsPage() {
       </Card>
 
       {/* Complete Create / Edit Checkpoint Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {editingId
-                ? tk(locale, "checkpointsAdminEditTitle")
-                : tk(locale, "checkpointsAdminCreateTitle")}
-            </DialogTitle>
-            <DialogDescription>
-              {tk(locale, "checkpointsAdminDialogDesc")}
-            </DialogDescription>
-          </DialogHeader>
-
-          {formError && (
-            <Alert variant="destructive" className="rounded-2xl">
-              <AlertDescription className="text-xs">
-                {formError}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <Tabs defaultValue="basic" className="w-full">
-            <TabsList className="grid w-full grid-cols-3">
-              <TabsTrigger value="basic">
-                {tk(locale, "checkpointsAdminTabBasic")}
-              </TabsTrigger>
-              <TabsTrigger value="safety">
-                {tk(locale, "checkpointsAdminTabSafety")}
-              </TabsTrigger>
-              <TabsTrigger value="logistics">
-                {tk(locale, "checkpointsAdminTabLogistics")}
-              </TabsTrigger>
-            </TabsList>
-
-            {/* Tab 1: Basic Info, Bilingual Notes, Map Pin & Photos */}
-            <TabsContent value="basic" className="mt-4 space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminNameEnLabel")}</Label>
-                  <Input
-                    value={form.nameEn}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, nameEn: e.target.value }))
-                    }
-                    placeholder={tk(
-                      locale,
-                      "checkpointsAdminNameEnPlaceholder"
-                    )}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminNameKmLabel")}</Label>
-                  <Input
-                    value={form.nameKm}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, nameKm: e.target.value }))
-                    }
-                    placeholder={tk(
-                      locale,
-                      "checkpointsAdminNameKmPlaceholder"
-                    )}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "province")}</Label>
-                  <Select
-                    value={form.province}
-                    onValueChange={(v) =>
-                      v && setForm((f) => ({ ...f, province: v as Province }))
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue>
-                        {provinceLabel(form.province, locale)}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PROVINCES.map((p) => (
-                        <SelectItem key={p.value} value={p.value}>
-                          {provinceLabel(p.value, locale)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t(locale, "category")}</Label>
-                  <Select
-                    value={form.category}
-                    onValueChange={(v) =>
-                      v &&
-                      setForm((f) => ({
-                        ...f,
-                        category: v as CheckpointCategory,
-                      }))
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue>
-                        <span className="inline-flex items-center gap-2">
-                          <CategoryPinIcon category={form.category} size={16} />
-                          {categoryLabel(form.category, locale)}
-                        </span>
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {CATEGORIES.map((c) => (
-                        <SelectItem key={c.value} value={c.value}>
-                          <span className="inline-flex items-center gap-2">
-                            <CategoryPinIcon category={c.value} size={16} />
-                            {categoryLabel(c.value, locale)}
-                          </span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>
-                  {tk(locale, "checkpointsAdminMapPickLabel")} (
-                  {form.point.lat.toFixed(5)}, {form.point.lng.toFixed(5)})
-                </Label>
-                <div className="h-48 overflow-hidden rounded-2xl border">
-                  <CambodiaMap
-                    locale={locale}
-                    selectedPoint={form.point}
-                    selectedCategory={form.category}
-                    selectedSafetyLevel={form.safetyLevel}
-                    focusTarget={{
-                      lng: form.point.lng,
-                      lat: form.point.lat,
-                      zoom: 11,
-                    }}
-                    onPickLocation={(pt) =>
-                      setForm((f) => ({ ...f, point: pt }))
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminNotesEnLabel")}</Label>
-                  <Textarea
-                    value={form.notesEn}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, notesEn: e.target.value }))
-                    }
-                    rows={2}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminNotesKmLabel")}</Label>
-                  <Textarea
-                    value={form.notesKm}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, notesKm: e.target.value }))
-                    }
-                    rows={2}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
-                <Label className="text-xs font-semibold">
-                  {tk(locale, "checkpointsAdminSocialReelsLabel")}
-                </Label>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <Input
-                    value={form.facebook}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, facebook: e.target.value }))
-                    }
-                    placeholder={t(locale, "facebookLinkPlaceholder")}
-                    className="h-8 text-xs"
-                  />
-                  <Input
-                    value={form.youtube}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, youtube: e.target.value }))
-                    }
-                    placeholder={t(locale, "youtubeLinkPlaceholder")}
-                    className="h-8 text-xs"
-                  />
-                  <Input
-                    value={form.tiktok}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, tiktok: e.target.value }))
-                    }
-                    placeholder={t(locale, "tiktokLinkPlaceholder")}
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <KhmerSongPicker
-                  value={form.song}
-                  onChange={(song) => setForm((f) => ({ ...f, song }))}
-                  locale={locale}
-                  onError={(msg) => setFormError(msg)}
-                />
-              </div>
-
-              <div className="space-y-2 rounded-2xl border p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs">
-                    <Upload className="size-4 text-muted-foreground" />
-                    <span>
-                      {uploading
-                        ? t(locale, "uploading")
-                        : tk(locale, "checkpointsAdminAttachPhotos")}
-                    </span>
-                  </div>
-                  <Input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploading}
-                    className="w-48 text-xs"
-                    onChange={(e) =>
-                      void handleUploadPhoto(e.target.files?.[0])
-                    }
-                  />
-                </div>
-                {form.photos.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2 pt-1">
-                    {form.photos.map((ph, idx) => (
-                      <div
-                        key={idx}
-                        className="relative overflow-hidden rounded-xl border"
-                      >
-                        <img
-                          src={
-                            ph.url.startsWith("http")
-                              ? ph.url
-                              : `${API_BASE}${ph.url}`
-                          }
-                          alt=""
-                          className="h-20 w-full object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm((f) => ({
-                              ...f,
-                              photos: f.photos.filter((_, i) => i !== idx),
-                            }))
-                          }
-                          className="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white"
-                        >
-                          <X className="size-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between rounded-2xl bg-muted/50 px-3 py-2">
-                <Label htmlFor="publish-switch">
-                  {tk(locale, "checkpointsAdminPublishImmediately")}
-                </Label>
-                <Switch
-                  id="publish-switch"
-                  checked={form.isPublished}
-                  onCheckedChange={(v) =>
-                    setForm((f) => ({ ...f, isPublished: v }))
-                  }
-                />
-              </div>
-            </TabsContent>
-
-            {/* Tab 2: Safety Advisory & Cambodia Carrier Signal */}
-            <TabsContent value="safety" className="mt-4 space-y-4">
-              <div className="space-y-1.5">
-                <Label>{tk(locale, "checkpointsAdminSafetyStatus")}</Label>
-                <Select
-                  value={form.safetyLevel}
-                  onValueChange={(v) =>
-                    v &&
-                    setForm((f) => ({ ...f, safetyLevel: v as SafetyLevel }))
-                  }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue>
-                      {(() => {
-                        const opt = SAFETY_LEVEL_OPTIONS.find(
-                          (x) => x.value === form.safetyLevel
-                        )
-                        return opt
-                          ? t(locale, opt.key)
-                          : enumLabel(form.safetyLevel, locale)
-                      })()}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SAFETY_LEVEL_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {t(locale, opt.key)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminSafetySummaryEn")}</Label>
-                  <Textarea
-                    value={form.summaryEn}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, summaryEn: e.target.value }))
-                    }
-                    placeholder={tk(
-                      locale,
-                      "checkpointsAdminSafetySummaryEnPlaceholder"
-                    )}
-                    rows={3}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminSafetySummaryKm")}</Label>
-                  <Textarea
-                    value={form.summaryKm}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, summaryKm: e.target.value }))
-                    }
-                    placeholder={tk(
-                      locale,
-                      "checkpointsAdminSafetySummaryKmPlaceholder"
-                    )}
-                    rows={3}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border p-4">
-                <Label className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {t(locale, "mobileSignal")}
-                </Label>
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="space-y-1.5">
-                    <Label>Smart</Label>
-                    <Select
-                      value={form.smart}
-                      onValueChange={(v) =>
-                        v &&
-                        setForm((f) => ({ ...f, smart: v as SignalStrength }))
-                      }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue>
-                          {(() => {
-                            const s = SIGNAL_STRENGTH_OPTIONS.find(
-                              (x) => x.value === form.smart
-                            )
-                            return s
-                              ? t(locale, s.key)
-                              : enumLabel(form.smart, locale)
-                          })()}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SIGNAL_STRENGTH_OPTIONS.map((s) => (
-                          <SelectItem key={s.value} value={s.value}>
-                            {t(locale, s.key)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Cellcard</Label>
-                    <Select
-                      value={form.cellcard}
-                      onValueChange={(v) =>
-                        v &&
-                        setForm((f) => ({
-                          ...f,
-                          cellcard: v as SignalStrength,
-                        }))
-                      }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue>
-                          {(() => {
-                            const s = SIGNAL_STRENGTH_OPTIONS.find(
-                              (x) => x.value === form.cellcard
-                            )
-                            return s
-                              ? t(locale, s.key)
-                              : enumLabel(form.cellcard, locale)
-                          })()}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SIGNAL_STRENGTH_OPTIONS.map((s) => (
-                          <SelectItem key={s.value} value={s.value}>
-                            {t(locale, s.key)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Metfone</Label>
-                    <Select
-                      value={form.metfone}
-                      onValueChange={(v) =>
-                        v &&
-                        setForm((f) => ({ ...f, metfone: v as SignalStrength }))
-                      }
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue>
-                          {(() => {
-                            const s = SIGNAL_STRENGTH_OPTIONS.find(
-                              (x) => x.value === form.metfone
-                            )
-                            return s
-                              ? t(locale, s.key)
-                              : enumLabel(form.metfone, locale)
-                          })()}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SIGNAL_STRENGTH_OPTIONS.map((s) => (
-                          <SelectItem key={s.value} value={s.value}>
-                            {t(locale, s.key)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-              </div>
-            </TabsContent>
-
-            {/* Tab 3: Access Types, Facilities, Entry Fee & Emergency Contacts */}
-            <TabsContent value="logistics" className="mt-4 space-y-4">
-              <div className="space-y-2">
-                <Label>{tk(locale, "checkpointsAdminAccessTypes")}</Label>
-                <div className="flex flex-wrap gap-2">
-                  {ACCESS_TYPE_OPTIONS.map((opt) => {
-                    const active = form.accessTypes.includes(opt.value)
-                    return (
-                      <Button
-                        key={opt.value}
-                        type="button"
-                        size="sm"
-                        variant={active ? "default" : "outline"}
-                        onClick={() => toggleAccess(opt.value)}
-                      >
-                        {t(locale, opt.key)}
-                      </Button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>{tk(locale, "checkpointsAdminFacilities")}</Label>
-                <div className="flex flex-wrap gap-2">
-                  {FACILITY_OPTIONS.map((opt) => {
-                    const active = form.facilities.includes(opt.value)
-                    return (
-                      <Button
-                        key={opt.value}
-                        type="button"
-                        size="sm"
-                        variant={active ? "default" : "outline"}
-                        onClick={() => toggleFacility(opt.value)}
-                      >
-                        {t(locale, opt.key)}
-                      </Button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 rounded-2xl border p-3">
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminLocalFeeKhr")}</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    value={form.localKHR}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, localKHR: e.target.value }))
-                    }
-                    placeholder="2000"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminForeignerFeeUsd")}</Label>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.5"
-                    value={form.foreignerUSD}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, foreignerUSD: e.target.value }))
-                    }
-                    placeholder="2"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{tk(locale, "checkpointsAdminFeeNote")}</Label>
-                  <Input
-                    value={form.feeNoteEn}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, feeNoteEn: e.target.value }))
-                    }
-                    placeholder={tk(
-                      locale,
-                      "checkpointsAdminFeeNotePlaceholder"
-                    )}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2.5 rounded-2xl border p-3">
-                <Label>
-                  {tk(locale, "checkpointsAdminEmergencyContactsLabel")}
-                </Label>
-                <div className="grid grid-cols-[1fr_1fr_140px_auto] gap-2">
-                  <Input
-                    value={newContactLabel}
-                    onChange={(e) => setNewContactLabel(e.target.value)}
-                    placeholder={tk(
-                      locale,
-                      "checkpointsAdminContactNamePlaceholder"
-                    )}
-                  />
-                  <Input
-                    value={newContactPhone}
-                    onChange={(e) => setNewContactPhone(e.target.value)}
-                    placeholder="+855-12-..."
-                  />
-                  <Select
-                    value={newContactType}
-                    onValueChange={(v) =>
-                      v && setNewContactType(v as EmergencyContactType)
-                    }
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue>
-                        {(() => {
-                          const ct = EMERGENCY_CONTACT_TYPE_OPTIONS.find(
-                            (x) => x.value === newContactType
-                          )
-                          return ct
-                            ? t(locale, ct.key)
-                            : enumLabel(newContactType, locale)
-                        })()}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {EMERGENCY_CONTACT_TYPE_OPTIONS.map((ct) => (
-                        <SelectItem key={ct.value} value={ct.value}>
-                          {t(locale, ct.key)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={addEmergencyContact}
-                  >
-                    {tk(locale, "checkpointsAdminAdd")}
-                  </Button>
-                </div>
-
-                {form.emergencyContacts.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
-                    {form.emergencyContacts.map((c, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-1.5 text-xs"
-                      >
-                        <span>
-                          <strong>{c.label.en}</strong> · {c.phone} (
-                          {enumLabel(c.type, locale)})
-                        </span>
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="size-6"
-                          onClick={() => removeEmergencyContact(idx)}
-                        >
-                          <X className="size-3.5" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </TabsContent>
-          </Tabs>
-
-          <DialogFooter>
+      <ResponsiveModal
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        disabled={saving}
+        maxWidthClass="sm:max-w-2xl"
+        title={
+          editingId
+            ? tk(locale, "checkpointsAdminEditTitle")
+            : tk(locale, "checkpointsAdminCreateTitle")
+        }
+        subtitle={tk(locale, "checkpointsAdminDialogDesc")}
+        footer={
+          <>
             <Button variant="outline" onClick={() => setDialogOpen(false)}>
               {t(locale, "cancel")}
             </Button>
@@ -1266,9 +709,641 @@ export function CheckpointsPage() {
                   ? tk(locale, "checkpointsAdminUpdateSubmit")
                   : tk(locale, "checkpointsAdminCreateSubmit")}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      >
+        {formError && (
+          <Alert variant="destructive" className="rounded-2xl">
+            <AlertDescription className="text-xs">{formError}</AlertDescription>
+          </Alert>
+        )}
+
+        <Tabs defaultValue="basic" className="w-full">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="basic">
+              {tk(locale, "checkpointsAdminTabBasic")}
+            </TabsTrigger>
+            <TabsTrigger value="safety">
+              {tk(locale, "checkpointsAdminTabSafety")}
+            </TabsTrigger>
+            <TabsTrigger value="logistics">
+              {tk(locale, "checkpointsAdminTabLogistics")}
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Tab 1: Basic Info, Bilingual Notes, Map Pin & Photos */}
+          <TabsContent value="basic" className="mt-4 space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminNameEnLabel")}</Label>
+                <Input
+                  value={form.nameEn}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, nameEn: e.target.value }))
+                  }
+                  placeholder={tk(locale, "checkpointsAdminNameEnPlaceholder")}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminNameKmLabel")}</Label>
+                <Input
+                  value={form.nameKm}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, nameKm: e.target.value }))
+                  }
+                  placeholder={tk(locale, "checkpointsAdminNameKmPlaceholder")}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{t(locale, "province")}</Label>
+                <Select
+                  value={form.province}
+                  onValueChange={(v) =>
+                    v && setForm((f) => ({ ...f, province: v as Province }))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>
+                      {provinceLabel(form.province, locale)}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PROVINCES.map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {provinceLabel(p.value, locale)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t(locale, "category")}</Label>
+                <Select
+                  value={form.category}
+                  onValueChange={(v) =>
+                    v &&
+                    setForm((f) => ({
+                      ...f,
+                      category: v as CheckpointCategory,
+                    }))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>
+                      <span className="inline-flex items-center gap-2">
+                        <CategoryPinIcon category={form.category} size={16} />
+                        {categoryLabel(form.category, locale)}
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {CATEGORIES.map((c) => (
+                      <SelectItem key={c.value} value={c.value}>
+                        <span className="inline-flex items-center gap-2">
+                          <CategoryPinIcon category={c.value} size={16} />
+                          {categoryLabel(c.value, locale)}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {isAdmin && (
+              <div className="space-y-1.5">
+                <Label>
+                  {tk(locale, "checkpointsAdminPasteLocationLabel")}
+                </Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={locationPaste}
+                    onChange={(e) => {
+                      setLocationPaste(e.target.value)
+                      if (locationPasteError) setLocationPasteError(null)
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData("text").trim()
+                      if (pasted) {
+                        setLocationPaste(pasted)
+                        e.preventDefault()
+                        void handleApplyLocationInput(pasted)
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        void handleApplyLocationInput()
+                      }
+                    }}
+                    placeholder={tk(
+                      locale,
+                      "checkpointsAdminPasteLocationPlaceholder"
+                    )}
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={resolvingLocation || !locationPaste.trim()}
+                    onClick={() => void handleApplyLocationInput()}
+                    className="shrink-0"
+                  >
+                    {resolvingLocation ? (
+                      <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                    ) : (
+                      <MapPin className="mr-1.5 size-3.5" />
+                    )}
+                    {tk(locale, "checkpointsAdminPinLocation")}
+                  </Button>
+                </div>
+                {locationPasteError && (
+                  <p className="text-xs text-destructive">
+                    {locationPasteError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label>
+                {tk(locale, "checkpointsAdminMapPickLabel")} (
+                {form.point.lat.toFixed(5)}, {form.point.lng.toFixed(5)})
+              </Label>
+              <div className="h-48 overflow-hidden rounded-2xl border">
+                <CambodiaMap
+                  locale={locale}
+                  selectedPoint={form.point}
+                  selectedCategory={form.category}
+                  selectedSafetyLevel={form.safetyLevel}
+                  focusTarget={{
+                    lng: form.point.lng,
+                    lat: form.point.lat,
+                    zoom: 11,
+                  }}
+                  onPickLocation={(pt) => setForm((f) => ({ ...f, point: pt }))}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminNotesEnLabel")}</Label>
+                <Textarea
+                  value={form.notesEn}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, notesEn: e.target.value }))
+                  }
+                  rows={2}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminNotesKmLabel")}</Label>
+                <Textarea
+                  value={form.notesKm}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, notesKm: e.target.value }))
+                  }
+                  rows={2}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
+              <Label className="text-xs font-semibold">
+                {tk(locale, "checkpointsAdminSocialReelsLabel")}
+              </Label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <Input
+                  value={form.facebook}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, facebook: e.target.value }))
+                  }
+                  placeholder={t(locale, "facebookLinkPlaceholder")}
+                  className="h-8 text-xs"
+                />
+                <Input
+                  value={form.youtube}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, youtube: e.target.value }))
+                  }
+                  placeholder={t(locale, "youtubeLinkPlaceholder")}
+                  className="h-8 text-xs"
+                />
+                <Input
+                  value={form.tiktok}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, tiktok: e.target.value }))
+                  }
+                  placeholder={t(locale, "tiktokLinkPlaceholder")}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <KhmerSongPicker
+                value={form.song}
+                onChange={(song) => setForm((f) => ({ ...f, song }))}
+                locale={locale}
+                onError={(msg) => setFormError(msg)}
+              />
+            </div>
+
+            <div className="space-y-2 rounded-2xl border p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs">
+                  <Upload className="size-4 text-muted-foreground" />
+                  <span>
+                    {uploading
+                      ? t(locale, "uploading")
+                      : tk(locale, "checkpointsAdminAttachPhotos")}
+                  </span>
+                </div>
+                <Input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploading}
+                  className="w-48 text-xs"
+                  onChange={(e) => void handleUploadPhoto(e.target.files?.[0])}
+                />
+              </div>
+              {form.photos.length > 0 && (
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  {form.photos.map((ph, idx) => (
+                    <div
+                      key={idx}
+                      className="relative overflow-hidden rounded-xl border"
+                    >
+                      <img
+                        src={
+                          ph.url.startsWith("http")
+                            ? ph.url
+                            : `${API_BASE}${ph.url}`
+                        }
+                        alt=""
+                        className="h-20 w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((f) => ({
+                            ...f,
+                            photos: f.photos.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="absolute top-1 right-1 rounded-full bg-black/60 p-1 text-white"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl bg-muted/50 px-3 py-2">
+              <Label htmlFor="publish-switch">
+                {tk(locale, "checkpointsAdminPublishImmediately")}
+              </Label>
+              <Switch
+                id="publish-switch"
+                checked={form.isPublished}
+                onCheckedChange={(v) =>
+                  setForm((f) => ({ ...f, isPublished: v }))
+                }
+              />
+            </div>
+          </TabsContent>
+
+          {/* Tab 2: Safety Advisory & Cambodia Carrier Signal */}
+          <TabsContent value="safety" className="mt-4 space-y-4">
+            <div className="space-y-1.5">
+              <Label>{tk(locale, "checkpointsAdminSafetyStatus")}</Label>
+              <Select
+                value={form.safetyLevel}
+                onValueChange={(v) =>
+                  v && setForm((f) => ({ ...f, safetyLevel: v as SafetyLevel }))
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue>
+                    {(() => {
+                      const opt = SAFETY_LEVEL_OPTIONS.find(
+                        (x) => x.value === form.safetyLevel
+                      )
+                      return opt
+                        ? t(locale, opt.key)
+                        : enumLabel(form.safetyLevel, locale)
+                    })()}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {SAFETY_LEVEL_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {t(locale, opt.key)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminSafetySummaryEn")}</Label>
+                <Textarea
+                  value={form.summaryEn}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, summaryEn: e.target.value }))
+                  }
+                  placeholder={tk(
+                    locale,
+                    "checkpointsAdminSafetySummaryEnPlaceholder"
+                  )}
+                  rows={3}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminSafetySummaryKm")}</Label>
+                <Textarea
+                  value={form.summaryKm}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, summaryKm: e.target.value }))
+                  }
+                  placeholder={tk(
+                    locale,
+                    "checkpointsAdminSafetySummaryKmPlaceholder"
+                  )}
+                  rows={3}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-2xl border p-4">
+              <Label className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                {t(locale, "mobileSignal")}
+              </Label>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Smart</Label>
+                  <Select
+                    value={form.smart}
+                    onValueChange={(v) =>
+                      v &&
+                      setForm((f) => ({ ...f, smart: v as SignalStrength }))
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {(() => {
+                          const s = SIGNAL_STRENGTH_OPTIONS.find(
+                            (x) => x.value === form.smart
+                          )
+                          return s
+                            ? t(locale, s.key)
+                            : enumLabel(form.smart, locale)
+                        })()}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SIGNAL_STRENGTH_OPTIONS.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                          {t(locale, s.key)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Cellcard</Label>
+                  <Select
+                    value={form.cellcard}
+                    onValueChange={(v) =>
+                      v &&
+                      setForm((f) => ({
+                        ...f,
+                        cellcard: v as SignalStrength,
+                      }))
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {(() => {
+                          const s = SIGNAL_STRENGTH_OPTIONS.find(
+                            (x) => x.value === form.cellcard
+                          )
+                          return s
+                            ? t(locale, s.key)
+                            : enumLabel(form.cellcard, locale)
+                        })()}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SIGNAL_STRENGTH_OPTIONS.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                          {t(locale, s.key)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Metfone</Label>
+                  <Select
+                    value={form.metfone}
+                    onValueChange={(v) =>
+                      v &&
+                      setForm((f) => ({ ...f, metfone: v as SignalStrength }))
+                    }
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        {(() => {
+                          const s = SIGNAL_STRENGTH_OPTIONS.find(
+                            (x) => x.value === form.metfone
+                          )
+                          return s
+                            ? t(locale, s.key)
+                            : enumLabel(form.metfone, locale)
+                        })()}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {SIGNAL_STRENGTH_OPTIONS.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                          {t(locale, s.key)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+          </TabsContent>
+
+          {/* Tab 3: Access Types, Facilities, Entry Fee & Emergency Contacts */}
+          <TabsContent value="logistics" className="mt-4 space-y-4">
+            <div className="space-y-2">
+              <Label>{tk(locale, "checkpointsAdminAccessTypes")}</Label>
+              <div className="flex flex-wrap gap-2">
+                {ACCESS_TYPE_OPTIONS.map((opt) => {
+                  const active = form.accessTypes.includes(opt.value)
+                  return (
+                    <Button
+                      key={opt.value}
+                      type="button"
+                      size="sm"
+                      variant={active ? "default" : "outline"}
+                      onClick={() => toggleAccess(opt.value)}
+                    >
+                      {t(locale, opt.key)}
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>{tk(locale, "checkpointsAdminFacilities")}</Label>
+              <div className="flex flex-wrap gap-2">
+                {FACILITY_OPTIONS.map((opt) => {
+                  const active = form.facilities.includes(opt.value)
+                  return (
+                    <Button
+                      key={opt.value}
+                      type="button"
+                      size="sm"
+                      variant={active ? "default" : "outline"}
+                      onClick={() => toggleFacility(opt.value)}
+                    >
+                      {t(locale, opt.key)}
+                    </Button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 rounded-2xl border p-3">
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminLocalFeeKhr")}</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.localKHR}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, localKHR: e.target.value }))
+                  }
+                  placeholder="2000"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminForeignerFeeUsd")}</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.5"
+                  value={form.foreignerUSD}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, foreignerUSD: e.target.value }))
+                  }
+                  placeholder="2"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{tk(locale, "checkpointsAdminFeeNote")}</Label>
+                <Input
+                  value={form.feeNoteEn}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, feeNoteEn: e.target.value }))
+                  }
+                  placeholder={tk(locale, "checkpointsAdminFeeNotePlaceholder")}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-2xl border p-3">
+              <Label>
+                {tk(locale, "checkpointsAdminEmergencyContactsLabel")}
+              </Label>
+              <div className="grid grid-cols-[1fr_1fr_140px_auto] gap-2">
+                <Input
+                  value={newContactLabel}
+                  onChange={(e) => setNewContactLabel(e.target.value)}
+                  placeholder={tk(
+                    locale,
+                    "checkpointsAdminContactNamePlaceholder"
+                  )}
+                />
+                <Input
+                  value={newContactPhone}
+                  onChange={(e) => setNewContactPhone(e.target.value)}
+                  placeholder="+855-12-..."
+                />
+                <Select
+                  value={newContactType}
+                  onValueChange={(v) =>
+                    v && setNewContactType(v as EmergencyContactType)
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>
+                      {(() => {
+                        const ct = EMERGENCY_CONTACT_TYPE_OPTIONS.find(
+                          (x) => x.value === newContactType
+                        )
+                        return ct
+                          ? t(locale, ct.key)
+                          : enumLabel(newContactType, locale)
+                      })()}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {EMERGENCY_CONTACT_TYPE_OPTIONS.map((ct) => (
+                      <SelectItem key={ct.value} value={ct.value}>
+                        {t(locale, ct.key)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={addEmergencyContact}
+                >
+                  {tk(locale, "checkpointsAdminAdd")}
+                </Button>
+              </div>
+
+              {form.emergencyContacts.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  {form.emergencyContacts.map((c, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between rounded-xl bg-muted/50 px-3 py-1.5 text-xs"
+                    >
+                      <span>
+                        <strong>{c.label.en}</strong> · {c.phone} (
+                        {enumLabel(c.type, locale)})
+                      </span>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-6"
+                        onClick={() => removeEmergencyContact(idx)}
+                      >
+                        <X className="size-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
+      </ResponsiveModal>
     </div>
   )
 }

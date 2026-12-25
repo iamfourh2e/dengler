@@ -54,7 +54,51 @@ export class ApiError extends Error {
   }
 }
 
+const ACCESS_TOKEN_KEY = "dengler_access_token"
+
+function getStoredAccessToken(): string {
+  if (typeof window === "undefined") return ""
+  try {
+    return window.localStorage.getItem(ACCESS_TOKEN_KEY) ?? ""
+  } catch {
+    return ""
+  }
+}
+
+function setStoredAccessToken(token?: string): void {
+  if (typeof window === "undefined") return
+  try {
+    if (token && token.trim()) {
+      window.localStorage.setItem(ACCESS_TOKEN_KEY, token.trim())
+    } else {
+      window.localStorage.removeItem(ACCESS_TOKEN_KEY)
+    }
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+
+type AuthApiResponse = {
+  user: UserProfile
+  access_token?: string
+}
+
+async function authRequest(
+  path: string,
+  body: unknown
+): Promise<{ user: UserProfile }> {
+  const res = await request<AuthApiResponse>(path, {
+    method: "POST",
+    body: JSON.stringify(body),
+  })
+  if (res.access_token) {
+    setStoredAccessToken(res.access_token)
+  }
+  return { user: res.user }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getStoredAccessToken()
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     credentials: "include",
@@ -62,6 +106,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.body instanceof FormData
         ? {}
         : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   })
@@ -186,10 +231,7 @@ export const api = {
 
   // Auth
   async login(email: string, password: string): Promise<{ user: UserProfile }> {
-    return request<{ user: UserProfile }>("/v1/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password }),
-    })
+    return authRequest("/v1/auth/login", { email, password })
   },
 
   async register(
@@ -197,24 +239,18 @@ export const api = {
     password: string,
     displayName?: string
   ): Promise<{ user: UserProfile }> {
-    return request<{ user: UserProfile }>("/v1/auth/register", {
-      method: "POST",
-      body: JSON.stringify({
-        email,
-        password,
-        display_name: displayName ?? "",
-      }),
+    return authRequest("/v1/auth/register", {
+      email,
+      password,
+      display_name: displayName ?? "",
     })
   },
 
   async guestSignIn(displayName?: string): Promise<{ user: UserProfile }> {
     const { deviceId, deviceLabel } = getOrCreateDeviceIdentity()
-    return request<{ user: UserProfile }>("/v1/auth/guest", {
-      method: "POST",
-      body: JSON.stringify({
-        display_name: displayName?.trim() || deviceLabel,
-        device_id: deviceId,
-      }),
+    return authRequest("/v1/auth/guest", {
+      display_name: displayName?.trim() || deviceLabel,
+      device_id: deviceId,
     })
   },
 
@@ -223,45 +259,41 @@ export const api = {
     password?: string
     idToken?: string
   }): Promise<{ user: UserProfile }> {
-    return request<{ user: UserProfile }>("/v1/auth/combo", {
-      method: "POST",
-      body: JSON.stringify({
-        email: payload.email ?? "",
-        password: payload.password ?? "",
-        id_token: payload.idToken ?? "",
-      }),
+    return authRequest("/v1/auth/combo", {
+      email: payload.email ?? "",
+      password: payload.password ?? "",
+      id_token: payload.idToken ?? "",
     })
   },
 
   async googleSignIn(idToken: string): Promise<{ user: UserProfile }> {
-    return request<{ user: UserProfile }>("/v1/auth/google", {
-      method: "POST",
-      body: JSON.stringify({ id_token: idToken }),
-    })
+    return authRequest("/v1/auth/google", { id_token: idToken })
   },
 
   async linkSocialAccount(idToken: string): Promise<{ user: UserProfile }> {
-    return request<{ user: UserProfile }>("/v1/auth/link", {
-      method: "POST",
-      body: JSON.stringify({ id_token: idToken }),
-    })
+    return authRequest("/v1/auth/link", { id_token: idToken })
   },
 
   async logout(): Promise<void> {
-    await request("/v1/auth/logout", {
-      method: "POST",
-      body: JSON.stringify({}),
-    })
+    try {
+      await request("/v1/auth/logout", {
+        method: "POST",
+        body: JSON.stringify({}),
+      })
+    } finally {
+      setStoredAccessToken("")
+    }
   },
 
   async getMe(): Promise<UserProfile | null> {
     try {
-      const res = await request<{ user?: UserProfile | null }>(
-        "/v1/auth/session"
-      )
-      return res.user ?? null
-    } catch {
-      // Network errors (backend offline) return null silently
+      const res = await request<{ user: UserProfile }>("/v1/auth/me")
+      return res.user
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setStoredAccessToken("")
+      }
+      // 401 = not signed in; network errors (backend offline) also return null silently
       return null
     }
   },
@@ -804,5 +836,13 @@ export const api = {
     title?: string
   }> {
     return request(`/v1/social/resolve?url=${encodeURIComponent(url)}`)
+  },
+
+  async resolveMapLocation(url: string): Promise<{
+    resolved_url: string
+    lat: number
+    lng: number
+  }> {
+    return request(`/v1/maps/resolve?url=${encodeURIComponent(url)}`)
   },
 }
