@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Loader2,
   MapPin,
   Pencil,
@@ -40,6 +41,7 @@ import { CambodiaMap } from "@/components/CambodiaMap"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
+import { getCurrentGpsPosition, getGpsErrorKey, GpsError } from "@/lib/gps"
 import { parseLocationInput } from "@/lib/geo"
 import { t, useLocale, type TranslationKey } from "@/lib/i18n"
 import {
@@ -203,6 +205,7 @@ export function CheckpointsPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [locationPaste, setLocationPaste] = useState("")
   const [resolvingLocation, setResolvingLocation] = useState(false)
+  const [locatingGps, setLocatingGps] = useState(false)
   const [locationPasteError, setLocationPasteError] = useState<string | null>(
     null
   )
@@ -870,10 +873,45 @@ export function CheckpointsPage() {
             )}
 
             <div className="space-y-1.5">
-              <Label>
-                {tk(locale, "checkpointsAdminMapPickLabel")} (
-                {form.point.lat.toFixed(5)}, {form.point.lng.toFixed(5)})
-              </Label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label>
+                  {tk(locale, "checkpointsAdminMapPickLabel")} (
+                  {form.point.lat.toFixed(5)}, {form.point.lng.toFixed(5)})
+                </Label>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 rounded-full px-2.5 text-xs"
+                  disabled={locatingGps}
+                  onClick={async () => {
+                    setLocatingGps(true)
+                    setFormError(null)
+                    try {
+                      const fix = await getCurrentGpsPosition()
+                      setForm((f) => ({
+                        ...f,
+                        point: { lat: fix.lat, lng: fix.lng },
+                      }))
+                    } catch (err) {
+                      const key =
+                        err instanceof GpsError
+                          ? getGpsErrorKey(err.code)
+                          : "gpsError"
+                      setFormError(t(locale, key))
+                    } finally {
+                      setLocatingGps(false)
+                    }
+                  }}
+                >
+                  {locatingGps ? (
+                    <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                  ) : (
+                    <Crosshair className="mr-1.5 size-3.5" />
+                  )}
+                  {t(locale, "useMyGps")}
+                </Button>
+              </div>
               <div className="h-48 overflow-hidden rounded-2xl border">
                 <CambodiaMap
                   locale={locale}

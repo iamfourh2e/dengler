@@ -32,6 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { getCurrentGpsPosition, getGpsErrorKey, GpsError } from "@/lib/gps"
 import { t } from "@/lib/i18n"
 import {
   ACCESS_TYPE_OPTIONS,
@@ -262,32 +263,27 @@ export function MyCheckpointDialog({
     applyPoint(pt, false)
   }
 
-  const handleUseMyLocation = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      setError(t(locale, "validationOutsideCambodia"))
-      return
-    }
+  const handleUseMyLocation = async () => {
     setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLocating(false)
-        const pt = {
-          lng: Number(pos.coords.longitude.toFixed(6)),
-          lat: Number(pos.coords.latitude.toFixed(6)),
-        }
-        if (!isPointInCambodia(pt.lng, pt.lat)) {
-          setError(t(locale, "validationOutsideCambodia"))
-          return
-        }
-        setError(null)
-        applyPoint(pt, true)
-      },
-      () => {
-        setLocating(false)
+    try {
+      const fix = await getCurrentGpsPosition({
+        highAccuracyTimeoutMs: 7000,
+        fallbackTimeoutMs: 8000,
+      })
+      const pt = { lng: fix.lng, lat: fix.lat }
+      if (!isPointInCambodia(pt.lng, pt.lat)) {
         setError(t(locale, "validationOutsideCambodia"))
-      },
-      { enableHighAccuracy: true, timeout: 7000, maximumAge: 60_000 }
-    )
+        return
+      }
+      setError(null)
+      applyPoint(pt, true)
+    } catch (err) {
+      const key =
+        err instanceof GpsError ? getGpsErrorKey(err.code) : "gpsError"
+      setError(t(locale, key))
+    } finally {
+      setLocating(false)
+    }
   }
 
   const handleAddPhotos = async (files: File[]) => {

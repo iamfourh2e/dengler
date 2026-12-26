@@ -97,6 +97,16 @@ type StartTarget = { kind: "new" } | { kind: "area"; area: OfflineArea }
 
 const STYLE_LABEL_KEYS: Record<MapStyleId, TranslationKey> = {
   osm: "mapStyleStreet",
+  voyager: "mapStyleVoyager",
+  positron: "mapStylePositron",
+  "dark-matter": "mapStyleDarkMatter",
+  liberty: "mapStyleLiberty",
+  bright: "mapStyleBright",
+  fiord: "mapStyleFiord",
+  colorful: "mapStyleColorful",
+  eclipse: "mapStyleEclipse",
+  graybeard: "mapStyleGraybeard",
+  "arcgis-hybrid": "mapStyleArcgisHybrid",
   google_satellite: "mapStyleSatellite",
   google_hybrid: "mapStyleHybrid",
   google_terrain: "mapStyleTerrain",

@@ -6,10 +6,17 @@ import "maplibre-gl/dist/maplibre-gl.css"
 import {
   Check,
   Compass,
+  Copy,
+  Crosshair,
+  ExternalLink,
   Layers,
+  Loader2,
   Map as MapIcon,
+  MapPin,
   Moon,
   Mountain,
+  Navigation,
+  PlusCircle,
   Satellite,
 } from "lucide-react"
 import type {
@@ -33,6 +40,13 @@ import {
   type NavVehicleType,
 } from "@/lib/category-icons"
 import { t, type TranslationKey } from "@/lib/i18n"
+import {
+  getCurrentGpsPosition,
+  GpsError,
+  mapGeolocationErrorCode,
+  type GpsErrorCode,
+  type GpsFix,
+} from "@/lib/gps"
 
 import {
   GLYPHS_URL,
@@ -48,6 +62,16 @@ maplibregl.setWorkerUrl(maplibreWorkerUrl)
 
 const STYLE_ICONS: Record<MapStyleId, typeof Layers> = {
   osm: MapIcon,
+  voyager: Compass,
+  positron: MapIcon,
+  "dark-matter": Moon,
+  liberty: MapIcon,
+  bright: MapIcon,
+  fiord: Moon,
+  colorful: Layers,
+  eclipse: Moon,
+  graybeard: Mountain,
+  "arcgis-hybrid": Satellite,
   google_satellite: Satellite,
   google_hybrid: Layers,
   google_terrain: Mountain,
@@ -60,6 +84,22 @@ const STYLE_I18N: Record<
   { label: TranslationKey; sublabel: TranslationKey }
 > = {
   osm: { label: "mapStyleStreet", sublabel: "mapStyleStreetSub" },
+  voyager: { label: "mapStyleVoyager", sublabel: "mapStyleVoyagerSub" },
+  positron: { label: "mapStylePositron", sublabel: "mapStylePositronSub" },
+  "dark-matter": {
+    label: "mapStyleDarkMatter",
+    sublabel: "mapStyleDarkMatterSub",
+  },
+  liberty: { label: "mapStyleLiberty", sublabel: "mapStyleLibertySub" },
+  bright: { label: "mapStyleBright", sublabel: "mapStyleBrightSub" },
+  fiord: { label: "mapStyleFiord", sublabel: "mapStyleFiordSub" },
+  colorful: { label: "mapStyleColorful", sublabel: "mapStyleColorfulSub" },
+  eclipse: { label: "mapStyleEclipse", sublabel: "mapStyleEclipseSub" },
+  graybeard: { label: "mapStyleGraybeard", sublabel: "mapStyleGraybeardSub" },
+  "arcgis-hybrid": {
+    label: "mapStyleArcgisHybrid",
+    sublabel: "mapStyleArcgisHybridSub",
+  },
   google_satellite: {
     label: "mapStyleSatellite",
     sublabel: "mapStyleSatelliteSub",
@@ -68,6 +108,378 @@ const STYLE_I18N: Record<
   google_terrain: { label: "mapStyleTerrain", sublabel: "mapStyleTerrainSub" },
   opentopo: { label: "mapStyleTopo", sublabel: "mapStyleTopoSub" },
   google_dark: { label: "mapStyleDark", sublabel: "mapStyleDarkSub" },
+}
+
+const RASTER_STYLES = MAP_STYLES.filter(
+  (s) => !s.styleUrl && Array.isArray(s.tiles) && s.tiles.length > 0
+)
+
+function buildRasterBundleStyle(
+  activeStyleId: MapStyleId
+): maplibregl.StyleSpecification {
+  const basemapSources: Record<string, maplibregl.SourceSpecification> = {}
+  const basemapLayers: maplibregl.LayerSpecification[] = []
+
+  for (const s of RASTER_STYLES) {
+    basemapSources[s.id] = {
+      type: "raster",
+      tiles: s.tiles!,
+      tileSize: 256,
+      maxzoom: s.maxzoom,
+      attribution: s.attribution,
+    }
+    basemapLayers.push({
+      id: s.layerId,
+      type: "raster",
+      source: s.id,
+      layout: {
+        visibility: s.id === activeStyleId ? "visible" : "none",
+      },
+      paint: { ...(s.paint ?? {}), "raster-fade-duration": 0 },
+    })
+    if (s.overlayTiles?.length) {
+      const overlaySourceId = `${s.id}-overlay`
+      basemapSources[overlaySourceId] = {
+        type: "raster",
+        tiles: s.overlayTiles,
+        tileSize: 256,
+        maxzoom: s.maxzoom,
+        attribution: s.attribution,
+      }
+      basemapLayers.push({
+        id: `${s.layerId}-overlay`,
+        type: "raster",
+        source: overlaySourceId,
+        layout: {
+          visibility: s.id === activeStyleId ? "visible" : "none",
+        },
+        paint: { "raster-fade-duration": 0 },
+      })
+    }
+  }
+
+  return {
+    version: 8,
+    glyphs: GLYPHS_URL,
+    sources: basemapSources,
+    layers: [
+      {
+        id: "offline-base-bg",
+        type: "background",
+        paint: {
+          "background-color": isLightMapStyle(activeStyleId)
+            ? "#e2e8f0"
+            : "#0f172a",
+        },
+      },
+      {
+        id: "google-dark-bg",
+        type: "background",
+        layout: {
+          visibility: activeStyleId === "google_dark" ? "visible" : "none",
+        },
+        paint: { "background-color": "#111827" },
+      },
+      ...basemapLayers,
+    ],
+    sky: {
+      "sky-color": "#7dd3fc",
+      "horizon-color": "#e0f2fe",
+      "fog-color": "#f8fafc",
+      "sky-horizon-blend": 0.5,
+      "fog-ground-blend": 0.6,
+    },
+  }
+}
+
+function ensureOverlaySourcesAndLayers(
+  map: maplibregl.Map,
+  isLight: boolean,
+  data: {
+    safetyZones: SafetyZone[]
+    selectedPoint?: GeoPoint | null
+    previewRadiusM?: number
+    routePath?: [number, number][] | null
+    routeOrigin?: GeoPoint | null
+    checkpoints: Checkpoint[]
+    locale: Locale
+    highlightBounds?: MapBounds | null
+  }
+) {
+  if (!map.getSource("terrain-dem")) {
+    map.addSource("terrain-dem", {
+      type: "raster-dem",
+      tiles: [TERRAIN_DEM_URL],
+      tileSize: 256,
+      maxzoom: 11,
+      encoding: "terrarium",
+    })
+  }
+  if (!map.getSource("safety-zones")) {
+    map.addSource("safety-zones", {
+      type: "geojson",
+      data: buildZonesGeoJSON(data.safetyZones),
+    })
+  }
+  if (!map.getSource("preview-circle")) {
+    map.addSource("preview-circle", {
+      type: "geojson",
+      data: buildPreviewGeoJSON(data.selectedPoint, data.previewRadiusM),
+    })
+  }
+  if (!map.getSource("route")) {
+    map.addSource("route", {
+      type: "geojson",
+      data: buildRouteGeoJSON(data.routePath, data.routeOrigin),
+    })
+  }
+  if (!map.getSource("checkpoints")) {
+    map.addSource("checkpoints", {
+      type: "geojson",
+      data: buildCheckpointsGeoJSON(data.checkpoints, data.locale),
+      cluster: false,
+    })
+  }
+  if (!map.getSource("offline-bounds")) {
+    map.addSource("offline-bounds", {
+      type: "geojson",
+      data: buildOfflineBoundsGeoJSON(data.highlightBounds),
+    })
+  }
+
+  const haloColor = isLight
+    ? "rgba(255, 255, 255, 0.97)"
+    : "rgba(15, 23, 42, 0.92)"
+
+  const layers: maplibregl.LayerSpecification[] = [
+    {
+      id: "offline-bounds-fill",
+      type: "fill",
+      source: "offline-bounds",
+      paint: { "fill-color": "#2563eb", "fill-opacity": 0.08 },
+    },
+    {
+      id: "offline-bounds-line",
+      type: "line",
+      source: "offline-bounds",
+      paint: {
+        "line-color": "#2563eb",
+        "line-width": 2,
+        "line-dasharray": [2, 1],
+      },
+    },
+    {
+      id: "safety-zones-fill",
+      type: "fill",
+      source: "safety-zones",
+      layout: { visibility: "visible" },
+      paint: { "fill-color": ["get", "color"], "fill-opacity": 0.22 },
+    },
+    {
+      id: "safety-zones-extrusion",
+      type: "fill-extrusion",
+      source: "safety-zones",
+      layout: { visibility: "none" },
+      paint: {
+        "fill-extrusion-color": ["get", "color"],
+        "fill-extrusion-height": 220,
+        "fill-extrusion-base": 0,
+        "fill-extrusion-opacity": 0.26,
+      },
+    },
+    {
+      id: "safety-zones-line-active",
+      type: "line",
+      source: "safety-zones",
+      filter: ["!=", ["get", "expired"], true],
+      paint: { "line-color": ["get", "color"], "line-width": 2.5 },
+    },
+    {
+      id: "safety-zones-line-expired",
+      type: "line",
+      source: "safety-zones",
+      filter: ["==", ["get", "expired"], true],
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": 2.5,
+        "line-dasharray": [2, 2],
+      },
+    },
+    {
+      id: "preview-circle-fill",
+      type: "fill",
+      source: "preview-circle",
+      paint: { "fill-color": "#3b82f6", "fill-opacity": 0.18 },
+    },
+    {
+      id: "preview-circle-line",
+      type: "line",
+      source: "preview-circle",
+      paint: { "line-color": "#2563eb", "line-width": 2 },
+    },
+    {
+      id: "route-line-casing",
+      type: "line",
+      source: "route",
+      filter: ["==", ["get", "kind"], "line"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.9 },
+    },
+    {
+      id: "route-line",
+      type: "line",
+      source: "route",
+      filter: ["==", ["get", "kind"], "line"],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#2563eb", "line-width": 5 },
+    },
+    {
+      id: "route-origin",
+      type: "circle",
+      source: "route",
+      filter: ["==", ["get", "kind"], "origin"],
+      paint: {
+        "circle-color": "#2563eb",
+        "circle-radius": 7,
+        "circle-stroke-width": 2.5,
+        "circle-stroke-color": "#ffffff",
+      },
+    },
+    {
+      id: "user-checkpoints-halo",
+      type: "circle",
+      source: "checkpoints",
+      filter: ["==", ["get", "user"], true],
+      paint: {
+        "circle-color": USER_CHECKPOINT_PIN_COLOR,
+        "circle-opacity": 0.16,
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          6,
+          11,
+          11,
+          17,
+          14,
+          22,
+          19,
+          30,
+        ],
+        "circle-stroke-color": USER_CHECKPOINT_PIN_COLOR,
+        "circle-stroke-opacity": 0.8,
+        "circle-stroke-width": 1.6,
+      },
+    },
+    {
+      id: "checkpoints-far",
+      type: "symbol",
+      source: "checkpoints",
+      maxzoom: 14,
+      layout: {
+        "icon-image": [
+          "case",
+          ["get", "user"],
+          USER_CHECKPOINT_PIN_IMAGE_ID,
+          ["get", "pinId"],
+        ],
+        "icon-anchor": "bottom",
+        "symbol-sort-key": ["get", "priority"],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          6,
+          0.62,
+          11,
+          0.78,
+          13.5,
+          0.9,
+        ],
+        "icon-allow-overlap": false,
+        "icon-ignore-placement": false,
+        "text-field": ["step", ["zoom"], "", 11, ["get", "label"]],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          11,
+          11.5,
+          13.9,
+          12.5,
+        ],
+        "text-variable-anchor-offset": [
+          "left",
+          [1.2, -1.45],
+          "right",
+          [-1.2, -1.45],
+        ],
+        "text-justify": "auto",
+        "text-max-width": 11,
+        "text-allow-overlap": false,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": ["get", "color"],
+        "text-halo-color": haloColor,
+        "text-halo-width": 2.3,
+        "text-halo-blur": 0.25,
+      },
+    },
+    {
+      id: "checkpoints-near",
+      type: "symbol",
+      source: "checkpoints",
+      minzoom: 14,
+      layout: {
+        "icon-image": [
+          "case",
+          ["get", "user"],
+          USER_CHECKPOINT_PIN_IMAGE_ID,
+          ["get", "pinId"],
+        ],
+        "icon-anchor": "bottom",
+        "symbol-sort-key": ["get", "priority"],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          14,
+          0.92,
+          16,
+          1.06,
+          19,
+          1.2,
+        ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+        "text-field": ["get", "label"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 14, 12.5, 19, 14],
+        "text-variable-anchor-offset": [
+          "left",
+          [1.45, -1.8],
+          "right",
+          [-1.45, -1.8],
+        ],
+        "text-justify": "auto",
+        "text-max-width": 11,
+        "text-allow-overlap": false,
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": ["get", "color"],
+        "text-halo-color": haloColor,
+        "text-halo-width": 2.3,
+        "text-halo-blur": 0.25,
+      },
+    },
+  ]
+
+  for (const layer of layers) {
+    if (!map.getLayer(layer.id)) {
+      map.addLayer(layer)
+    }
+  }
 }
 
 const CAMBODIA_CENTER: [number, number] = [104.9, 12.1]
@@ -511,8 +923,11 @@ export interface CambodiaMapProps {
   topToolbarSlot?: React.ReactNode
   onSelectCheckpoint?: (cp: Checkpoint) => void
   onPickLocation?: (pt: GeoPoint) => void
+  onContextAddCheckpoint?: (pt: GeoPoint) => void
   onStyleChange?: (style: MapStyleId) => void
   onViewChange?: (view: MapViewInfo) => void
+  onUserLocationChange?: (fix: GpsFix) => void
+  onGeolocateError?: (code: GpsErrorCode) => void
   defaultSatellite?: boolean
   defaultStyle?: MapStyleId
   locale?: Locale
@@ -545,22 +960,34 @@ export function CambodiaMap({
   topToolbarSlot,
   onSelectCheckpoint,
   onPickLocation,
+  onContextAddCheckpoint,
   onStyleChange,
   onViewChange,
+  onUserLocationChange,
+  onGeolocateError,
   defaultSatellite = false,
   defaultStyle,
   locale = "en",
   className = "h-full w-full",
 }: CambodiaMapProps) {
   const [mapStyle, setMapStyle] = useState<MapStyleId>(
-    defaultStyle ?? (defaultSatellite ? "google_satellite" : "osm")
+    defaultStyle ?? (defaultSatellite ? "google_satellite" : "bright")
   )
   const [styleMenuOpen, setStyleMenuOpen] = useState(false)
   const [layersCtrlHost, setLayersCtrlHost] = useState<HTMLDivElement | null>(
     null
   )
+  const [ctxMenu, setCtxMenu] = useState<{
+    x: number
+    y: number
+    lat: number
+    lng: number
+  } | null>(null)
+  const [ctxCopied, setCtxCopied] = useState(false)
+  const [ctxGpsBusy, setCtxGpsBusy] = useState(false)
   const containerRef = useRef<HTMLDivElement | null>(null)
   const styleMenuRef = useRef<HTMLDivElement | null>(null)
+  const ctxMenuRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const styleLoadedRef = useRef(false)
   const pendingForce3dRef = useRef(false)
@@ -578,6 +1005,9 @@ export function CambodiaMap({
     cleanupTimer?: number
   } | null>(null)
   const mapStyleRef = useRef(mapStyle)
+  const loadedStyleKindRef = useRef<string>(
+    MAP_STYLES.find((s) => s.id === mapStyle)?.styleUrl ?? "raster"
+  )
   const bottomSheetOpenRef = useRef(bottomSheetOpen)
   const bottomSheetDetentRef = useRef(bottomSheetDetent)
   useEffect(() => {
@@ -586,9 +1016,12 @@ export function CambodiaMap({
   }, [bottomSheetOpen, bottomSheetDetent])
 
   const onPickRef = useRef(onPickLocation)
+  const onContextAddCheckpointRef = useRef(onContextAddCheckpoint)
   const onSelectRef = useRef(onSelectCheckpoint)
   const onStyleChangeRef = useRef(onStyleChange)
   const onViewChangeRef = useRef(onViewChange)
+  const onUserLocationChangeRef = useRef(onUserLocationChange)
+  const onGeolocateErrorRef = useRef(onGeolocateError)
   const onUserInteractionRef = useRef(onUserInteraction)
   const highlightBoundsRef = useRef(highlightBounds)
   const disablePitchRef = useRef(disablePitch)
@@ -608,9 +1041,12 @@ export function CambodiaMap({
   useEffect(() => {
     mapStyleRef.current = mapStyle
     onPickRef.current = onPickLocation
+    onContextAddCheckpointRef.current = onContextAddCheckpoint
     onSelectRef.current = onSelectCheckpoint
     onStyleChangeRef.current = onStyleChange
     onViewChangeRef.current = onViewChange
+    onUserLocationChangeRef.current = onUserLocationChange
+    onGeolocateErrorRef.current = onGeolocateError
     onUserInteractionRef.current = onUserInteraction
     highlightBoundsRef.current = highlightBounds
     disablePitchRef.current = disablePitch
@@ -626,9 +1062,12 @@ export function CambodiaMap({
   }, [
     mapStyle,
     onPickLocation,
+    onContextAddCheckpoint,
     onSelectCheckpoint,
     onStyleChange,
     onViewChange,
+    onUserLocationChange,
+    onGeolocateError,
     onUserInteraction,
     highlightBounds,
     disablePitch,
@@ -660,355 +1099,14 @@ export function CambodiaMap({
   useEffect(() => {
     if (!containerRef.current) return
 
-    const basemapSources = Object.fromEntries(
-      MAP_STYLES.map((s) => [
-        s.id,
-        {
-          type: "raster" as const,
-          tiles: s.tiles,
-          tileSize: 256,
-          maxzoom: s.maxzoom,
-          attribution: s.attribution,
-        },
-      ])
-    )
+    const initialStyleOpt = MAP_STYLES.find((s) => s.id === mapStyleRef.current)
+    const initialStyle: string | maplibregl.StyleSpecification =
+      initialStyleOpt?.styleUrl ?? buildRasterBundleStyle(mapStyleRef.current)
+    loadedStyleKindRef.current = initialStyleOpt?.styleUrl ?? "raster"
 
-    const basemapLayers: maplibregl.LayerSpecification[] = MAP_STYLES.map(
-      (s) => ({
-        id: s.layerId,
-        type: "raster",
-        source: s.id,
-        layout: {
-          visibility: s.id === mapStyleRef.current ? "visible" : "none",
-        },
-        paint: { ...(s.paint ?? {}), "raster-fade-duration": 0 },
-      })
-    )
-
-    // Declare all GeoJSON sources & WebGL layers directly in the initial style
-    // so points and safety zones render on Frame 1 without waiting for map.on("load").
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: {
-        version: 8,
-        glyphs: GLYPHS_URL,
-        sources: {
-          ...basemapSources,
-          "terrain-dem": {
-            type: "raster-dem",
-            tiles: [TERRAIN_DEM_URL],
-            tileSize: 256,
-            maxzoom: 11,
-            encoding: "terrarium",
-          },
-          "safety-zones": {
-            type: "geojson",
-            data: buildZonesGeoJSON(safetyZonesRef.current),
-          },
-          "preview-circle": {
-            type: "geojson",
-            data: buildPreviewGeoJSON(
-              selectedPointRef.current,
-              previewRadiusRef.current
-            ),
-          },
-          route: {
-            type: "geojson",
-            data: buildRouteGeoJSON(
-              routePathRef.current,
-              routeOriginRef.current
-            ),
-          },
-          checkpoints: {
-            type: "geojson",
-            data: buildCheckpointsGeoJSON(
-              checkpointsRef.current,
-              localeRef.current
-            ),
-            cluster: false,
-          },
-          "offline-bounds": {
-            type: "geojson",
-            data: buildOfflineBoundsGeoJSON(highlightBoundsRef.current),
-          },
-        },
-        layers: [
-          {
-            id: "offline-base-bg",
-            type: "background",
-            paint: {
-              "background-color": isLightMapStyle(mapStyleRef.current)
-                ? "#e2e8f0"
-                : "#0f172a",
-            },
-          },
-          {
-            id: "google-dark-bg",
-            type: "background",
-            layout: {
-              visibility:
-                mapStyleRef.current === "google_dark" ? "visible" : "none",
-            },
-            paint: { "background-color": "#111827" },
-          },
-          ...basemapLayers,
-          {
-            id: "offline-bounds-fill",
-            type: "fill",
-            source: "offline-bounds",
-            paint: {
-              "fill-color": "#2563eb",
-              "fill-opacity": 0.08,
-            },
-          },
-          {
-            id: "offline-bounds-line",
-            type: "line",
-            source: "offline-bounds",
-            paint: {
-              "line-color": "#2563eb",
-              "line-width": 2,
-              "line-dasharray": [2, 1],
-            },
-          },
-          {
-            id: "safety-zones-fill",
-            type: "fill",
-            source: "safety-zones",
-            layout: { visibility: "visible" },
-            paint: {
-              "fill-color": ["get", "color"],
-              "fill-opacity": 0.22,
-            },
-          },
-          {
-            id: "safety-zones-extrusion",
-            type: "fill-extrusion",
-            source: "safety-zones",
-            layout: { visibility: "none" },
-            paint: {
-              "fill-extrusion-color": ["get", "color"],
-              "fill-extrusion-height": 220,
-              "fill-extrusion-base": 0,
-              "fill-extrusion-opacity": 0.26,
-            },
-          },
-          {
-            id: "safety-zones-line-active",
-            type: "line",
-            source: "safety-zones",
-            filter: ["!=", ["get", "expired"], true],
-            paint: {
-              "line-color": ["get", "color"],
-              "line-width": 2.5,
-            },
-          },
-          {
-            id: "safety-zones-line-expired",
-            type: "line",
-            source: "safety-zones",
-            filter: ["==", ["get", "expired"], true],
-            paint: {
-              "line-color": ["get", "color"],
-              "line-width": 2.5,
-              "line-dasharray": [2, 2],
-            },
-          },
-          {
-            id: "preview-circle-fill",
-            type: "fill",
-            source: "preview-circle",
-            paint: { "fill-color": "#3b82f6", "fill-opacity": 0.18 },
-          },
-          {
-            id: "preview-circle-line",
-            type: "line",
-            source: "preview-circle",
-            paint: { "line-color": "#2563eb", "line-width": 2 },
-          },
-          {
-            id: "route-line-casing",
-            type: "line",
-            source: "route",
-            filter: ["==", ["get", "kind"], "line"],
-            layout: { "line-cap": "round", "line-join": "round" },
-            paint: {
-              "line-color": "#ffffff",
-              "line-width": 8,
-              "line-opacity": 0.9,
-            },
-          },
-          {
-            id: "route-line",
-            type: "line",
-            source: "route",
-            filter: ["==", ["get", "kind"], "line"],
-            layout: { "line-cap": "round", "line-join": "round" },
-            paint: { "line-color": "#2563eb", "line-width": 5 },
-          },
-          {
-            id: "route-origin",
-            type: "circle",
-            source: "route",
-            filter: ["==", ["get", "kind"], "origin"],
-            paint: {
-              "circle-color": "#2563eb",
-              "circle-radius": 7,
-              "circle-stroke-width": 2.5,
-              "circle-stroke-color": "#ffffff",
-            },
-          },
-          {
-            id: "user-checkpoints-halo",
-            type: "circle",
-            source: "checkpoints",
-            filter: ["==", ["get", "user"], true],
-            paint: {
-              "circle-color": USER_CHECKPOINT_PIN_COLOR,
-              "circle-opacity": 0.16,
-              "circle-radius": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                6,
-                11,
-                11,
-                17,
-                14,
-                22,
-                19,
-                30,
-              ],
-              "circle-stroke-color": USER_CHECKPOINT_PIN_COLOR,
-              "circle-stroke-opacity": 0.8,
-              "circle-stroke-width": 1.6,
-            },
-          },
-          {
-            id: "checkpoints-far",
-            type: "symbol",
-            source: "checkpoints",
-            maxzoom: 14,
-            layout: {
-              "icon-image": [
-                "case",
-                ["get", "user"],
-                USER_CHECKPOINT_PIN_IMAGE_ID,
-                ["get", "pinId"],
-              ],
-              "icon-anchor": "bottom",
-              "symbol-sort-key": ["get", "priority"],
-              "icon-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                6,
-                0.62,
-                11,
-                0.78,
-                13.5,
-                0.9,
-              ],
-              "icon-allow-overlap": false,
-              "icon-ignore-placement": false,
-              "text-field": ["step", ["zoom"], "", 11, ["get", "label"]],
-              "text-font": ["Open Sans Semibold"],
-              "text-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                11,
-                11.5,
-                13.9,
-                12.5,
-              ],
-              "text-variable-anchor-offset": [
-                "left",
-                [1.2, -1.45],
-                "right",
-                [-1.2, -1.45],
-              ],
-              "text-justify": "auto",
-              "text-max-width": 11,
-              "text-allow-overlap": false,
-              "text-optional": true,
-            },
-            paint: {
-              "text-color": ["get", "color"],
-              "text-halo-color": isLightMapStyle(mapStyleRef.current)
-                ? "rgba(255, 255, 255, 0.97)"
-                : "rgba(15, 23, 42, 0.92)",
-              "text-halo-width": 2.3,
-              "text-halo-blur": 0.25,
-            },
-          },
-          {
-            id: "checkpoints-near",
-            type: "symbol",
-            source: "checkpoints",
-            minzoom: 14,
-            layout: {
-              "icon-image": [
-                "case",
-                ["get", "user"],
-                USER_CHECKPOINT_PIN_IMAGE_ID,
-                ["get", "pinId"],
-              ],
-              "icon-anchor": "bottom",
-              "symbol-sort-key": ["get", "priority"],
-              "icon-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                0.92,
-                16,
-                1.06,
-                19,
-                1.2,
-              ],
-              "icon-allow-overlap": true,
-              "icon-ignore-placement": true,
-              "text-field": ["get", "label"],
-              "text-font": ["Open Sans Semibold"],
-              "text-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                12.5,
-                19,
-                14,
-              ],
-              "text-variable-anchor-offset": [
-                "left",
-                [1.45, -1.8],
-                "right",
-                [-1.45, -1.8],
-              ],
-              "text-justify": "auto",
-              "text-max-width": 11,
-              "text-allow-overlap": false,
-              "text-optional": true,
-            },
-            paint: {
-              "text-color": ["get", "color"],
-              "text-halo-color": isLightMapStyle(mapStyleRef.current)
-                ? "rgba(255, 255, 255, 0.97)"
-                : "rgba(15, 23, 42, 0.92)",
-              "text-halo-width": 2.3,
-              "text-halo-blur": 0.25,
-            },
-          },
-        ],
-        sky: {
-          "sky-color": "#7dd3fc",
-          "horizon-color": "#e0f2fe",
-          "fog-color": "#f8fafc",
-          "sky-horizon-blend": 0.5,
-          "fog-ground-blend": 0.6,
-        },
-      },
+      style: initialStyle,
       center: initialFocusRef.current
         ? [initialFocusRef.current.lng, initialFocusRef.current.lat]
         : CAMBODIA_CENTER,
@@ -1020,6 +1118,7 @@ export function CambodiaMap({
       bearing: 0,
       maxPitch: disablePitchRef.current ? 0 : 75,
       dragRotate: !disablePitchRef.current,
+      touchZoomRotate: true,
       touchPitch: !disablePitchRef.current,
       pitchWithRotate: !disablePitchRef.current,
       pixelRatio:
@@ -1043,18 +1142,47 @@ export function CambodiaMap({
       const isTouchDevice =
         typeof window !== "undefined" &&
         window.matchMedia("(pointer: coarse)").matches
-      map.addControl(
-        new maplibregl.GeolocateControl({
-          positionOptions: {
-            enableHighAccuracy: isTouchDevice,
-            timeout: 10_000,
-            maximumAge: 30_000,
-          },
-          trackUserLocation: true,
-          showUserLocation: true,
-        }),
-        "top-left"
-      )
+      const geolocate = new maplibregl.GeolocateControl({
+        positionOptions: {
+          enableHighAccuracy: isTouchDevice,
+          timeout: 10_000,
+          maximumAge: 15_000,
+        },
+        fitBoundsOptions: { maxZoom: 16 },
+        trackUserLocation: true,
+        showUserLocation: true,
+        showAccuracyCircle: true,
+      })
+      geolocate.on("geolocate", (ev) => {
+        if (!ev?.coords) return
+        onUserLocationChangeRef.current?.({
+          lat: Number(ev.coords.latitude.toFixed(6)),
+          lng: Number(ev.coords.longitude.toFixed(6)),
+          accuracy: Number.isFinite(ev.coords.accuracy)
+            ? ev.coords.accuracy
+            : null,
+          heading:
+            typeof ev.coords.heading === "number" &&
+            Number.isFinite(ev.coords.heading)
+              ? ev.coords.heading
+              : null,
+          speed:
+            typeof ev.coords.speed === "number" &&
+            Number.isFinite(ev.coords.speed)
+              ? ev.coords.speed
+              : null,
+          timestamp: ev.timestamp || Date.now(),
+        })
+      })
+      geolocate.on("error", (err) => {
+        const isSecure =
+          typeof window !== "undefined" ? window.isSecureContext : true
+        const code: GpsErrorCode = !isSecure
+          ? "INSECURE_CONTEXT"
+          : mapGeolocationErrorCode(err)
+        onGeolocateErrorRef.current?.(code)
+      })
+      map.addControl(geolocate, "top-left")
 
       const layersHost = document.createElement("div")
       layersHost.className = "maplibregl-ctrl relative"
@@ -1068,9 +1196,89 @@ export function CambodiaMap({
       setLayersCtrlHost(layersHost)
     }
 
-    // Re-sync once style finishes initializing in case props arrived mid-init
+    const openContextMenuAt = (
+      clientPoint: { x: number; y: number },
+      lngLat: { lng: number; lat: number }
+    ) => {
+      const el = containerRef.current
+      if (!el) return
+      const rect = el.getBoundingClientRect()
+      const menuW = 228
+      const menuH = 260
+      const x = Math.max(8, Math.min(clientPoint.x, rect.width - menuW - 8))
+      const y = Math.max(8, Math.min(clientPoint.y, rect.height - menuH - 8))
+      setCtxCopied(false)
+      setCtxMenu({
+        x,
+        y,
+        lat: Number(lngLat.lat.toFixed(6)),
+        lng: Number(lngLat.lng.toFixed(6)),
+      })
+    }
+
+    map.on("contextmenu", (e) => {
+      e.preventDefault()
+      openContextMenuAt(e.point, e.lngLat)
+    })
+
+    // Mobile long-press (500ms hold) opens the same context menu
+    const mapEl = containerRef.current
+    let longPressTimer: number | null = null
+    let touchStartPos: { x: number; y: number } | null = null
+    const cancelLongPress = () => {
+      if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer)
+        longPressTimer = null
+      }
+      touchStartPos = null
+    }
+    const onTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length !== 1) {
+        cancelLongPress()
+        return
+      }
+      const touch = ev.touches[0]
+      const rect = mapEl.getBoundingClientRect()
+      const relX = touch.clientX - rect.left
+      const relY = touch.clientY - rect.top
+      touchStartPos = { x: relX, y: relY }
+      longPressTimer = window.setTimeout(() => {
+        longPressTimer = null
+        const lngLat = map.unproject([relX, relY])
+        openContextMenuAt({ x: relX, y: relY }, lngLat)
+      }, 500)
+    }
+    const onTouchMove = (ev: TouchEvent) => {
+      if (!touchStartPos || ev.touches.length !== 1) {
+        cancelLongPress()
+        return
+      }
+      const touch = ev.touches[0]
+      const rect = mapEl.getBoundingClientRect()
+      const dx = touch.clientX - rect.left - touchStartPos.x
+      const dy = touch.clientY - rect.top - touchStartPos.y
+      if (Math.hypot(dx, dy) > 10) {
+        cancelLongPress()
+      }
+    }
+    mapEl.addEventListener("touchstart", onTouchStart, { passive: true })
+    mapEl.addEventListener("touchmove", onTouchMove, { passive: true })
+    mapEl.addEventListener("touchend", cancelLongPress, { passive: true })
+    mapEl.addEventListener("touchcancel", cancelLongPress, { passive: true })
+
+    // Re-sync once style finishes initializing (initial load or vector GL style switch)
     map.on("style.load", () => {
       styleLoadedRef.current = true
+      ensureOverlaySourcesAndLayers(map, isLightMapStyle(mapStyleRef.current), {
+        safetyZones: safetyZonesRef.current,
+        selectedPoint: selectedPointRef.current,
+        previewRadiusM: previewRadiusRef.current,
+        routePath: routePathRef.current,
+        routeOrigin: routeOriginRef.current,
+        checkpoints: checkpointsRef.current,
+        locale: localeRef.current,
+        highlightBounds: highlightBoundsRef.current,
+      })
       void registerCategoryMapIcons(map)
       const cpSrc = map.getSource("checkpoints") as
         maplibregl.GeoJSONSource | undefined
@@ -1100,10 +1308,18 @@ export function CambodiaMap({
           mapStyleRef.current === "google_dark" ? "visible" : "none"
         )
       }
-      for (const s of MAP_STYLES) {
+      for (const s of RASTER_STYLES) {
         if (map.getLayer(s.layerId)) {
           map.setLayoutProperty(
             s.layerId,
+            "visibility",
+            s.id === mapStyleRef.current ? "visible" : "none"
+          )
+        }
+        const overlayLayerId = `${s.layerId}-overlay`
+        if (map.getLayer(overlayLayerId)) {
+          map.setLayoutProperty(
+            overlayLayerId,
             "visibility",
             s.id === mapStyleRef.current ? "visible" : "none"
           )
@@ -1212,6 +1428,11 @@ export function CambodiaMap({
 
     mapRef.current = map
     return () => {
+      cancelLongPress()
+      mapEl.removeEventListener("touchstart", onTouchStart)
+      mapEl.removeEventListener("touchmove", onTouchMove)
+      mapEl.removeEventListener("touchend", cancelLongPress)
+      mapEl.removeEventListener("touchcancel", cancelLongPress)
       pickMarkerRef.current?.remove()
       vehicleMarkerRef.current?.remove()
       if (selectedMarkerRef.current) {
@@ -1732,10 +1953,30 @@ export function CambodiaMap({
     }
   }, [bottomSheetOpen, navActive])
 
-  // Switch active basemap style visibility
+  // Switch active basemap style (vector GL styleUrl or raster layer visibility)
   useEffect(() => {
     const map = mapRef.current
     if (!map || !styleLoadedRef.current) return
+
+    const styleOpt = MAP_STYLES.find((s) => s.id === mapStyle)
+    const targetKind = styleOpt?.styleUrl ?? "raster"
+
+    if (styleOpt?.styleUrl) {
+      if (loadedStyleKindRef.current !== targetKind) {
+        styleLoadedRef.current = false
+        loadedStyleKindRef.current = targetKind
+        map.setStyle(styleOpt.styleUrl)
+      }
+      return
+    }
+
+    if (loadedStyleKindRef.current !== "raster") {
+      styleLoadedRef.current = false
+      loadedStyleKindRef.current = "raster"
+      map.setStyle(buildRasterBundleStyle(mapStyle))
+      return
+    }
+
     if (map.getLayer("offline-base-bg")) {
       map.setPaintProperty(
         "offline-base-bg",
@@ -1750,10 +1991,18 @@ export function CambodiaMap({
         mapStyle === "google_dark" ? "visible" : "none"
       )
     }
-    for (const s of MAP_STYLES) {
+    for (const s of RASTER_STYLES) {
       if (map.getLayer(s.layerId)) {
         map.setLayoutProperty(
           s.layerId,
+          "visibility",
+          s.id === mapStyle ? "visible" : "none"
+        )
+      }
+      const overlayLayerId = `${s.layerId}-overlay`
+      if (map.getLayer(overlayLayerId)) {
+        map.setLayoutProperty(
+          overlayLayerId,
           "visibility",
           s.id === mapStyle ? "visible" : "none"
         )
@@ -1795,6 +2044,30 @@ export function CambodiaMap({
     }
   }, [])
 
+  // Dismiss map context menu on outside click/touch or Escape
+  useEffect(() => {
+    if (!ctxMenu) return
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (
+        ctxMenuRef.current &&
+        !ctxMenuRef.current.contains(e.target as Node)
+      ) {
+        setCtxMenu(null)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCtxMenu(null)
+    }
+    document.addEventListener("mousedown", onPointerDown)
+    document.addEventListener("touchstart", onPointerDown, { passive: true })
+    window.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown)
+      document.removeEventListener("touchstart", onPointerDown)
+      window.removeEventListener("keydown", onKeyDown)
+    }
+  }, [ctxMenu])
+
   const activeStyleOption =
     MAP_STYLES.find((s) => s.id === mapStyle) ?? MAP_STYLES[0]
 
@@ -1806,6 +2079,145 @@ export function CambodiaMap({
           <div className="pointer-events-auto min-w-0 flex-1 sm:flex-initial">
             {topToolbarSlot}
           </div>
+        </div>
+      )}
+      {ctxMenu && (
+        <div
+          ref={ctxMenuRef}
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+          className="absolute z-40 w-57 overflow-hidden rounded-2xl border border-border/70 bg-popover/95 p-1.5 text-xs text-popover-foreground shadow-2xl ring-1 ring-black/5 backdrop-blur-xl dark:ring-white/10"
+          role="menu"
+        >
+          <div className="mb-1 flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+            <span className="truncate">
+              {ctxMenu.lat.toFixed(5)}, {ctxMenu.lng.toFixed(5)}
+            </span>
+          </div>
+
+          {onPickLocation && (
+            <button
+              type="button"
+              onClick={() => {
+                onPickRef.current?.({ lat: ctxMenu.lat, lng: ctxMenu.lng })
+                setCtxMenu(null)
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left font-medium transition hover:bg-muted"
+            >
+              <MapPin className="size-3.5 shrink-0 text-primary" />
+              <span>{t(locale, "mapCtxPickLocation")}</span>
+            </button>
+          )}
+
+          {onContextAddCheckpoint && (
+            <button
+              type="button"
+              onClick={() => {
+                onContextAddCheckpointRef.current?.({
+                  lat: ctxMenu.lat,
+                  lng: ctxMenu.lng,
+                })
+                setCtxMenu(null)
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left font-medium transition hover:bg-muted"
+            >
+              <PlusCircle className="size-3.5 shrink-0 text-primary" />
+              <span>{t(locale, "mapCtxAddCheckpoint")}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={ctxGpsBusy}
+            onClick={async () => {
+              setCtxGpsBusy(true)
+              try {
+                const fix = await getCurrentGpsPosition({
+                  highAccuracyTimeoutMs: 6000,
+                  fallbackTimeoutMs: 8000,
+                })
+                onUserLocationChangeRef.current?.(fix)
+                onPickRef.current?.({ lat: fix.lat, lng: fix.lng })
+                mapRef.current?.flyTo({
+                  center: [fix.lng, fix.lat],
+                  zoom: Math.max(mapRef.current?.getZoom() ?? 14, 15),
+                  duration: 700,
+                })
+                setCtxMenu(null)
+              } catch (err) {
+                if (err instanceof GpsError) {
+                  onGeolocateErrorRef.current?.(err.code)
+                }
+              } finally {
+                setCtxGpsBusy(false)
+              }
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted disabled:opacity-50"
+          >
+            {ctxGpsBusy ? (
+              <Loader2 className="size-3.5 shrink-0 animate-spin text-emerald-600" />
+            ) : (
+              <Crosshair className="size-3.5 shrink-0 text-emerald-600" />
+            )}
+            <span>{t(locale, "mapCtxUseMyGps")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard?.writeText(
+                  `${ctxMenu.lat}, ${ctxMenu.lng}`
+                )
+                setCtxCopied(true)
+                window.setTimeout(() => setCtxMenu(null), 650)
+              } catch {
+                setCtxMenu(null)
+              }
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted"
+          >
+            {ctxCopied ? (
+              <Check className="size-3.5 shrink-0 text-emerald-600" />
+            ) : (
+              <Copy className="size-3.5 shrink-0 text-muted-foreground" />
+            )}
+            <span>
+              {ctxCopied
+                ? t(locale, "mapCtxCopied")
+                : t(locale, "mapCtxCopyCoords")}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              mapRef.current?.easeTo({
+                center: [ctxMenu.lng, ctxMenu.lat],
+                duration: 500,
+              })
+              setCtxMenu(null)
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted"
+          >
+            <Navigation className="size-3.5 shrink-0 text-muted-foreground" />
+            <span>{t(locale, "mapCtxCenterHere")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              window.open(
+                `https://www.google.com/maps?q=${ctxMenu.lat},${ctxMenu.lng}`,
+                "_blank",
+                "noopener,noreferrer"
+              )
+              setCtxMenu(null)
+            }}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted"
+          >
+            <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" />
+            <span>{t(locale, "mapCtxOpenGoogleMaps")}</span>
+          </button>
         </div>
       )}
       {layersCtrlHost &&
@@ -1831,7 +2243,7 @@ export function CambodiaMap({
               </button>
             </div>
             {styleMenuOpen && (
-              <div className="absolute top-0 left-full z-30 ml-2 w-56 overflow-hidden rounded-2xl border bg-card p-1 shadow-xl ring-1 ring-border">
+              <div className="absolute top-0 left-full z-30 ml-2 max-h-[65dvh] w-56 overflow-y-auto rounded-2xl border bg-card p-1 shadow-xl ring-1 ring-border">
                 {MAP_STYLES.map((styleOpt) => {
                   const selected = styleOpt.id === mapStyle
                   const StyleIcon = STYLE_ICONS[styleOpt.id]

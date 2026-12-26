@@ -6,6 +6,16 @@ export const TILE_URL =
 
 export type MapStyleId =
   | "osm"
+  | "voyager"
+  | "positron"
+  | "dark-matter"
+  | "liberty"
+  | "bright"
+  | "fiord"
+  | "colorful"
+  | "eclipse"
+  | "graybeard"
+  | "arcgis-hybrid"
   | "google_satellite"
   | "google_hybrid"
   | "google_terrain"
@@ -17,7 +27,9 @@ export interface MapStyleOption {
   label: string
   sublabel: string
   layerId: string
-  tiles: string[]
+  styleUrl?: string
+  tiles?: string[]
+  overlayTiles?: string[]
   maxzoom: number
   attribution: string
   paint?: maplibregl.RasterLayerSpecification["paint"]
@@ -26,12 +38,108 @@ export interface MapStyleOption {
 export const MAP_STYLES: MapStyleOption[] = [
   {
     id: "osm",
-    label: "Street Map",
+    label: "OSM",
     sublabel: "OpenStreetMap",
     layerId: "osm-tiles",
     tiles: [TILE_URL],
     maxzoom: 19,
     attribution: "© OpenStreetMap contributors",
+  },
+  {
+    id: "voyager",
+    label: "Voyager",
+    sublabel: "CARTO",
+    layerId: "voyager-gl",
+    styleUrl: "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json",
+    maxzoom: 20,
+    attribution: "© CARTO © OpenStreetMap contributors",
+  },
+  {
+    id: "positron",
+    label: "Positron",
+    sublabel: "CARTO",
+    layerId: "positron-gl",
+    styleUrl: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+    maxzoom: 20,
+    attribution: "© CARTO © OpenStreetMap contributors",
+  },
+  {
+    id: "dark-matter",
+    label: "Dark Matter",
+    sublabel: "CARTO",
+    layerId: "dark-matter-gl",
+    styleUrl:
+      "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
+    maxzoom: 20,
+    attribution: "© CARTO © OpenStreetMap contributors",
+  },
+  {
+    id: "liberty",
+    label: "Liberty",
+    sublabel: "OpenFreeMap",
+    layerId: "liberty-gl",
+    styleUrl: "https://tiles.openfreemap.org/styles/liberty",
+    maxzoom: 20,
+    attribution: "© OpenFreeMap © OpenStreetMap contributors",
+  },
+  {
+    id: "bright",
+    label: "Bright",
+    sublabel: "OpenFreeMap",
+    layerId: "bright-gl",
+    styleUrl: "https://tiles.openfreemap.org/styles/bright",
+    maxzoom: 20,
+    attribution: "© OpenFreeMap © OpenStreetMap contributors",
+  },
+  {
+    id: "fiord",
+    label: "Fiord",
+    sublabel: "OpenFreeMap",
+    layerId: "fiord-gl",
+    styleUrl: "https://tiles.openfreemap.org/styles/fiord",
+    maxzoom: 20,
+    attribution: "© OpenFreeMap © OpenStreetMap contributors",
+  },
+  {
+    id: "colorful",
+    label: "Colorful",
+    sublabel: "VersaTiles",
+    layerId: "colorful-gl",
+    styleUrl: "https://tiles.versatiles.org/assets/styles/colorful/style.json",
+    maxzoom: 20,
+    attribution: "© VersaTiles © OpenStreetMap contributors",
+  },
+  {
+    id: "eclipse",
+    label: "Eclipse",
+    sublabel: "VersaTiles",
+    layerId: "eclipse-gl",
+    styleUrl: "https://tiles.versatiles.org/assets/styles/eclipse/style.json",
+    maxzoom: 20,
+    attribution: "© VersaTiles © OpenStreetMap contributors",
+  },
+  {
+    id: "graybeard",
+    label: "Graybeard",
+    sublabel: "VersaTiles",
+    layerId: "graybeard-gl",
+    styleUrl: "https://tiles.versatiles.org/assets/styles/graybeard/style.json",
+    maxzoom: 20,
+    attribution: "© VersaTiles © OpenStreetMap contributors",
+  },
+  {
+    id: "arcgis-hybrid",
+    label: "ArcGIS Hybrid",
+    sublabel: "Esri imagery + labels",
+    layerId: "arcgis-hybrid-tiles",
+    tiles: [
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    ],
+    overlayTiles: [
+      "https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    ],
+    maxzoom: 19,
+    attribution: "Tiles © Esri",
   },
   {
     id: "google_satellite",
@@ -111,5 +219,15 @@ export const GLYPHS_URL =
   "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
 
 export function isLightMapStyle(style: MapStyleId): boolean {
-  return style === "osm" || style === "google_terrain" || style === "opentopo"
+  return (
+    style === "osm" ||
+    style === "voyager" ||
+    style === "positron" ||
+    style === "liberty" ||
+    style === "bright" ||
+    style === "colorful" ||
+    style === "graybeard" ||
+    style === "google_terrain" ||
+    style === "opentopo"
+  )
 }

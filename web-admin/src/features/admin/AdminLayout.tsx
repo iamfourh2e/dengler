@@ -2,7 +2,6 @@ import { Link, Outlet, useNavigate } from "@tanstack/react-router"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   CheckSquare,
-  Globe,
   LogOut,
   MapPin,
   ShieldAlert,
@@ -14,6 +13,8 @@ import { queryKeys, useMe, useSubmissions } from "@/api/queries"
 import { enumLabel } from "@/lib/labels"
 import { signOutFirebase } from "@/lib/firebase"
 import { t, useLocale } from "@/lib/i18n"
+import { LanguageChanger } from "@/components/LanguageChanger"
+import { ThemeChanger } from "@/components/ThemeChanger"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
@@ -21,9 +22,7 @@ import { Separator } from "@/components/ui/separator"
 export function AdminLayout() {
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const { locale, toggleLocale } = useLocale()
-  const isKm = locale === "km"
-  const uiLang = isKm ? t(locale, "langKhmer") : t(locale, "langEnglish")
+  const { locale } = useLocale()
   const { data: me, isLoading } = useMe()
   const isAuthorized =
     me && (me.role === "USER_ROLE_ADMIN" || me.role === "USER_ROLE_APPROVER")
@@ -89,16 +88,8 @@ export function AdminLayout() {
             </div>
           </div>
           <div className="flex items-center gap-1.5 md:hidden">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-full px-2.5 text-xs"
-              onClick={toggleLocale}
-            >
-              <Globe className="mr-1 size-3.5" />
-              {isKm ? t(locale, "langCodeEn") : t(locale, "langCodeKm")}
-            </Button>
+            <LanguageChanger variant="compact" />
+            <ThemeChanger variant="compact" />
             <Button variant="outline" size="sm" onClick={handleLogout}>
               <LogOut className="mr-1 size-3.5" />
               {t(locale, "signOut")}
@@ -163,19 +154,10 @@ export function AdminLayout() {
             {t(locale, "publicExplorerMap")}
           </Link>
 
-          <button
-            type="button"
-            onClick={toggleLocale}
-            className="hidden items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground sm:text-sm md:flex"
-          >
-            <span className="flex items-center gap-2">
-              <Globe className="size-4" />
-              {t(locale, "languageLabel")}: {uiLang}
-            </span>
-            <Badge variant="outline" className="text-[10.5px]">
-              {isKm ? t(locale, "langCodeEn") : t(locale, "langCodeKm")}
-            </Badge>
-          </button>
+          <div className="hidden flex-col gap-1 md:flex">
+            <LanguageChanger variant="sidebar" />
+            <ThemeChanger variant="sidebar" />
+          </div>
         </nav>
 
         <div className="mt-4 hidden space-y-3 rounded-3xl border bg-background/70 p-3 md:block">

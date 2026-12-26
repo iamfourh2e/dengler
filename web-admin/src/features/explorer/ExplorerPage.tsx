@@ -26,7 +26,6 @@ import {
   Flag,
   Flame,
   Footprints,
-  Globe,
   ImagePlus,
   Link2,
   List,
@@ -90,7 +89,7 @@ import {
   signOutFirebase,
   type ConfirmationResult,
 } from "@/lib/firebase"
-import { loadSavedLocale, saveLocale, t } from "@/lib/i18n"
+import { t, useLocale } from "@/lib/i18n"
 import {
   ACCESS_TYPE_OPTIONS,
   FACILITY_OPTIONS,
@@ -110,6 +109,15 @@ import {
   verifySocialLinkForReels,
   type SocialPlatform,
 } from "@/lib/social-links"
+import {
+  getCurrentGpsPosition,
+  getGpsErrorKey,
+  GpsError,
+  requestCompassPermission,
+  watchDeviceCompass,
+  watchGpsPosition,
+  type GpsFix,
+} from "@/lib/gps"
 import { type NavVehicleType } from "@/lib/category-icons"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import {
@@ -125,6 +133,8 @@ import {
   getTrailerSongLabel,
 } from "@/lib/reels-audio"
 import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
+import { LanguageChanger } from "@/components/LanguageChanger"
+import { ThemeChanger } from "@/components/ThemeChanger"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { HorizontalScroll } from "@/components/ui/horizontal-scroll"
@@ -943,17 +953,7 @@ export function ExplorerPage() {
     }
   }, [qc])
 
-  const [locale, setLocale] = useState<Locale>(() => loadSavedLocale())
-  useEffect(() => {
-    document.documentElement.lang = locale
-  }, [locale])
-  const toggleLocale = () => {
-    setLocale((prev) => {
-      const next: Locale = prev === "en" ? "km" : "en"
-      saveLocale(next)
-      return next
-    })
-  }
+  const { locale } = useLocale()
   const [search, setSearch] = useState("")
   const deferredSearch = useDeferredValue(search)
   const [provinceFilters, setProvinceFilters] = useState<string[]>([])
@@ -985,7 +985,10 @@ export function ExplorerPage() {
     pitch?: number
     zoom?: number
   } | null>(null)
-  const watchIdRef = useRef<number | null>(null)
+  const stopWatchRef = useRef<(() => void) | null>(null)
+  const stopCompassRef = useRef<(() => void) | null>(null)
+  const compassHeadingRef = useRef<number | null>(null)
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null)
   const lastSpokenStepRef = useRef<number>(-1)
   const activeRouteRef = useRef<ActiveRouteInfo | null>(null)
   useEffect(() => {
@@ -1440,7 +1443,7 @@ export function ExplorerPage() {
     lat: number
     zoom?: number
   } | null>(null)
-  const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("osm")
+  const [mainMapStyle, setMainMapStyle] = useState<MapStyleId>("bright")
   const mainMapViewRef = useRef<MapViewInfo | null>(null)
   const [mapBounds, setMapBounds] = useState<MapViewInfo["bounds"] | null>(null)
   const [inMapViewOnly, setInMapViewOnly] = useState(true)
@@ -1633,7 +1636,7 @@ export function ExplorerPage() {
     }
   }
 
-  const handleToggleNearestSort = () => {
+  const handleToggleNearestSort = async () => {
     if (sortByNearest) {
       setSortByNearest(false)
       return
@@ -1642,7 +1645,15 @@ export function ExplorerPage() {
       setSortByNearest(true)
       return
     }
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
+    setLocatingUser(true)
+    try {
+      const fix = await getCurrentGpsPosition({
+        highAccuracyTimeoutMs: 6000,
+        fallbackTimeoutMs: 8000,
+      })
+      setUserLocation({ lat: fix.lat, lng: fix.lng })
+      setSortByNearest(true)
+    } catch {
       if (mainMapViewRef.current) {
         setUserLocation({
           lng: mainMapViewRef.current.lng,
@@ -1650,30 +1661,9 @@ export function ExplorerPage() {
         })
         setSortByNearest(true)
       }
-      return
+    } finally {
+      setLocatingUser(false)
     }
-    setLocatingUser(true)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserLocation({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        })
-        setSortByNearest(true)
-        setLocatingUser(false)
-      },
-      () => {
-        if (mainMapViewRef.current) {
-          setUserLocation({
-            lng: mainMapViewRef.current.lng,
-            lat: mainMapViewRef.current.lat,
-          })
-          setSortByNearest(true)
-        }
-        setLocatingUser(false)
-      },
-      { enableHighAccuracy: true, timeout: 6000, maximumAge: 60_000 }
-    )
   }
 
   const runDirections = async (
@@ -1704,33 +1694,18 @@ export function ExplorerPage() {
     }
     setMobileView("map")
 
-    let origin: GeoPoint | null = null
+    let origin: GeoPoint | null
     let notice: string | undefined
 
-    if (navigator.geolocation) {
-      origin = await new Promise<GeoPoint | null>((resolve) => {
-        const onSuccess = (pos: GeolocationPosition) =>
-          resolve({
-            lat: Number(pos.coords.latitude.toFixed(6)),
-            lng: Number(pos.coords.longitude.toFixed(6)),
-          })
-        navigator.geolocation.getCurrentPosition(
-          onSuccess,
-          (err) => {
-            if (err.code === err.PERMISSION_DENIED) {
-              resolve(null)
-              return
-            }
-            // Retry with standard (Wi-Fi/network) accuracy when CoreLocation reports kCLErrorLocationUnknown
-            navigator.geolocation.getCurrentPosition(
-              onSuccess,
-              () => resolve(null),
-              { enableHighAccuracy: false, timeout: 8000, maximumAge: 300_000 }
-            )
-          },
-          { enableHighAccuracy: true, timeout: 5000, maximumAge: 60_000 }
-        )
+    try {
+      const fix = await getCurrentGpsPosition({
+        highAccuracyTimeoutMs: 5000,
+        fallbackTimeoutMs: 8000,
+        fallbackMaximumAgeMs: 300_000,
       })
+      origin = { lat: fix.lat, lng: fix.lng }
+    } catch {
+      origin = null
     }
 
     if (!origin) {
@@ -1863,10 +1838,11 @@ export function ExplorerPage() {
   }
 
   const stopLiveNavigation = (clearRoute = false) => {
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current)
-      watchIdRef.current = null
-    }
+    stopWatchRef.current?.()
+    stopWatchRef.current = null
+    stopCompassRef.current?.()
+    stopCompassRef.current = null
+    compassHeadingRef.current = null
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel()
     }
@@ -1897,10 +1873,17 @@ export function ExplorerPage() {
 
   const startLiveNavigation = () => {
     if (!activeRoute) return
-    if (watchIdRef.current !== null && navigator.geolocation) {
-      navigator.geolocation.clearWatch(watchIdRef.current)
-      watchIdRef.current = null
-    }
+    stopWatchRef.current?.()
+    stopWatchRef.current = null
+    stopCompassRef.current?.()
+    stopCompassRef.current = null
+    void requestCompassPermission().then((granted) => {
+      if (granted) {
+        stopCompassRef.current = watchDeviceCompass((deg) => {
+          compassHeadingRef.current = deg
+        })
+      }
+    })
 
     setSelectedCheckpoint(null)
     setNavActive(true)
@@ -1936,28 +1919,19 @@ export function ExplorerPage() {
       bearing: initialBearing,
     })
 
-    if (!navigator.geolocation) return
-
-    const handleWatchPosition = (pos: GeolocationPosition) => {
+    const handleWatchPosition = (fix: GpsFix) => {
       const userPt: GeoPoint = {
-        lat: Number(pos.coords.latitude.toFixed(6)),
-        lng: Number(pos.coords.longitude.toFixed(6)),
+        lat: fix.lat,
+        lng: fix.lng,
       }
       const gpsHeading =
-        typeof pos.coords.heading === "number" &&
-        Number.isFinite(pos.coords.heading) &&
-        typeof pos.coords.speed === "number" &&
-        pos.coords.speed >= 2.2
-          ? pos.coords.heading
+        fix.heading !== null && fix.speed !== null && fix.speed >= 2.2
+          ? fix.heading
           : undefined
       const fallbackSpeed =
         navMode === "foot" ? 5 : navMode === "cycling" ? 25 : 40
       const speedKmh =
-        typeof pos.coords.speed === "number" &&
-        Number.isFinite(pos.coords.speed) &&
-        pos.coords.speed > 1.5
-          ? pos.coords.speed * 3.6
-          : fallbackSpeed
+        fix.speed !== null && fix.speed > 1.5 ? fix.speed * 3.6 : fallbackSpeed
 
       const routeSnap = activeRouteRef.current
       const {
@@ -1970,7 +1944,9 @@ export function ExplorerPage() {
       const onRoute = offRouteM <= 45
       const finalBearing = onRoute
         ? computeBearing(roadBase, roadAhead)
-        : (gpsHeading ?? computeBearing(userPt, roadAhead))
+        : (gpsHeading ??
+          compassHeadingRef.current ??
+          computeBearing(userPt, roadAhead))
       const cameraCenter = onRoute ? roadBase : userPt
 
       setActiveRoute((prev) => {
@@ -2025,39 +2001,15 @@ export function ExplorerPage() {
       })
     }
 
-    let downgradedToStandardAccuracy = false
-    const startWatch = (highAccuracy: boolean) => {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current)
-      }
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        handleWatchPosition,
-        (err) => {
-          // On macOS/desktop, CoreLocation can report kCLErrorLocationUnknown (POSITION_UNAVAILABLE)
-          // under high accuracy; fall back once to standard Wi-Fi/network accuracy.
-          if (
-            highAccuracy &&
-            !downgradedToStandardAccuracy &&
-            err.code !== err.PERMISSION_DENIED
-          ) {
-            downgradedToStandardAccuracy = true
-            startWatch(false)
-          }
-        },
-        highAccuracy
-          ? { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
-          : { enableHighAccuracy: false, maximumAge: 10000, timeout: 15000 }
-      )
-    }
-
-    startWatch(true)
+    stopWatchRef.current = watchGpsPosition(handleWatchPosition)
   }
 
   useEffect(() => {
     return () => {
-      if (watchIdRef.current !== null && navigator.geolocation) {
-        navigator.geolocation.clearWatch(watchIdRef.current)
-      }
+      stopWatchRef.current?.()
+      stopWatchRef.current = null
+      stopCompassRef.current?.()
+      stopCompassRef.current = null
     }
   }, [])
 
@@ -2883,16 +2835,9 @@ export function ExplorerPage() {
           </div>
         </div>
 
-        <div className="no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto sm:gap-1.5 lg:gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 rounded-full px-2 text-xs sm:h-9 sm:px-2.5 lg:px-3"
-            onClick={toggleLocale}
-          >
-            <Globe className="size-3.5 sm:mr-1" />
-            <span className="ml-1 sm:ml-0">{t(locale, "langToggle")}</span>
-          </Button>
+        <div className="flex min-w-0 items-center gap-1 sm:gap-1.5 lg:gap-2">
+          <LanguageChanger />
+          <ThemeChanger />
           {showHomeInstallButton && (
             <Button
               type="button"
@@ -3546,9 +3491,36 @@ export function ExplorerPage() {
             mobileView === "map" ? "relative" : "hidden"
           } h-full min-h-0 md:relative md:block`}
         >
+          {gpsNotice && (
+            <div className="pointer-events-auto absolute top-14 left-1/2 z-30 flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-500/40 bg-background/95 px-3 py-2 text-xs text-foreground shadow-lg backdrop-blur-md">
+              <AlertTriangle className="size-4 shrink-0 text-amber-500" />
+              <span className="min-w-0 flex-1 leading-snug">{gpsNotice}</span>
+              <button
+                type="button"
+                onClick={() => setGpsNotice(null)}
+                className="shrink-0 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={t(locale, "uiClose")}
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
+
           <CambodiaMap
-            defaultStyle="osm"
+            defaultStyle="bright"
             locale={locale}
+            onContextAddCheckpoint={(pt) => {
+              handleSubMapPick(pt)
+              setSubMapFocus({ ...pt, zoom: 16 })
+              setSuggestOpen(true)
+            }}
+            onUserLocationChange={(fix) => {
+              setGpsNotice(null)
+              setUserLocation({ lat: fix.lat, lng: fix.lng })
+            }}
+            onGeolocateError={(code) => {
+              setGpsNotice(t(locale, getGpsErrorKey(code)))
+            }}
             checkpoints={filteredCheckpoints}
             safetyZones={filteredZones}
             routePath={activeRoute?.path}
@@ -6543,31 +6515,23 @@ export function ExplorerPage() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    if (!navigator.geolocation) return
-                    const applyPos = (pos: GeolocationPosition) => {
-                      const pt = {
-                        lat: Number(pos.coords.latitude.toFixed(6)),
-                        lng: Number(pos.coords.longitude.toFixed(6)),
-                      }
+                  onClick={async () => {
+                    try {
+                      const fix = await getCurrentGpsPosition({
+                        highAccuracyTimeoutMs: 6000,
+                        fallbackTimeoutMs: 8000,
+                        fallbackMaximumAgeMs: 600_000,
+                      })
+                      const pt = { lat: fix.lat, lng: fix.lng }
                       handleSubMapPick(pt)
                       setSubMapFocus({ ...pt, zoom: 17 })
+                    } catch (err) {
+                      const key =
+                        err instanceof GpsError
+                          ? getGpsErrorKey(err.code)
+                          : "gpsError"
+                      setSubFeedback(t(locale, key))
                     }
-                    navigator.geolocation.getCurrentPosition(
-                      applyPos,
-                      () => {
-                        navigator.geolocation.getCurrentPosition(
-                          applyPos,
-                          () => setSubFeedback(t(locale, "gpsError")),
-                          {
-                            enableHighAccuracy: false,
-                            timeout: 8000,
-                            maximumAge: 600_000,
-                          }
-                        )
-                      },
-                      { enableHighAccuracy: true, timeout: 6000 }
-                    )
                   }}
                 >
                   <Crosshair className="mr-1.5 size-3.5" />
@@ -6611,6 +6575,23 @@ export function ExplorerPage() {
                   : "h-52.5 shrink-0 sm:h-80 lg:min-h-105 lg:flex-1"
               }`}
             >
+              {gpsNotice && (
+                <div className="pointer-events-auto absolute top-14 left-1/2 z-30 flex w-[min(92vw,420px)] -translate-x-1/2 items-center gap-2 rounded-2xl border border-amber-500/40 bg-background/95 px-3 py-2 text-xs text-foreground shadow-lg backdrop-blur-md">
+                  <AlertTriangle className="size-4 shrink-0 text-amber-500" />
+                  <span className="min-w-0 flex-1 leading-snug">
+                    {gpsNotice}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setGpsNotice(null)}
+                    className="shrink-0 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    aria-label={t(locale, "uiClose")}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              )}
+
               <CambodiaMap
                 defaultStyle={mainMapStyle}
                 locale={locale}
