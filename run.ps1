@@ -38,6 +38,11 @@ function Show-Help {
 }
 
 function Start-MongoIfAvailable {
+    $mongoListening = Get-NetTCPConnection -LocalPort 27017 -State Listen -ErrorAction SilentlyContinue
+    if ($mongoListening) {
+        Write-Host "[mongo] MongoDB already listening on port 27017." -ForegroundColor Green
+        return
+    }
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         Write-Host "[mongo] docker not found; assuming MongoDB is already available." -ForegroundColor Yellow
         return
@@ -48,18 +53,16 @@ function Start-MongoIfAvailable {
         return
     }
     try {
-        Write-Host "[mongo] Ensuring MongoDB container is running..." -ForegroundColor Green
-        Push-Location $Root
-        cmd /c "docker compose up -d mongo >nul 2>&1"
-        if ($LASTEXITCODE -ne 0) {
+        Write-Host "[mongo] Starting MongoDB container..." -ForegroundColor Green
+        $proc = Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "docker compose up -d mongo >nul 2>&1" -WorkingDirectory $Root -NoNewWindow -PassThru
+        if (-not $proc.WaitForExit(15000)) {
+            Write-Host "[mongo] Timed out waiting for docker compose; continuing in background." -ForegroundColor Yellow
+        } elseif ($proc.ExitCode -ne 0) {
             Write-Host "[mongo] docker compose up failed; continuing anyway." -ForegroundColor Yellow
         }
     }
     catch {
         Write-Host "[mongo] Could not start Docker MongoDB: $($_.Exception.Message)" -ForegroundColor Yellow
-    }
-    finally {
-        Pop-Location
     }
 }
 

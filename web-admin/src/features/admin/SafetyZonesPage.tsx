@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
-import { CheckCircle2, Plus, Trash2 } from "lucide-react"
+import { CheckCircle2, Crosshair, Loader2, Plus, Trash2 } from "lucide-react"
 import { api } from "@/api/client"
 import {
   queryKeys,
@@ -44,6 +44,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { getCurrentGpsPosition, getGpsErrorKey, GpsError } from "@/lib/gps"
 import { t, useLocale } from "@/lib/i18n"
 import { SAFETY_LEVEL_OPTIONS, provinceLabel } from "@/lib/labels"
 
@@ -65,6 +66,8 @@ export function SafetyZonesPage() {
   const [radiusM, setRadiusM] = useState("2500")
   const [daysValid, setDaysValid] = useState("30")
   const [saving, setSaving] = useState(false)
+  const [locatingGps, setLocatingGps] = useState(false)
+  const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null)
 
   const isAdmin = me?.role === "USER_ROLE_ADMIN"
 
@@ -318,14 +321,50 @@ export function SafetyZonesPage() {
           </div>
 
           <div className="space-y-1.5">
-            <Label>
-              {t(locale, "centerLabel", {
-                lat: center.lat.toFixed(4),
-                lng: center.lng.toFixed(4),
-              })}
-            </Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>
+                {t(locale, "centerLabel", {
+                  lat: center.lat.toFixed(4),
+                  lng: center.lng.toFixed(4),
+                })}
+              </Label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 rounded-full px-2.5 text-xs"
+                disabled={locatingGps}
+                onClick={async () => {
+                  setLocatingGps(true)
+                  setGpsErrorMsg(null)
+                  try {
+                    const fix = await getCurrentGpsPosition()
+                    setCenter({ lat: fix.lat, lng: fix.lng })
+                  } catch (err) {
+                    const key =
+                      err instanceof GpsError
+                        ? getGpsErrorKey(err.code)
+                        : "gpsError"
+                    setGpsErrorMsg(t(locale, key))
+                  } finally {
+                    setLocatingGps(false)
+                  }
+                }}
+              >
+                {locatingGps ? (
+                  <Loader2 className="mr-1.5 size-3.5 animate-spin" />
+                ) : (
+                  <Crosshair className="mr-1.5 size-3.5" />
+                )}
+                {t(locale, "useMyGps")}
+              </Button>
+            </div>
+            {gpsErrorMsg && (
+              <p className="text-xs text-destructive">{gpsErrorMsg}</p>
+            )}
             <div className="h-48 overflow-hidden rounded-2xl border">
               <CambodiaMap
+                locale={locale}
                 selectedPoint={center}
                 previewRadiusM={Number(radiusM) || 1500}
                 onPickLocation={setCenter}
