@@ -1,4 +1,8 @@
-import { MAP_STYLES, type MapStyleId } from "@/lib/map-styles"
+import {
+  MAP_STYLES,
+  isDownloadableMapStyle,
+  type MapStyleId,
+} from "@/lib/map-styles"
 import { t } from "@/lib/i18n"
 import {
   STORE_OFFLINE_AREAS,
@@ -204,17 +208,8 @@ export function primaryTileUrl(
 export function getDownloadableTileTemplate(
   styleId: MapStyleId
 ): string | null {
-  const style = MAP_STYLES.find((s) => s.id === styleId)
-  const template = style?.tiles?.[0]
-  if (
-    !template ||
-    !template.includes("{z}") ||
-    !template.includes("{x}") ||
-    !template.includes("{y}")
-  ) {
-    return null
-  }
-  return template
+  if (!isDownloadableMapStyle(styleId)) return null
+  return MAP_STYLES.find((s) => s.id === styleId)?.tiles?.[0] ?? null
 }
 
 export function isGoogleStyle(styleId: MapStyleId): boolean {

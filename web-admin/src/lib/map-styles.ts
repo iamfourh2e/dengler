@@ -1,8 +1,18 @@
 import type * as maplibregl from "maplibre-gl"
 
-export const TILE_URL =
-  (import.meta.env.VITE_MAP_TILE_URL as string | undefined) ||
-  "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+function resolveTileUrl(): string {
+  try {
+    const configured = import.meta.env.VITE_MAP_TILE_URL as
+      | string
+      | undefined
+    if (configured) return configured
+  } catch {
+    // import.meta.env is only provided by Vite (e.g. plain Node tests)
+  }
+  return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+}
+
+export const TILE_URL = resolveTileUrl()
 
 export type MapStyleId =
   | "osm"
@@ -217,6 +227,32 @@ export const TERRAIN_DEM_URL =
 
 export const GLYPHS_URL =
   "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf"
+
+function hasDownloadableTileTemplate(style: MapStyleOption | undefined) {
+  const template = style?.tiles?.[0]
+  return Boolean(
+    template &&
+      template.includes("{z}") &&
+      template.includes("{x}") &&
+      template.includes("{y}")
+  )
+}
+
+/** True when the style can be downloaded as offline raster tiles. */
+export function isDownloadableMapStyle(styleId: MapStyleId): boolean {
+  return hasDownloadableTileTemplate(
+    MAP_STYLES.find((style) => style.id === styleId)
+  )
+}
+
+/**
+ * Offline tile downloads only support raster tile-template styles.
+ * Vector GL styles fall back to the OSM raster style so downloads still work
+ * regardless of the active basemap.
+ */
+export function resolveDownloadableStyleId(styleId: MapStyleId): MapStyleId {
+  return isDownloadableMapStyle(styleId) ? styleId : "osm"
+}
 
 export function isLightMapStyle(style: MapStyleId): boolean {
   return (

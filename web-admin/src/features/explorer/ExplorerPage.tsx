@@ -153,6 +153,7 @@ import {
   loadOfflineAreas,
   type OfflineArea,
 } from "@/lib/offline-areas"
+import { resolveDownloadableStyleId } from "@/lib/map-styles"
 import {
   dataUrlToFile,
   isUserCheckpointId,
@@ -952,6 +953,43 @@ export function ExplorerPage() {
       window.removeEventListener("offline", handleOffline)
     }
   }, [qc])
+
+  // Auto-acquire GPS fix on load when permission is already granted (so offline refresh shows user GPS immediately)
+  useEffect(() => {
+    let active = true
+    const tryAutoGps = async () => {
+      try {
+        let permissionGranted = false
+        try {
+          if (navigator.permissions?.query) {
+            const status = await navigator.permissions.query({
+              name: "geolocation",
+            })
+            if (status.state !== "granted") return
+            permissionGranted = true
+          }
+        } catch {
+          // Permissions API unsupported (e.g. older iOS Safari): fall through.
+        }
+        // Only auto-locate without a known permission grant when offline, so
+        // online loads never trigger an unexpected geolocation prompt.
+        if (!permissionGranted && navigator.onLine !== false) return
+        const fix = await getCurrentGpsPosition({
+          highAccuracyTimeoutMs: 5000,
+          fallbackTimeoutMs: 7000,
+        })
+        if (active) {
+          setUserLocation({ lat: fix.lat, lng: fix.lng })
+        }
+      } catch {
+        // Ignore silent auto-locate errors
+      }
+    }
+    void tryAutoGps()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const { locale } = useLocale()
   const [search, setSearch] = useState("")
@@ -2666,7 +2704,8 @@ export function ExplorerPage() {
   }
 
   const handleSaveMapAroundCheckpoint = async (uc: UserCheckpoint) => {
-    const template = getDownloadableTileTemplate(mainMapStyle)
+    const downloadStyle = resolveDownloadableStyleId(mainMapStyle)
+    const template = getDownloadableTileTemplate(downloadStyle)
     if (!template) {
       setPersonalNotice(t(locale, "offlineMapUnavailable"))
       return
@@ -2679,7 +2718,7 @@ export function ExplorerPage() {
         0,
         80
       ),
-      styleId: mainMapStyle,
+      styleId: downloadStyle,
       bounds,
       minZoom: zoom.minZoom,
       maxZoom: zoom.maxZoom,
@@ -3514,6 +3553,7 @@ export function ExplorerPage() {
               setSubMapFocus({ ...pt, zoom: 16 })
               setSuggestOpen(true)
             }}
+            onContextAddMyCheckpoint={(pt) => openMyCheckpointDialog(null, pt)}
             onUserLocationChange={(fix) => {
               setGpsNotice(null)
               setUserLocation({ lat: fix.lat, lng: fix.lng })
