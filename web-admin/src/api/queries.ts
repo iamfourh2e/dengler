@@ -66,6 +66,7 @@ export function useMe() {
   return useQuery({
     queryKey: queryKeys.me,
     queryFn: () => api.getMe(),
+    networkMode: "offlineFirst",
     staleTime: 60_000,
     retry: false,
   })

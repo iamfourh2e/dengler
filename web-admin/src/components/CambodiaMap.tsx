@@ -4,6 +4,7 @@ import * as maplibregl from "maplibre-gl"
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url"
 import "maplibre-gl/dist/maplibre-gl.css"
 import {
+  BookmarkPlus,
   Check,
   Compass,
   Copy,
@@ -52,6 +53,7 @@ import {
   GLYPHS_URL,
   isLightMapStyle,
   MAP_STYLES,
+  resolveDownloadableStyleId,
   TERRAIN_DEM_URL,
   type MapStyleId,
 } from "@/lib/map-styles"
@@ -189,6 +191,56 @@ function buildRasterBundleStyle(
       "sky-horizon-blend": 0.5,
       "fog-ground-blend": 0.6,
     },
+  }
+}
+
+/**
+ * Applies the active basemap selection (background, raster layer visibility,
+ * label halo) for the loaded style. Vector GL styles fall back to the OSM
+ * raster tile layers when offline, so callers pass the effective raster style.
+ */
+function applyRasterStyleSelection(
+  map: maplibregl.Map,
+  effectiveStyle: MapStyleId
+): void {
+  if (map.getLayer("offline-base-bg")) {
+    map.setPaintProperty(
+      "offline-base-bg",
+      "background-color",
+      isLightMapStyle(effectiveStyle) ? "#e2e8f0" : "#0f172a"
+    )
+  }
+  if (map.getLayer("google-dark-bg")) {
+    map.setLayoutProperty(
+      "google-dark-bg",
+      "visibility",
+      effectiveStyle === "google_dark" ? "visible" : "none"
+    )
+  }
+  for (const s of RASTER_STYLES) {
+    if (map.getLayer(s.layerId)) {
+      map.setLayoutProperty(
+        s.layerId,
+        "visibility",
+        s.id === effectiveStyle ? "visible" : "none"
+      )
+    }
+    const overlayLayerId = `${s.layerId}-overlay`
+    if (map.getLayer(overlayLayerId)) {
+      map.setLayoutProperty(
+        overlayLayerId,
+        "visibility",
+        s.id === effectiveStyle ? "visible" : "none"
+      )
+    }
+  }
+  const haloColor = isLightMapStyle(effectiveStyle)
+    ? "rgba(255, 255, 255, 0.97)"
+    : "rgba(15, 23, 42, 0.92)"
+  for (const lblLayer of ["checkpoints-far", "checkpoints-near"]) {
+    if (map.getLayer(lblLayer)) {
+      map.setPaintProperty(lblLayer, "text-halo-color", haloColor)
+    }
   }
 }
 
@@ -924,6 +976,7 @@ export interface CambodiaMapProps {
   onSelectCheckpoint?: (cp: Checkpoint) => void
   onPickLocation?: (pt: GeoPoint) => void
   onContextAddCheckpoint?: (pt: GeoPoint) => void
+  onContextAddMyCheckpoint?: (pt: GeoPoint) => void
   onStyleChange?: (style: MapStyleId) => void
   onViewChange?: (view: MapViewInfo) => void
   onUserLocationChange?: (fix: GpsFix) => void
@@ -961,6 +1014,7 @@ export function CambodiaMap({
   onSelectCheckpoint,
   onPickLocation,
   onContextAddCheckpoint,
+  onContextAddMyCheckpoint,
   onStyleChange,
   onViewChange,
   onUserLocationChange,
@@ -1017,6 +1071,7 @@ export function CambodiaMap({
 
   const onPickRef = useRef(onPickLocation)
   const onContextAddCheckpointRef = useRef(onContextAddCheckpoint)
+  const onContextAddMyCheckpointRef = useRef(onContextAddMyCheckpoint)
   const onSelectRef = useRef(onSelectCheckpoint)
   const onStyleChangeRef = useRef(onStyleChange)
   const onViewChangeRef = useRef(onViewChange)
@@ -1042,6 +1097,7 @@ export function CambodiaMap({
     mapStyleRef.current = mapStyle
     onPickRef.current = onPickLocation
     onContextAddCheckpointRef.current = onContextAddCheckpoint
+    onContextAddMyCheckpointRef.current = onContextAddMyCheckpoint
     onSelectRef.current = onSelectCheckpoint
     onStyleChangeRef.current = onStyleChange
     onViewChangeRef.current = onViewChange
@@ -1063,6 +1119,7 @@ export function CambodiaMap({
     mapStyle,
     onPickLocation,
     onContextAddCheckpoint,
+    onContextAddMyCheckpoint,
     onSelectCheckpoint,
     onStyleChange,
     onViewChange,
@@ -1100,9 +1157,18 @@ export function CambodiaMap({
     if (!containerRef.current) return
 
     const initialStyleOpt = MAP_STYLES.find((s) => s.id === mapStyleRef.current)
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false
     const initialStyle: string | maplibregl.StyleSpecification =
-      initialStyleOpt?.styleUrl ?? buildRasterBundleStyle(mapStyleRef.current)
-    loadedStyleKindRef.current = initialStyleOpt?.styleUrl ?? "raster"
+      initialStyleOpt?.styleUrl && !isOffline
+        ? initialStyleOpt.styleUrl
+        : buildRasterBundleStyle(
+            resolveDownloadableStyleId(mapStyleRef.current)
+          )
+    loadedStyleKindRef.current =
+      initialStyleOpt?.styleUrl && !isOffline
+        ? initialStyleOpt.styleUrl
+        : "raster"
 
     const map = new maplibregl.Map({
       container: containerRef.current,
@@ -1204,7 +1270,7 @@ export function CambodiaMap({
       if (!el) return
       const rect = el.getBoundingClientRect()
       const menuW = 228
-      const menuH = 260
+      const menuH = 295
       const x = Math.max(8, Math.min(clientPoint.x, rect.width - menuW - 8))
       const y = Math.max(8, Math.min(clientPoint.y, rect.height - menuH - 8))
       setCtxCopied(false)
@@ -1269,7 +1335,11 @@ export function CambodiaMap({
     // Re-sync once style finishes initializing (initial load or vector GL style switch)
     map.on("style.load", () => {
       styleLoadedRef.current = true
-      ensureOverlaySourcesAndLayers(map, isLightMapStyle(mapStyleRef.current), {
+      const effectiveStyle =
+        loadedStyleKindRef.current === "raster"
+          ? resolveDownloadableStyleId(mapStyleRef.current)
+          : mapStyleRef.current
+      ensureOverlaySourcesAndLayers(map, isLightMapStyle(effectiveStyle), {
         safetyZones: safetyZonesRef.current,
         selectedPoint: selectedPointRef.current,
         previewRadiusM: previewRadiusRef.current,
@@ -1294,37 +1364,7 @@ export function CambodiaMap({
         buildPreviewGeoJSON(selectedPointRef.current, previewRadiusRef.current)
       )
 
-      if (map.getLayer("offline-base-bg")) {
-        map.setPaintProperty(
-          "offline-base-bg",
-          "background-color",
-          isLightMapStyle(mapStyleRef.current) ? "#e2e8f0" : "#0f172a"
-        )
-      }
-      if (map.getLayer("google-dark-bg")) {
-        map.setLayoutProperty(
-          "google-dark-bg",
-          "visibility",
-          mapStyleRef.current === "google_dark" ? "visible" : "none"
-        )
-      }
-      for (const s of RASTER_STYLES) {
-        if (map.getLayer(s.layerId)) {
-          map.setLayoutProperty(
-            s.layerId,
-            "visibility",
-            s.id === mapStyleRef.current ? "visible" : "none"
-          )
-        }
-        const overlayLayerId = `${s.layerId}-overlay`
-        if (map.getLayer(overlayLayerId)) {
-          map.setLayoutProperty(
-            overlayLayerId,
-            "visibility",
-            s.id === mapStyleRef.current ? "visible" : "none"
-          )
-        }
-      }
+      applyRasterStyleSelection(map, effectiveStyle)
 
       setSelectedCheckpointLayerFilter(
         map,
@@ -1423,11 +1463,28 @@ export function CambodiaMap({
       if (e.originalEvent) onUserInteractionRef.current?.()
     })
     map.on("error", () => {
-      // Prevent unhandled tile/glyph errors from breaking map rendering while offline
+      // If a remote vector GL style.json fails to load (e.g. offline), fall back to local raster bundle
+      if (!styleLoadedRef.current && loadedStyleKindRef.current !== "raster") {
+        loadedStyleKindRef.current = "raster"
+        map.setStyle(
+          buildRasterBundleStyle(resolveDownloadableStyleId(mapStyleRef.current))
+        )
+      }
     })
+
+    const onBackOnline = () => {
+      const opt = MAP_STYLES.find((s) => s.id === mapStyleRef.current)
+      if (opt?.styleUrl && loadedStyleKindRef.current === "raster") {
+        styleLoadedRef.current = false
+        loadedStyleKindRef.current = opt.styleUrl
+        map.setStyle(opt.styleUrl)
+      }
+    }
+    window.addEventListener("online", onBackOnline)
 
     mapRef.current = map
     return () => {
+      window.removeEventListener("online", onBackOnline)
       cancelLongPress()
       mapEl.removeEventListener("touchstart", onTouchStart)
       mapEl.removeEventListener("touchmove", onTouchMove)
@@ -1960,8 +2017,26 @@ export function CambodiaMap({
 
     const styleOpt = MAP_STYLES.find((s) => s.id === mapStyle)
     const targetKind = styleOpt?.styleUrl ?? "raster"
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false
 
     if (styleOpt?.styleUrl) {
+      if (isOffline) {
+        // Offline: never fetch remote vector style JSON; use the raster bundle.
+        if (loadedStyleKindRef.current !== "raster") {
+          styleLoadedRef.current = false
+          loadedStyleKindRef.current = "raster"
+          map.setStyle(
+            buildRasterBundleStyle(resolveDownloadableStyleId(mapStyle))
+          )
+        } else {
+          applyRasterStyleSelection(
+            map,
+            resolveDownloadableStyleId(mapStyle)
+          )
+        }
+        return
+      }
       if (loadedStyleKindRef.current !== targetKind) {
         styleLoadedRef.current = false
         loadedStyleKindRef.current = targetKind
@@ -1977,45 +2052,7 @@ export function CambodiaMap({
       return
     }
 
-    if (map.getLayer("offline-base-bg")) {
-      map.setPaintProperty(
-        "offline-base-bg",
-        "background-color",
-        isLightMapStyle(mapStyle) ? "#e2e8f0" : "#0f172a"
-      )
-    }
-    if (map.getLayer("google-dark-bg")) {
-      map.setLayoutProperty(
-        "google-dark-bg",
-        "visibility",
-        mapStyle === "google_dark" ? "visible" : "none"
-      )
-    }
-    for (const s of RASTER_STYLES) {
-      if (map.getLayer(s.layerId)) {
-        map.setLayoutProperty(
-          s.layerId,
-          "visibility",
-          s.id === mapStyle ? "visible" : "none"
-        )
-      }
-      const overlayLayerId = `${s.layerId}-overlay`
-      if (map.getLayer(overlayLayerId)) {
-        map.setLayoutProperty(
-          overlayLayerId,
-          "visibility",
-          s.id === mapStyle ? "visible" : "none"
-        )
-      }
-    }
-    const haloColor = isLightMapStyle(mapStyle)
-      ? "rgba(255, 255, 255, 0.97)"
-      : "rgba(15, 23, 42, 0.92)"
-    for (const lblLayer of ["checkpoints-far", "checkpoints-near"]) {
-      if (map.getLayer(lblLayer)) {
-        map.setPaintProperty(lblLayer, "text-halo-color", haloColor)
-      }
-    }
+    applyRasterStyleSelection(map, mapStyle)
     if (selectedMarkerRef.current) {
       selectedMarkerRef.current.labelEl.style.textShadow =
         "0 0 3px rgba(15,23,42,0.98), 0 1px 4px rgba(15,23,42,0.95), 0 0 6px rgba(15,23,42,0.9)"
@@ -2122,6 +2159,23 @@ export function CambodiaMap({
             >
               <PlusCircle className="size-3.5 shrink-0 text-primary" />
               <span>{t(locale, "mapCtxAddCheckpoint")}</span>
+            </button>
+          )}
+
+          {onContextAddMyCheckpoint && (
+            <button
+              type="button"
+              onClick={() => {
+                onContextAddMyCheckpointRef.current?.({
+                  lat: ctxMenu.lat,
+                  lng: ctxMenu.lng,
+                })
+                setCtxMenu(null)
+              }}
+              className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-left font-medium transition hover:bg-muted"
+            >
+              <BookmarkPlus className="size-3.5 shrink-0 text-violet-600 dark:text-violet-400" />
+              <span>{t(locale, "addMyCheckpoint")}</span>
             </button>
           )}
 

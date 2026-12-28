@@ -16,7 +16,10 @@ import {
   Trash2,
 } from "lucide-react"
 import { CambodiaMap, type MapViewInfo } from "@/components/CambodiaMap"
-import type { MapStyleId } from "@/lib/map-styles"
+import {
+  resolveDownloadableStyleId,
+  type MapStyleId,
+} from "@/lib/map-styles"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { ResponsiveModal } from "@/components/ui/responsive-modal"
@@ -396,7 +399,11 @@ export function OfflineMapDialog({
   )
   const estimatedBytes = useMemo(() => estimateBytes(tileCount), [tileCount])
   const overCap = tileCount > OFFLINE_AREA_MAX_TILES
-  const downloadable = Boolean(getDownloadableTileTemplate(activeStyle))
+  const effectiveDownloadStyle: MapStyleId =
+    resolveDownloadableStyleId(activeStyle)
+  const downloadable = Boolean(
+    getDownloadableTileTemplate(effectiveDownloadStyle)
+  )
   const isLargeSelection =
     tileCount > LARGE_DOWNLOAD_TILE_THRESHOLD ||
     estimatedBytes > LARGE_DOWNLOAD_BYTES_THRESHOLD
@@ -469,7 +476,7 @@ export function OfflineMapDialog({
 
   const startNewArea = async () => {
     setFormError(null)
-    const template = getDownloadableTileTemplate(activeStyle)
+    const template = getDownloadableTileTemplate(effectiveDownloadStyle)
     if (!template) {
       setFormError(t(locale, "offlineMapUnavailable"))
       return
@@ -481,7 +488,7 @@ export function OfflineMapDialog({
       const area: OfflineArea = {
         id: generateOfflineAreaId(),
         label: resolveFinalLabel(),
-        styleId: activeStyle,
+        styleId: effectiveDownloadStyle,
         bounds,
         minZoom,
         maxZoom,
@@ -731,7 +738,7 @@ export function OfflineMapDialog({
             <CambodiaMap
               key={activeStyle}
               locale={locale}
-              defaultStyle={activeStyle}
+              defaultStyle={effectiveDownloadStyle}
               disablePitch
               showControls={false}
               highlightBounds={bounds}

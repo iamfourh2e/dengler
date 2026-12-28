@@ -55,6 +55,40 @@ export class ApiError extends Error {
 }
 
 const ACCESS_TOKEN_KEY = "dengler_access_token"
+const CACHED_PROFILE_KEY = "dengler_cached_user_profile"
+
+function getStoredUserProfile(): UserProfile | null {
+  if (typeof window === "undefined") return null
+  try {
+    const raw = window.localStorage.getItem(CACHED_PROFILE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as unknown
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof (parsed as UserProfile).id !== "string" ||
+      !(parsed as UserProfile).id
+    ) {
+      return null
+    }
+    return parsed as UserProfile
+  } catch {
+    return null
+  }
+}
+
+function setStoredUserProfile(user: UserProfile | null): void {
+  if (typeof window === "undefined") return
+  try {
+    if (user) {
+      window.localStorage.setItem(CACHED_PROFILE_KEY, JSON.stringify(user))
+    } else {
+      window.localStorage.removeItem(CACHED_PROFILE_KEY)
+    }
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
 
 function getStoredAccessToken(): string {
   if (typeof window === "undefined") return ""
@@ -93,6 +127,9 @@ async function authRequest(
   })
   if (res.access_token) {
     setStoredAccessToken(res.access_token)
+  }
+  if (res.user) {
+    setStoredUserProfile(res.user)
   }
   return { user: res.user }
 }
@@ -282,19 +319,32 @@ export const api = {
       })
     } finally {
       setStoredAccessToken("")
+      setStoredUserProfile(null)
     }
   },
 
   async getMe(): Promise<UserProfile | null> {
     try {
-      const res = await request<{ user: UserProfile }>("/v1/auth/me")
-      return res.user
+      const res = await request<{ user?: UserProfile | null }>(
+        "/v1/auth/session"
+      )
+      const user = res.user ?? null
+      if (!user) {
+        setStoredAccessToken("")
+        setStoredUserProfile(null)
+        return null
+      }
+      setStoredUserProfile(user)
+      return user
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setStoredAccessToken("")
+        setStoredUserProfile(null)
+        return null
       }
-      // 401 = not signed in; network errors (backend offline) also return null silently
-      return null
+      // Network error / backend offline: keep the signed-in user from the last
+      // successful session so personal checkpoints remain visible offline.
+      return getStoredUserProfile()
     }
   },
 
