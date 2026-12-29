@@ -69,8 +69,8 @@ export function AdminLayout() {
   const pendingCount = subs?.pending_count ?? 0
 
   return (
-    <div className="grid min-h-dvh grid-cols-1 bg-background md:grid-cols-[240px_1fr] lg:grid-cols-[260px_1fr]">
-      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pr-4 md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))]">
+    <div className="grid min-h-dvh grid-cols-1 bg-background md:h-dvh md:grid-cols-[240px_1fr] md:overflow-hidden lg:grid-cols-[260px_1fr]">
+      <aside className="flex flex-col border-b bg-card/60 pt-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-3 pl-[max(0.75rem,env(safe-area-inset-left))] md:h-dvh md:overflow-y-auto md:border-r md:border-b-0 md:pt-[max(1rem,env(safe-area-inset-top))] md:pr-4 md:pb-[max(1rem,env(safe-area-inset-bottom))] md:pl-[max(1rem,env(safe-area-inset-left))]">
         <div className="flex items-center justify-between gap-2.5 px-1 py-1 md:px-2">
           <div className="flex items-center gap-2.5">
             <img
@@ -180,7 +180,7 @@ export function AdminLayout() {
         </div>
       </aside>
 
-      <main className="min-w-0 pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pt-4 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] md:p-6 md:pt-[max(1.5rem,env(safe-area-inset-top))] md:pr-[max(1.5rem,env(safe-area-inset-right))] md:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <main className="min-w-0 pt-3 pr-[max(0.75rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] sm:pt-3 sm:pr-[max(1rem,env(safe-area-inset-right))] sm:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] md:flex md:h-dvh md:flex-col md:overflow-hidden md:p-4 md:pt-[max(1rem,env(safe-area-inset-top))] md:pr-[max(1rem,env(safe-area-inset-right))] md:pb-[max(1rem,env(safe-area-inset-bottom))] lg:p-5">
         <Outlet />
       </main>
     </div>

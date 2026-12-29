@@ -8,7 +8,7 @@ import {
   useState,
 } from "react"
 import { Link } from "@tanstack/react-router"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import {
   AlertTriangle,
   ArrowUp,
@@ -29,6 +29,7 @@ import {
   ImagePlus,
   Link2,
   List,
+  Loader2,
   LogIn,
   LogOut,
   Map as MapIcon,
@@ -90,6 +91,7 @@ import {
   type ConfirmationResult,
 } from "@/lib/firebase"
 import { t, useLocale } from "@/lib/i18n"
+import { isVideoUrl, normalizeExternalUrl } from "@/lib/comment-links"
 import {
   ACCESS_TYPE_OPTIONS,
   FACILITY_OPTIONS,
@@ -103,6 +105,11 @@ import {
   haversineKm,
 } from "@/lib/geo"
 import { hasDirtyBookmarks, markBookmarksDirty } from "@/lib/offline-map-store"
+import {
+  inferCategoryFromPlaceText,
+  parseGoogleMapsDetails,
+  splitBilingualPlaceName,
+} from "@/lib/location-input"
 import {
   getSocialLinkExample,
   validateSocialLinkSync,
@@ -136,6 +143,10 @@ import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
 import { LanguageChanger } from "@/components/LanguageChanger"
 import { ThemeChanger } from "@/components/ThemeChanger"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
+import {
+  CommentAttachments,
+  CommentTextWithLinks,
+} from "@/components/CommentRichContent"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { HorizontalScroll } from "@/components/ui/horizontal-scroll"
 import { useUserCheckpoints } from "@/hooks/useUserCheckpoints"
@@ -170,10 +181,8 @@ import {
   type AccessType,
   type Checkpoint,
   type CheckpointCategory,
-  type CheckpointComment,
   type Facility,
   type GeoPoint,
-  type Locale,
   type Province,
   type SafetyLevel,
   type SignalCoverage,
@@ -435,19 +444,6 @@ function findLookaheadPoint(
 
 type TravelMode = "driving" | "cycling" | "foot"
 
-function normalizeExternalUrl(raw: string): string {
-  const s = raw.trim()
-  if (!s) return ""
-  const candidate = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`
-  try {
-    const u = new URL(candidate)
-    if (u.protocol !== "http:" && u.protocol !== "https:") return ""
-    return u.toString()
-  } catch {
-    return ""
-  }
-}
-
 function appendSocialLinksToNotes(
   notes: string,
   fb: string,
@@ -484,381 +480,6 @@ function parseNotesAndSocialLinks(raw?: string): {
     }
   }
   return { cleanNotes: kept.join("\n").trim(), links }
-}
-
-const URL_TOKEN_RE =
-  /((?:https?:\/\/|www\.|(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|tiktok\.com|vt\.tiktok\.com)\/)[^\s<]+)/gi
-
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url)
-}
-
-function extractYouTubeEmbedUrl(raw: string): string | null {
-  const normalized = normalizeExternalUrl(raw)
-  if (!normalized) return null
-  try {
-    const u = new URL(normalized)
-    const host = u.hostname.replace(/^www\./, "")
-    if (host === "youtu.be") {
-      const id = u.pathname.split("/").filter(Boolean)[0]
-      return id ? `https://www.youtube-nocookie.com/embed/${id}` : null
-    }
-    if (host === "youtube.com" || host === "m.youtube.com") {
-      const v = u.searchParams.get("v")
-      if (v) return `https://www.youtube-nocookie.com/embed/${v}`
-      const parts = u.pathname.split("/").filter(Boolean)
-      if ((parts[0] === "shorts" || parts[0] === "embed") && parts[1]) {
-        return `https://www.youtube-nocookie.com/embed/${parts[1]}`
-      }
-    }
-  } catch {
-    return null
-  }
-  return null
-}
-
-function extractTikTokEmbedUrl(
-  raw: string
-): { embedUrl: string | null; originalUrl: string } | null {
-  const normalized = normalizeExternalUrl(raw)
-  if (!normalized) return null
-  try {
-    const u = new URL(normalized)
-    const host = u.hostname.replace(/^www\./, "")
-    if (host === "tiktok.com" || host === "m.tiktok.com") {
-      const m = u.pathname.match(/\/video\/(\d+)/)
-      if (m?.[1]) {
-        return {
-          embedUrl: `https://www.tiktok.com/embed/v2/${m[1]}`,
-          originalUrl: normalized,
-        }
-      }
-      return { embedUrl: null, originalUrl: normalized }
-    }
-    if (host === "vt.tiktok.com" || host === "vm.tiktok.com") {
-      return { embedUrl: null, originalUrl: normalized }
-    }
-  } catch {
-    return null
-  }
-  return null
-}
-
-function extractFacebookPreview(
-  raw: string
-): { embedUrl: string | null; originalUrl: string } | null {
-  const normalized = normalizeExternalUrl(raw)
-  if (!normalized) return null
-  try {
-    const u = new URL(normalized)
-    const host = u.hostname.replace(/^(www\.|web\.|m\.)/, "")
-    if (host === "facebook.com" || host === "fb.watch") {
-      const isDirectVideo =
-        host === "fb.watch" ||
-        /\/(videos|reel|watch)\b/i.test(u.pathname) ||
-        u.searchParams.has("v")
-      if (isDirectVideo) {
-        const canonical = normalized.replace(
-          /^https?:\/\/(web|m)\.facebook\.com/i,
-          "https://www.facebook.com"
-        )
-        return {
-          embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonical)}&show_text=false&width=360`,
-          originalUrl: normalized,
-        }
-      }
-      return { embedUrl: null, originalUrl: normalized }
-    }
-  } catch {
-    return null
-  }
-  return null
-}
-
-function renderTextWithLinks(text: string) {
-  if (!text) return null
-  const parts = text.split(URL_TOKEN_RE)
-  return parts.map((part, i) => {
-    if (!part) return null
-    if (i % 2 === 1) {
-      const href = normalizeExternalUrl(part)
-      if (!href) return part
-      return (
-        <a
-          key={i}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="break-all text-primary underline underline-offset-2 hover:opacity-80"
-        >
-          {part}
-        </a>
-      )
-    }
-    return <span key={i}>{part}</span>
-  })
-}
-
-function SocialVideoPreview({
-  platform,
-  initialEmbedUrl,
-  originalUrl,
-  locale,
-}: {
-  platform: "tiktok" | "facebook"
-  initialEmbedUrl: string | null
-  originalUrl: string
-  locale: Locale
-}) {
-  const { data: resolved } = useQuery({
-    queryKey: ["social-resolve", originalUrl],
-    queryFn: () => api.resolveSocialUrl(originalUrl),
-    enabled: !initialEmbedUrl,
-    staleTime: 30 * 60_000,
-    retry: false,
-  })
-
-  const embedUrl = initialEmbedUrl || resolved?.embed_url || null
-  const externalUrl = resolved?.resolved_url || originalUrl
-
-  if (resolved?.video_url) {
-    return (
-      <div className="space-y-1.5">
-        <video
-          src={resolved.video_url}
-          poster={resolved.thumbnail_url}
-          controls
-          playsInline
-          preload="metadata"
-          className="max-h-105 w-full rounded-xl border bg-black object-contain"
-        />
-        <a
-          href={externalUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
-            platform === "facebook"
-              ? "text-blue-500"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <ExternalLink className="size-3" />
-          {platform === "facebook"
-            ? t(locale, "openInFacebook")
-            : t(locale, "openInTikTok")}
-        </a>
-      </div>
-    )
-  }
-
-  if (embedUrl) {
-    return (
-      <div className="space-y-1.5">
-        {platform === "tiktok" ? (
-          <div className="mx-auto max-w-70 overflow-hidden rounded-xl border bg-black">
-            <iframe
-              src={embedUrl}
-              title={t(locale, "tiktokVideoTitle")}
-              className="h-105 w-full"
-              allow="encrypted-media;"
-              allowFullScreen
-            />
-          </div>
-        ) : (
-          <div className="overflow-hidden rounded-xl border bg-black">
-            <iframe
-              src={embedUrl}
-              title={t(locale, "facebookVideoTitle")}
-              className="aspect-video w-full"
-              allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
-              allowFullScreen
-            />
-          </div>
-        )}
-        <a
-          href={externalUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
-            platform === "facebook"
-              ? "text-blue-500"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <ExternalLink className="size-3" />
-          {platform === "facebook"
-            ? t(locale, "openInFacebook")
-            : t(locale, "openInTikTok")}
-        </a>
-      </div>
-    )
-  }
-
-  if (platform === "tiktok") {
-    return (
-      <a
-        href={externalUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-linear-to-r from-zinc-950 via-zinc-900 to-rose-950/60 p-3 text-white transition hover:opacity-95"
-      >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sm font-bold">
-            ♪
-          </span>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold">
-              {t(locale, "tiktokVideoLabel")}
-            </p>
-            <p className="truncate text-[11px] text-white/70">
-              {externalUrl.replace(/^https?:\/\//i, "")}
-            </p>
-          </div>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
-          <Play className="size-3 fill-current" />
-          {t(locale, "watch")}
-        </span>
-      </a>
-    )
-  }
-
-  return (
-    <a
-      href={externalUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="block overflow-hidden rounded-xl border border-blue-500/30 bg-linear-to-r from-blue-950/90 via-blue-900/70 to-indigo-950/90 text-white transition hover:opacity-95"
-    >
-      {resolved?.thumbnail_url && (
-        <div className="relative h-40 w-full overflow-hidden bg-black">
-          <img
-            src={resolved.thumbnail_url}
-            alt={resolved.title || t(locale, "facebookVideoLabel")}
-            className="h-full w-full object-cover opacity-85"
-          />
-          <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-            <span className="flex size-12 items-center justify-center rounded-full bg-blue-600/95 text-white shadow-lg">
-              <Play className="size-5 fill-current" />
-            </span>
-          </div>
-        </div>
-      )}
-      <div className="flex items-center justify-between gap-3 p-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white">
-            f
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold">
-              {resolved?.title || t(locale, "facebookReelFallback")}
-            </p>
-            <p className="truncate text-[11px] text-white/75">
-              {externalUrl.replace(/^https?:\/\//i, "")}
-            </p>
-          </div>
-        </div>
-        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white">
-          <Play className="size-3 fill-current" />
-          {t(locale, "watch")}
-        </span>
-      </div>
-    </a>
-  )
-}
-
-function renderCommentAttachments(c: CheckpointComment, locale: Locale) {
-  const candidateUrl = c.link_url || c.content.match(URL_TOKEN_RE)?.[0] || ""
-  const ytEmbed = candidateUrl ? extractYouTubeEmbedUrl(candidateUrl) : null
-  const ttPreview =
-    !ytEmbed && candidateUrl ? extractTikTokEmbedUrl(candidateUrl) : null
-  const fbPreview =
-    !ytEmbed && !ttPreview && candidateUrl
-      ? extractFacebookPreview(candidateUrl)
-      : null
-  const normalizedLink = c.link_url ? normalizeExternalUrl(c.link_url) : ""
-  const mediaList = c.media_urls ?? []
-
-  if (
-    !normalizedLink &&
-    !ytEmbed &&
-    !ttPreview &&
-    !fbPreview &&
-    mediaList.length === 0
-  )
-    return null
-
-  return (
-    <div className="mt-2 space-y-2">
-      {normalizedLink && (
-        <a
-          href={normalizedLink}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/25 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/15"
-        >
-          <ExternalLink className="size-3 shrink-0" />
-          <span className="truncate">
-            {normalizedLink.replace(/^https?:\/\//i, "")}
-          </span>
-        </a>
-      )}
-      {ytEmbed && (
-        <div className="overflow-hidden rounded-xl border bg-black">
-          <iframe
-            src={ytEmbed}
-            title={t(locale, "youtubeVideoTitle")}
-            className="aspect-video w-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
-      )}
-      {ttPreview && (
-        <SocialVideoPreview
-          platform="tiktok"
-          initialEmbedUrl={ttPreview.embedUrl}
-          originalUrl={ttPreview.originalUrl}
-          locale={locale}
-        />
-      )}
-      {fbPreview && (
-        <SocialVideoPreview
-          platform="facebook"
-          initialEmbedUrl={fbPreview.embedUrl}
-          originalUrl={fbPreview.originalUrl}
-          locale={locale}
-        />
-      )}
-      {mediaList.length > 0 && (
-        <div className="grid grid-cols-2 gap-1.5">
-          {mediaList.map((rawUrl, idx) => {
-            const src = rawUrl.startsWith("http")
-              ? rawUrl
-              : `${API_BASE}${rawUrl}`
-            return isVideoUrl(rawUrl) ? (
-              <video
-                key={idx}
-                src={src}
-                controls
-                playsInline
-                preload="metadata"
-                className="max-h-44 w-full rounded-xl border bg-black object-cover"
-              />
-            ) : (
-              <a key={idx} href={src} target="_blank" rel="noopener noreferrer">
-                <img
-                  src={src}
-                  alt={t(locale, "feedbackAttachment")}
-                  className="h-28 w-full rounded-xl border object-cover transition hover:opacity-90"
-                />
-              </a>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
 }
 
 function loadBookmarks(): string[] {
@@ -1650,6 +1271,10 @@ export function ExplorerPage() {
   )
   const [subPhotos, setSubPhotos] = useState<string[]>([])
   const [subUploading, setSubUploading] = useState(false)
+  const [subLocationPaste, setSubLocationPaste] = useState("")
+  const [subResolvingLocation, setSubResolvingLocation] = useState(false)
+  const [subLocationMsg, setSubLocationMsg] = useState<string | null>(null)
+  const [subLocationError, setSubLocationError] = useState<string | null>(null)
   const [subFeedback, setSubFeedback] = useState<string | null>(null)
 
   const toggleBookmark = (id: string) => {
@@ -2326,6 +1951,10 @@ export function ExplorerPage() {
     setSubFacilities([])
     setSubSignal(DEFAULT_SIGNAL_COVERAGE)
     setSubFeedback(null)
+    setSubLocationPaste("")
+    setSubLocationMsg(null)
+    setSubLocationError(null)
+    setSubResolvingLocation(false)
     setSubMapExpanded(false)
     setSocialCheckStatus({
       facebook: { state: "idle" },
@@ -2341,6 +1970,89 @@ export function ExplorerPage() {
       setSubMapFocus({ ...subPoint, zoom: 17 })
     }
     setSuggestOpen(true)
+  }
+
+  const handleApplySubMapsLink = async (rawOverride?: string) => {
+    const raw = (rawOverride ?? subLocationPaste).trim()
+    if (!raw) return
+    setSubLocationError(null)
+    setSubLocationMsg(null)
+
+    const local = parseGoogleMapsDetails(raw)
+    if (local.point) {
+      handleSubMapPick(local.point)
+      setSubMapFocus({ ...local.point, zoom: 17 })
+    }
+    if (local.nameEn) {
+      setSubNameEn((prev) => prev.trim() || local.nameEn)
+    }
+    if (local.nameKm) {
+      setSubNameKm((prev) => prev.trim() || local.nameKm)
+    }
+    if (local.inferredCategory) {
+      setSubCategory(local.inferredCategory)
+    }
+
+    const isHttpUrl = /^https?:\/\//i.test(raw)
+    if (!local.point && !isHttpUrl) {
+      setSubLocationError(t(locale, "suggestMapsInvalid"))
+      return
+    }
+
+    if (isHttpUrl) {
+      setSubResolvingLocation(true)
+      try {
+        const res = await api.resolveMapLocation(raw)
+        if (Number.isFinite(res.lat) && Number.isFinite(res.lng)) {
+          const pt = { lat: res.lat, lng: res.lng }
+          handleSubMapPick(pt)
+          setSubMapFocus({ ...pt, zoom: 17 })
+        }
+        const splitFromServer = res.place_name
+          ? splitBilingualPlaceName(res.place_name)
+          : null
+        const resolvedEn = res.name_en || splitFromServer?.nameEn || ""
+        const resolvedKm = res.name_km || splitFromServer?.nameKm || ""
+        if (resolvedEn) {
+          setSubNameEn((prev) => prev.trim() || resolvedEn)
+        }
+        if (resolvedKm) {
+          setSubNameKm((prev) => prev.trim() || resolvedKm)
+        }
+        const cat =
+          inferCategoryFromPlaceText(
+            `${resolvedEn} ${resolvedKm} ${res.description ?? ""}`
+          ) ?? local.inferredCategory
+        if (cat) {
+          setSubCategory(cat)
+        }
+        const foundPhoto = res.image_url || res.image_urls?.[0] || ""
+        if (foundPhoto) {
+          setSubPhotos((prev) => {
+            if (prev.includes(foundPhoto) || prev.length >= 4) return prev
+            return [...prev, foundPhoto]
+          })
+          setSubLocationMsg(t(locale, "suggestMapsFilledWithPhoto"))
+        } else {
+          setSubLocationMsg(t(locale, "suggestMapsFilled"))
+        }
+      } catch (err) {
+        if (!local.point) {
+          setSubLocationError(
+            err instanceof Error
+              ? err.message
+              : t(locale, "checkpointsAdminPasteLocationResolveFailed")
+          )
+        } else {
+          setSubLocationMsg(t(locale, "suggestMapsFilled"))
+        }
+      } finally {
+        setSubResolvingLocation(false)
+      }
+      return
+    }
+
+    setSubLocationMsg(t(locale, "suggestMapsFilled"))
   }
 
   const setSocialFieldValue = (platform: SocialPlatform, value: string) => {
@@ -3389,6 +3101,7 @@ export function ExplorerPage() {
                             <img
                               src={thumbUrl}
                               alt={localize(itemCp.name, locale)}
+                              referrerPolicy="no-referrer"
                               className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                               loading="lazy"
                             />
@@ -4937,214 +4650,27 @@ export function ExplorerPage() {
                               : `${API_BASE}${ph.url}`
                           }
                           alt={ph.caption?.en || activeCheckpoint.name.en}
-                          className="h-32 w-full rounded-2xl border object-cover"
+                          referrerPolicy="no-referrer"
+                          className="h-24 w-full rounded-2xl border object-cover"
                         />
                       ))}
                     </div>
                   )}
 
-                {activeCheckpoint.notes?.en &&
-                  (() => {
-                    const localizedNotes = localize(
-                      activeCheckpoint.notes,
-                      locale
-                    )
-                    const extractedLocal =
-                      extractTrailerSongFromNotes(localizedNotes)
-                    const song =
-                      extractedLocal.song ||
-                      extractTrailerSongFromNotes(activeCheckpoint.notes?.en)
-                        .song
-                    const { cleanNotes, links } = parseNotesAndSocialLinks(
-                      extractedLocal.notesWithoutSong
-                    )
-                    const hasLinks = Boolean(
-                      links.facebook || links.youtube || links.tiktok
-                    )
-                    const hasSong = Boolean(song && song !== "https://")
-                    if (!cleanNotes && !hasLinks && !hasSong) return null
-                    return (
-                      <div className="space-y-2.5">
-                        {cleanNotes && (
-                          <div>
-                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                              {t(locale, "overviewNotes")}
-                            </h3>
-                            <p className="text-xs leading-relaxed whitespace-pre-line">
-                              {cleanNotes}
-                            </p>
-                          </div>
-                        )}
-                        {hasSong && (
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-2.5 py-1.5">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                                <AudioEqualizerIcon
-                                  playing={detailSongPlaying}
-                                  className="size-3"
-                                />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-[10px] leading-tight font-medium text-muted-foreground">
-                                  {t(locale, "soundtrack")}
-                                </p>
-                                <p className="truncate text-[11px] leading-tight font-semibold">
-                                  {getTrailerSongLabel(song, locale)}
-                                </p>
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={
-                                detailSongPlaying ? "default" : "outline"
-                              }
-                              className="h-6.5 shrink-0 rounded-full px-2.5 text-[11px]"
-                              onClick={() => {
-                                // eslint-disable-next-line react-hooks/refs -- ref is only touched from this click handler
-                                if (!detailAudioPlayerRef.current) {
-                                  detailAudioPlayerRef.current =
-                                    new TrailerAudioPlayer()
-                                }
-                                if (detailSongPlaying) {
-                                  detailAudioPlayerRef.current.stop()
-                                  setDetailSongPlaying(false)
-                                } else {
-                                  detailAudioPlayerRef.current.play(song, false)
-                                  setDetailSongPlaying(true)
-                                }
-                              }}
-                            >
-                              {detailSongPlaying ? (
-                                <>
-                                  <Square className="size-2.5 fill-current" />
-                                  <span>{t(locale, "stop")}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="size-2.5 fill-current" />
-                                  <span>{t(locale, "listen")}</span>
-                                </>
-                              )}
-                            </Button>
-                          </div>
-                        )}
-                        {hasLinks && (
-                          <div>
-                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                              {t(locale, "socialVideoLinks")}
-                            </h3>
-                            <div className="flex flex-wrap gap-1.5">
-                              {links.facebook && (
-                                <a
-                                  href={links.facebook}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
-                                >
-                                  <ExternalLink className="size-2.5" />
-                                  Facebook
-                                </a>
-                              )}
-                              {links.youtube && (
-                                <a
-                                  href={links.youtube}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
-                                >
-                                  <ExternalLink className="size-2.5" />
-                                  YouTube
-                                </a>
-                              )}
-                              {links.tiktok && (
-                                <a
-                                  href={links.tiktok}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:bg-muted/80"
-                                >
-                                  <ExternalLink className="size-2.5" />
-                                  TikTok
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })()}
-
-                <div>
-                  <h3 className="mb-1.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                    {t(locale, "mobileSignal")}
-                  </h3>
-                  <SignalCoverageBadge
-                    coverage={activeCheckpoint.signal_coverage}
-                    locale={locale}
-                  />
-                </div>
-
-                {(activeCheckpoint.access_types?.length ||
-                  activeCheckpoint.facilities?.length) && (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                        {t(locale, "access")}
-                      </h3>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(activeCheckpoint.access_types ?? []).map((a) => (
-                          <Badge key={a} variant="secondary">
-                            {enumLabel(a, locale)}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                        {t(locale, "facilities")}
-                      </h3>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(activeCheckpoint.facilities ?? []).map((f) => (
-                          <Badge key={f} variant="outline">
-                            {enumLabel(f, locale)}
-                          </Badge>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {activeCheckpoint.entry_fee && (
-                  <div className="rounded-2xl border p-3 text-xs">
-                    <span className="font-semibold">
-                      {t(locale, "entryFee")}:{" "}
-                    </span>
-                    {t(locale, "localFee")}{" "}
-                    {activeCheckpoint.entry_fee.local_khr?.toLocaleString() ??
-                      0}{" "}
-                    KHR · {t(locale, "foreignerFee")} $
-                    {activeCheckpoint.entry_fee.foreigner_usd ?? 0} USD
-                  </div>
-                )}
-
-                <EmergencyContactsCard
-                  contacts={activeCheckpoint.emergency_contacts ?? []}
-                  province={activeCheckpoint.province}
-                  locale={locale}
-                />
-
                 {!isActiveUserCheckpoint && (
                   <>
-                    <Separator />
-
-                    {/* Community Feedback & Comments */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h3 className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                          <MessageSquare className="size-3.5" />
-                          {t(locale, "feedbackComments")} (
-                          {checkpointComments.length})
+                    {/* Community Feedback & Comments (Primary Focus) */}
+                    <div className="space-y-2.5 rounded-2xl border border-primary/20 bg-muted/15 p-3 shadow-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-foreground uppercase">
+                          <MessageSquare className="size-3.5 text-primary" />
+                          <span>{t(locale, "feedbackComments")}</span>
+                          <Badge
+                            variant="secondary"
+                            className="h-5 rounded-full px-1.5 text-[10px] font-semibold"
+                          >
+                            {checkpointComments.length}
+                          </Badge>
                         </h3>
                       </div>
 
@@ -5358,7 +4884,7 @@ export function ExplorerPage() {
                         </div>
                       ) : (
                         (() => {
-                          const COMMENTS_PREVIEW_LIMIT = 4
+                          const COMMENTS_PREVIEW_LIMIT = 6
                           const REPLIES_PREVIEW_LIMIT = 2
                           const topLevelComments = checkpointComments.filter(
                             (c) => !c.parent_id
@@ -5504,13 +5030,15 @@ export function ExplorerPage() {
                                           <>
                                             {c.content && (
                                               <p className="mt-0.5 text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
-                                                {renderTextWithLinks(c.content)}
+                                                <CommentTextWithLinks
+                                                  text={c.content}
+                                                />
                                               </p>
                                             )}
-                                            {renderCommentAttachments(
-                                              c,
-                                              locale
-                                            )}
+                                            <CommentAttachments
+                                              comment={c}
+                                              locale={locale}
+                                            />
                                           </>
                                         )}
                                         <div className="mt-1.5 flex flex-wrap items-center gap-3">
@@ -5697,15 +5225,15 @@ export function ExplorerPage() {
                                                 <>
                                                   {r.content && (
                                                     <p className="mt-0.5 text-xs leading-relaxed whitespace-pre-wrap text-foreground/90">
-                                                      {renderTextWithLinks(
-                                                        r.content
-                                                      )}
+                                                      <CommentTextWithLinks
+                                                        text={r.content}
+                                                      />
                                                     </p>
                                                   )}
-                                                  {renderCommentAttachments(
-                                                    r,
-                                                    locale
-                                                  )}
+                                                  <CommentAttachments
+                                                    comment={r}
+                                                    locale={locale}
+                                                  />
                                                   {me &&
                                                     (me.id === r.user_id ||
                                                       me.role ===
@@ -5860,51 +5388,211 @@ export function ExplorerPage() {
                     </div>
                   </>
                 )}
+
+                {activeCheckpoint.notes?.en &&
+                  (() => {
+                    const localizedNotes = localize(
+                      activeCheckpoint.notes,
+                      locale
+                    )
+                    const extractedLocal =
+                      extractTrailerSongFromNotes(localizedNotes)
+                    const song =
+                      extractedLocal.song ||
+                      extractTrailerSongFromNotes(activeCheckpoint.notes?.en)
+                        .song
+                    const { cleanNotes, links } = parseNotesAndSocialLinks(
+                      extractedLocal.notesWithoutSong
+                    )
+                    const hasLinks = Boolean(
+                      links.facebook || links.youtube || links.tiktok
+                    )
+                    const hasSong = Boolean(song && song !== "https://")
+                    if (!cleanNotes && !hasLinks && !hasSong) return null
+                    return (
+                      <div className="space-y-2.5">
+                        {cleanNotes && (
+                          <div>
+                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                              {t(locale, "overviewNotes")}
+                            </h3>
+                            <p className="text-xs leading-relaxed whitespace-pre-line">
+                              {cleanNotes}
+                            </p>
+                          </div>
+                        )}
+                        {hasSong && (
+                          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-2.5 py-1.5">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                                <AudioEqualizerIcon
+                                  playing={detailSongPlaying}
+                                  className="size-3"
+                                />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-[10px] leading-tight font-medium text-muted-foreground">
+                                  {t(locale, "soundtrack")}
+                                </p>
+                                <p className="truncate text-[11px] leading-tight font-semibold">
+                                  {getTrailerSongLabel(song, locale)}
+                                </p>
+                              </div>
+                            </div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant={
+                                detailSongPlaying ? "default" : "outline"
+                              }
+                              className="h-6.5 shrink-0 rounded-full px-2.5 text-[11px]"
+                              onClick={() => {
+                                // eslint-disable-next-line react-hooks/refs -- ref is only touched from this click handler
+                                if (!detailAudioPlayerRef.current) {
+                                  detailAudioPlayerRef.current =
+                                    new TrailerAudioPlayer()
+                                }
+                                if (detailSongPlaying) {
+                                  detailAudioPlayerRef.current.stop()
+                                  setDetailSongPlaying(false)
+                                } else {
+                                  detailAudioPlayerRef.current.play(song, false)
+                                  setDetailSongPlaying(true)
+                                }
+                              }}
+                            >
+                              {detailSongPlaying ? (
+                                <>
+                                  <Square className="size-2.5 fill-current" />
+                                  <span>{t(locale, "stop")}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="size-2.5 fill-current" />
+                                  <span>{t(locale, "listen")}</span>
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        )}
+                        {hasLinks && (
+                          <div>
+                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                              {t(locale, "socialVideoLinks")}
+                            </h3>
+                            <div className="flex flex-wrap gap-1.5">
+                              {links.facebook && (
+                                <a
+                                  href={links.facebook}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                                >
+                                  <ExternalLink className="size-2.5" />
+                                  Facebook
+                                </a>
+                              )}
+                              {links.youtube && (
+                                <a
+                                  href={links.youtube}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+                                >
+                                  <ExternalLink className="size-2.5" />
+                                  YouTube
+                                </a>
+                              )}
+                              {links.tiktok && (
+                                <a
+                                  href={links.tiktok}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:bg-muted/80"
+                                >
+                                  <ExternalLink className="size-2.5" />
+                                  TikTok
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })()}
+
+                <div>
+                  <h3 className="mb-1.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                    {t(locale, "mobileSignal")}
+                  </h3>
+                  <SignalCoverageBadge
+                    coverage={activeCheckpoint.signal_coverage}
+                    locale={locale}
+                  />
+                </div>
+
+                {(activeCheckpoint.access_types?.length ||
+                  activeCheckpoint.facilities?.length) && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                        {t(locale, "access")}
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(activeCheckpoint.access_types ?? []).map((a) => (
+                          <Badge key={a} variant="secondary">
+                            {enumLabel(a, locale)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <h3 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
+                        {t(locale, "facilities")}
+                      </h3>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(activeCheckpoint.facilities ?? []).map((f) => (
+                          <Badge key={f} variant="outline">
+                            {enumLabel(f, locale)}
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {activeCheckpoint.entry_fee && (
+                  <div className="rounded-2xl border p-3 text-xs">
+                    <span className="font-semibold">
+                      {t(locale, "entryFee")}:{" "}
+                    </span>
+                    {t(locale, "localFee")}{" "}
+                    {activeCheckpoint.entry_fee.local_khr?.toLocaleString() ??
+                      0}{" "}
+                    KHR · {t(locale, "foreignerFee")} $
+                    {activeCheckpoint.entry_fee.foreigner_usd ?? 0} USD
+                  </div>
+                )}
+
+                <EmergencyContactsCard
+                  contacts={activeCheckpoint.emergency_contacts ?? []}
+                  province={activeCheckpoint.province}
+                  locale={locale}
+                />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/20 px-4 py-2.5 sm:px-5 sm:py-3">
-                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {activeCheckpoint.location.lat.toFixed(4)},{" "}
-                  {activeCheckpoint.location.lng.toFixed(4)}
-                </span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    className="rounded-full shadow-sm"
-                    onClick={() => {
-                      if (savedDirectionPref) {
-                        void runDirections(savedDirectionPref, activeCheckpoint)
-                      } else {
-                        setDirectionsAlways(false)
-                        setDirectionsDialogOpen(true)
-                      }
-                    }}
-                  >
-                    <Navigation className="mr-1.5 size-3.5" />
-                    {t(locale, "getDirections")}
-                  </Button>
-                  {savedDirectionPref && (
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="outline"
-                      className="rounded-full"
-                      title={t(locale, "dirChangeDefault")}
-                      onClick={() => {
-                        saveDirectionPref(null)
-                        setSavedDirectionPref(null)
-                        setDirectionsAlways(false)
-                        setDirectionsDialogOpen(true)
-                      }}
-                    >
-                      <RotateCcw className="size-3.5" />
-                    </Button>
-                  )}
+              <div className="space-y-2 border-t border-border/60 bg-background/95 px-4 py-2.5 backdrop-blur-sm sm:px-5 sm:py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    <Compass className="size-3 text-muted-foreground/70" />
+                    {activeCheckpoint.location.lat.toFixed(4)},{" "}
+                    {activeCheckpoint.location.lng.toFixed(4)}
+                  </span>
                   {!isActiveUserCheckpoint && (
                     <Button
-                      variant="outline"
-                      size="sm"
-                      className="rounded-full"
+                      variant="ghost"
+                      size="xs"
+                      className="h-7 rounded-full px-2.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                       onClick={() => {
                         if (!requireAccountForAction()) return
                         setSubmitForMyCheckpointId(null)
@@ -5952,7 +5640,58 @@ export function ExplorerPage() {
                         setSuggestOpen(true)
                       }}
                     >
+                      <Pencil className="mr-1 size-3" />
                       {t(locale, "reportUpdate")}
+                    </Button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    className="h-9 flex-1 rounded-full font-semibold shadow-sm"
+                    onClick={() => {
+                      if (savedDirectionPref) {
+                        void runDirections(savedDirectionPref, activeCheckpoint)
+                      } else {
+                        setDirectionsAlways(false)
+                        setDirectionsDialogOpen(true)
+                      }
+                    }}
+                  >
+                    <Navigation className="mr-1.5 size-3.5" />
+                    {t(locale, "getDirections")}
+                  </Button>
+                  {savedDirectionPref && (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      className="size-9 shrink-0 rounded-full"
+                      title={t(locale, "dirChangeDefault")}
+                      onClick={() => {
+                        saveDirectionPref(null)
+                        setSavedDirectionPref(null)
+                        setDirectionsAlways(false)
+                        setDirectionsDialogOpen(true)
+                      }}
+                    >
+                      <RotateCcw className="size-3.5" />
+                    </Button>
+                  )}
+                  {!isActiveUserCheckpoint && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-9 shrink-0 rounded-full border-orange-500/30 bg-linear-to-r from-orange-500/10 to-rose-500/10 px-4 font-semibold text-orange-600 shadow-xs hover:from-orange-500/20 hover:to-rose-500/20 dark:border-orange-400/30 dark:text-orange-400"
+                      onClick={() => {
+                        setReelsInitialId(activeCheckpoint.id)
+                        setReelsOpen(true)
+                      }}
+                    >
+                      <Flame className="mr-1.5 size-3.5 text-orange-500" />
+                      {t(locale, "popularReels")}
                     </Button>
                   )}
                 </div>
@@ -6403,6 +6142,7 @@ export function ExplorerPage() {
                       <img
                         src={url.startsWith("http") ? url : `${API_BASE}${url}`}
                         alt=""
+                        referrerPolicy="no-referrer"
                         className="h-16 w-full object-cover"
                       />
                       <button
@@ -6606,6 +6346,68 @@ export function ExplorerPage() {
                   )}
                 </Button>
               </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-2xl border bg-muted/30 p-2.5">
+              <Label className="block text-[11px] font-medium text-muted-foreground">
+                {t(locale, "suggestMapsPasteLabel")}
+              </Label>
+              <div className="flex items-center gap-1.5">
+                <Input
+                  value={subLocationPaste}
+                  onChange={(e) => {
+                    setSubLocationPaste(e.target.value)
+                    if (subLocationError) setSubLocationError(null)
+                    if (subLocationMsg) setSubLocationMsg(null)
+                  }}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData("text").trim()
+                    if (pasted) {
+                      setSubLocationPaste(pasted)
+                      e.preventDefault()
+                      void handleApplySubMapsLink(pasted)
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault()
+                      void handleApplySubMapsLink()
+                    }
+                  }}
+                  placeholder={t(locale, "suggestMapsPastePlaceholder")}
+                  className="h-8 flex-1 text-base sm:text-xs"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={subResolvingLocation || !subLocationPaste.trim()}
+                  onClick={() => void handleApplySubMapsLink()}
+                  className="h-8 shrink-0 px-2.5 text-xs"
+                >
+                  {subResolvingLocation ? (
+                    <Loader2 className="mr-1 size-3.5 animate-spin" />
+                  ) : (
+                    <MapPinPlus className="mr-1 size-3.5" />
+                  )}
+                  {t(locale, "suggestMapsApply")}
+                </Button>
+              </div>
+              {subResolvingLocation && (
+                <p className="text-[11px] text-muted-foreground">
+                  {t(locale, "suggestMapsResolving")}
+                </p>
+              )}
+              {subLocationMsg && !subResolvingLocation && (
+                <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  {subLocationMsg}
+                </p>
+              )}
+              {subLocationError && (
+                <p className="text-[11px] text-destructive">
+                  {subLocationError}
+                </p>
+              )}
             </div>
 
             <div
@@ -7376,6 +7178,12 @@ export function ExplorerPage() {
           <PopularReelsFeed
             open={reelsOpen}
             initialCheckpointId={reelsInitialId}
+            initialCheckpoint={
+              reelsInitialId
+                ? (bundle?.checkpoints.find((c) => c.id === reelsInitialId) ??
+                  null)
+                : null
+            }
             locale={locale}
             userCoords={activeRoute?.origin ?? null}
             bookmarkedIds={new Set(bookmarks)}

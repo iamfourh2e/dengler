@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	gcs "cloud.google.com/go/storage"
 	firebase "firebase.google.com/go/v4"
 	"github.com/google/uuid"
+	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 )
 
@@ -87,15 +89,23 @@ func NewFirebaseOrLocalStorage(ctx context.Context, credentialsFile, bucketName 
 }
 
 func (f *FirebaseStorage) Save(ctx context.Context, filename string, data []byte) (string, error) {
+	return f.SaveAudio(ctx, filename, data, "")
+}
+
+func (f *FirebaseStorage) SaveAudio(ctx context.Context, filename string, data []byte, title string) (string, error) {
 	objectPath := firebaseObjectPath(filename)
 	downloadToken := uuid.NewString()
 
 	w := f.bucket.Object(objectPath).NewWriter(ctx)
 	w.ContentType = contentTypeForFilename(filename, data)
 	w.CacheControl = "public, max-age=31536000"
-	w.Metadata = map[string]string{
+	meta := map[string]string{
 		"firebaseStorageDownloadTokens": downloadToken,
 	}
+	if cleanTitle := strings.TrimSpace(title); cleanTitle != "" {
+		meta["originalTitle"] = cleanTitle
+	}
+	w.Metadata = meta
 
 	if _, err := w.Write(data); err != nil {
 		_ = w.Close()
@@ -106,6 +116,51 @@ func (f *FirebaseStorage) Save(ctx context.Context, filename string, data []byte
 	}
 
 	return firebaseDownloadURL(f.bucketName, objectPath, downloadToken), nil
+}
+
+func (f *FirebaseStorage) ListAudio(ctx context.Context) ([]AudioTrack, error) {
+	it := f.bucket.Objects(ctx, &gcs.Query{Prefix: "audio/"})
+	var tracks []AudioTrack
+	for {
+		attrs, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("list firebase audio objects: %w", err)
+		}
+		if attrs == nil || attrs.Size == 0 {
+			continue
+		}
+		if _, ok := isAudioExtension(filepath.Ext(attrs.Name)); !ok {
+			continue
+		}
+		tokens := strings.TrimSpace(attrs.Metadata["firebaseStorageDownloadTokens"])
+		if tokens == "" {
+			continue
+		}
+		token := strings.TrimSpace(strings.Split(tokens, ",")[0])
+		if token == "" {
+			continue
+		}
+		createdAt := attrs.Updated
+		if createdAt.IsZero() {
+			createdAt = attrs.Created
+		}
+		tracks = append(tracks, AudioTrack{
+			URL:         firebaseDownloadURL(f.bucketName, attrs.Name, token),
+			Title:       strings.TrimSpace(attrs.Metadata["originalTitle"]),
+			ContentType: attrs.ContentType,
+			CreatedAt:   createdAt.UTC(),
+		})
+	}
+	sort.Slice(tracks, func(i, j int) bool {
+		if !tracks[i].CreatedAt.Equal(tracks[j].CreatedAt) {
+			return tracks[i].CreatedAt.After(tracks[j].CreatedAt)
+		}
+		return tracks[i].URL < tracks[j].URL
+	})
+	return tracks, nil
 }
 
 func firebaseObjectPath(filename string) string {

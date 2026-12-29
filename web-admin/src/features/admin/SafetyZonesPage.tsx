@@ -15,6 +15,7 @@ import {
   type Province,
   type SafetyLevel,
 } from "@/api/types"
+import { AdminPaginationBar } from "@/components/AdminPaginationBar"
 import { CambodiaMap } from "@/components/CambodiaMap"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { Button } from "@/components/ui/button"
@@ -68,6 +69,15 @@ export function SafetyZonesPage() {
   const [saving, setSaving] = useState(false)
   const [locatingGps, setLocatingGps] = useState(false)
   const [gpsErrorMsg, setGpsErrorMsg] = useState<string | null>(null)
+  const [pageSize, setPageSize] = useState<number>(100)
+  const [page, setPage] = useState<number>(1)
+
+  const totalPages = Math.max(1, Math.ceil(zones.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pagedZones = zones.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  )
 
   const isAdmin = me?.role === "USER_ROLE_ADMIN"
 
@@ -101,33 +111,56 @@ export function SafetyZonesPage() {
   const dateLocale = locale === "km" ? "km-KH" : "en-US"
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col space-y-3 md:h-full md:min-h-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             {t(locale, "safetyZonesTitle")}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground sm:text-sm">
             {t(locale, "safetyZonesSubtitle")}
           </p>
         </div>
 
-        <Button onClick={() => setCreateOpen(true)}>
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
           <Plus className="mr-1.5 size-4" />
           {t(locale, "newSafetyZoneButton")}
         </Button>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            {t(locale, "configuredZonesCount", { count: zones.length })}
-          </CardTitle>
-          <CardDescription>{t(locale, "configuredZonesDesc")}</CardDescription>
+      <Card size="sm" className="md:min-h-0 md:flex-1">
+        <CardHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-sm sm:text-base">
+              {t(locale, "configuredZonesCount", { count: zones.length })}
+            </CardTitle>
+            <CardDescription className="text-xs">
+              {t(locale, "configuredZonesDesc")}
+            </CardDescription>
+          </div>
+          <AdminPaginationBar
+            compact
+            locale={locale}
+            summary=""
+            page={currentPage}
+            hasPrev={currentPage > 1}
+            hasNext={currentPage < totalPages}
+            pageSize={pageSize}
+            pageSizeOptions={[25, 50, 100, 200, 500, 1000]}
+            onPageSizeChange={(n) => {
+              setPageSize(n)
+              setPage(1)
+            }}
+            onPrev={() => setPage((p) => Math.max(1, p - 1))}
+            onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+          />
         </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
+        <CardContent className="flex flex-col space-y-2.5 md:min-h-0 md:flex-1">
+          <Table
+            dense
+            containerClassName="max-h-[65dvh] min-h-[260px] overflow-auto overscroll-contain rounded-xl border md:max-h-none md:min-h-0 md:flex-1"
+          >
+            <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
               <TableRow>
                 <TableHead>{t(locale, "zoneName")}</TableHead>
                 <TableHead>{t(locale, "province")}</TableHead>
@@ -140,7 +173,7 @@ export function SafetyZonesPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {zones.map((z) => (
+              {pagedZones.map((z) => (
                 <TableRow key={z.id}>
                   <TableCell>
                     <p className="font-medium">{z.name.en}</p>
@@ -166,9 +199,10 @@ export function SafetyZonesPage() {
                       : t(locale, "noExpiry")}
                   </TableCell>
                   <TableCell className="text-right">
-                    <div className="inline-flex items-center gap-1.5">
+                    <div className="inline-flex items-center gap-1">
                       <Button
                         size="sm"
+                        className="h-7 px-2 text-xs"
                         variant={
                           z.review_state ===
                           "REVIEW_STATE_EXPIRED_PENDING_REVIEW"
@@ -185,19 +219,19 @@ export function SafetyZonesPage() {
                           })
                         }
                       >
-                        <CheckCircle2 className="mr-1 size-3.5" />
+                        <CheckCircle2 className="mr-1 size-3" />
                         {t(locale, "reverify30d")}
                       </Button>
                       {isAdmin && (
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="size-8 text-destructive"
+                          className="size-7 text-destructive"
                           disabled={deleteMut.isPending}
                           onClick={() => deleteMut.mutate(z.id)}
                           aria-label={t(locale, "deleteSafetyZone")}
                         >
-                          <Trash2 className="size-4" />
+                          <Trash2 className="size-3.5" />
                         </Button>
                       )}
                     </div>
@@ -216,6 +250,20 @@ export function SafetyZonesPage() {
               )}
             </TableBody>
           </Table>
+
+          <AdminPaginationBar
+            locale={locale}
+            summary={t(locale, "checkpointsAdminPagination", {
+              page: currentPage,
+              shown: pagedZones.length,
+              total: zones.length.toLocaleString(),
+            })}
+            page={currentPage}
+            hasPrev={currentPage > 1}
+            hasNext={currentPage < totalPages}
+            onPrev={() => setPage((p) => Math.max(1, p - 1))}
+            onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+          />
         </CardContent>
       </Card>
 

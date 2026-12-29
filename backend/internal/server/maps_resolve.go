@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 var (
@@ -18,14 +20,24 @@ var (
 	maps3d4dRe          = regexp.MustCompile(`!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)`)
 	mapsAtLatLngRe      = regexp.MustCompile(`@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)`)
 	mapsSearchLatLngRe  = regexp.MustCompile(`/maps/(?:search|place)/(-?\d+(?:\.\d+)?),(?:\+|%20|\s)*(-?\d+(?:\.\d+)?)`)
+	mapsPlaceSegmentRe  = regexp.MustCompile(`/maps/place/([^/@?#]+)`)
 	mapsCenterEncodedRe = regexp.MustCompile(`(?:center|ll|q|query)=(-?\d+(?:\.\d+)?)(?:,|%2C|\s+)(-?\d+(?:\.\d+)?)`)
 	directLatLngRe      = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$`)
+	mapsTitleTagRe      = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
+	mapsDescMetaRe      = regexp.MustCompile(`(?is)<meta[^>]+(?:property|name)=["']og:description["'][^>]+content=["']([^"']+)["']`)
+	mapsDescMetaRevRe   = regexp.MustCompile(`(?is)<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:description["']`)
 )
 
 type mapsResolveResult struct {
-	ResolvedURL string  `json:"resolved_url"`
-	Lat         float64 `json:"lat"`
-	Lng         float64 `json:"lng"`
+	ResolvedURL string    `json:"resolved_url"`
+	Lat         float64   `json:"lat"`
+	Lng         float64   `json:"lng"`
+	PlaceName   string    `json:"place_name,omitempty"`
+	NameEn      string    `json:"name_en,omitempty"`
+	NameKm      string    `json:"name_km,omitempty"`
+	ImageURL    string    `json:"image_url,omitempty"`
+	ImageURLs   []string  `json:"image_urls,omitempty"`
+	Description string    `json:"description,omitempty"`
 	expiresAt   time.Time
 }
 
@@ -105,6 +117,166 @@ func extractCoordsFromMapsHTML(body string) (float64, float64, bool) {
 	return 0, 0, false
 }
 
+func containsKhmer(s string) bool {
+	for _, r := range s {
+		if unicode.In(r, unicode.Khmer) || (r >= 0x1780 && r <= 0x17FF) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsLatin(s string) bool {
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanGooglePlaceTitle(raw string) string {
+	s := strings.TrimSpace(html.UnescapeString(raw))
+	if s == "" || strings.EqualFold(s, "Google Maps") || s == "Google ផែនទី" {
+		return ""
+	}
+	if idx := strings.Index(s, " · "); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	s = strings.TrimSuffix(s, " - Google Maps")
+	s = strings.TrimSuffix(s, " – Google Maps")
+	s = strings.TrimSpace(s)
+	if directLatLngRe.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+func splitBilingualPlaceName(raw string) (placeName, nameEn, nameKm string) {
+	cleaned := cleanGooglePlaceTitle(raw)
+	if cleaned == "" {
+		return "", "", ""
+	}
+	placeName = cleaned
+
+	var parts []string
+	for _, sep := range []string{"|", "｜"} {
+		if strings.Contains(cleaned, sep) {
+			for _, p := range strings.Split(cleaned, sep) {
+				if trimmed := strings.TrimSpace(p); trimmed != "" {
+					parts = append(parts, trimmed)
+				}
+			}
+			break
+		}
+	}
+	if len(parts) == 0 && containsKhmer(cleaned) && containsLatin(cleaned) {
+		for _, sep := range []string{" / ", " - ", " – ", " • "} {
+			if strings.Contains(cleaned, sep) {
+				for _, p := range strings.Split(cleaned, sep) {
+					if trimmed := strings.TrimSpace(p); trimmed != "" {
+						parts = append(parts, trimmed)
+					}
+				}
+				break
+			}
+		}
+	}
+	if len(parts) <= 1 {
+		if containsKhmer(cleaned) && !containsLatin(cleaned) {
+			return cleaned, cleaned, cleaned
+		}
+		return cleaned, cleaned, ""
+	}
+
+	var enParts, kmParts []string
+	for _, part := range parts {
+		hasKm := containsKhmer(part)
+		hasLat := containsLatin(part)
+		if hasKm && !hasLat {
+			kmParts = append(kmParts, part)
+		} else if hasLat && !hasKm {
+			enParts = append(enParts, part)
+		} else if hasKm {
+			kmParts = append(kmParts, part)
+		} else {
+			enParts = append(enParts, part)
+		}
+	}
+	nameEn = strings.TrimSpace(strings.Join(enParts, " · "))
+	nameKm = strings.TrimSpace(strings.Join(kmParts, " · "))
+	if nameEn == "" {
+		nameEn = cleaned
+	}
+	return cleaned, nameEn, nameKm
+}
+
+func extractPlaceNameFromMapsURL(rawURL string) string {
+	if m := mapsPlaceSegmentRe.FindStringSubmatch(rawURL); len(m) == 2 {
+		decoded, err := url.QueryUnescape(m[1])
+		if err != nil {
+			decoded, _ = url.PathUnescape(m[1])
+		}
+		if cleaned := cleanGooglePlaceTitle(decoded); cleaned != "" {
+			return cleaned
+		}
+	}
+	if parsed, err := url.Parse(rawURL); err == nil {
+		for _, key := range []string{"q", "query"} {
+			if v := strings.TrimSpace(parsed.Query().Get(key)); v != "" {
+				if cleaned := cleanGooglePlaceTitle(v); cleaned != "" {
+					return cleaned
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func isValidGooglePlacePhotoURL(raw string) bool {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+		return false
+	}
+	for _, blocked := range []string{
+		"maps.google.com/maps/api/staticmap",
+		"/staticmap?",
+		"default-user",
+		"google_logo",
+		"streetviewpixels-pa.googleapis.com",
+		"gstatic.com/images/branding",
+		"maps.gstatic.com/",
+	} {
+		if strings.Contains(u, blocked) {
+			return false
+		}
+	}
+	return true
+}
+
+func extractGoogleMapsHTMLMeta(body, fallbackURL string) (placeName, imageURL, description string) {
+	_, ogTitle, ogImage, _ := extractSocialMeta(body)
+	if m := mapsDescMetaRe.FindStringSubmatch(body); len(m) == 2 {
+		description = strings.TrimSpace(html.UnescapeString(m[1]))
+	} else if m := mapsDescMetaRevRe.FindStringSubmatch(body); len(m) == 2 {
+		description = strings.TrimSpace(html.UnescapeString(m[1]))
+	}
+
+	placeName = cleanGooglePlaceTitle(ogTitle)
+	if placeName == "" {
+		if m := mapsTitleTagRe.FindStringSubmatch(body); len(m) == 2 {
+			placeName = cleanGooglePlaceTitle(m[1])
+		}
+	}
+	if placeName == "" {
+		placeName = extractPlaceNameFromMapsURL(fallbackURL)
+	}
+	if isValidGooglePlacePhotoURL(ogImage) {
+		imageURL = ogImage
+	}
+	return placeName, imageURL, description
+}
+
 func handleMapsResolveHTTP() http.HandlerFunc {
 	var cacheMu sync.RWMutex
 	cache := make(map[string]mapsResolveResult)
@@ -134,15 +306,8 @@ func handleMapsResolveHTTP() http.HandlerFunc {
 			return
 		}
 
-		if lat, lng, ok := extractCoordsFromMapsURL(rawInput); ok {
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(mapsResolveResult{
-				ResolvedURL: rawInput,
-				Lat:         lat,
-				Lng:         lng,
-			})
-			return
-		}
+		inlineLat, inlineLng, inlineCoordsOK := extractCoordsFromMapsURL(rawInput)
+		inlinePlaceName := extractPlaceNameFromMapsURL(rawInput)
 
 		parsed, err := url.Parse(rawInput)
 		port := ""
@@ -150,7 +315,22 @@ func handleMapsResolveHTTP() http.HandlerFunc {
 			port = parsed.Port()
 		}
 		validPort := port == "" || port == "80" || port == "443"
-		if err != nil || parsed == nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || !validPort || !isAllowedMapsHost(parsed.Hostname()) {
+		isAllowedURL := err == nil && parsed != nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && validPort && isAllowedMapsHost(parsed.Hostname())
+
+		if !isAllowedURL {
+			if inlineCoordsOK {
+				pn, en, km := splitBilingualPlaceName(inlinePlaceName)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(mapsResolveResult{
+					ResolvedURL: rawInput,
+					Lat:         inlineLat,
+					Lng:         inlineLng,
+					PlaceName:   pn,
+					NameEn:      en,
+					NameKm:      km,
+				})
+				return
+			}
 			writeJSONError(w, http.StatusBadRequest, "valid Google Maps share URL or lat, lng coordinates required")
 			return
 		}
@@ -166,14 +346,41 @@ func handleMapsResolveHTTP() http.HandlerFunc {
 
 		req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodGet, rawInput, nil)
 		if reqErr != nil {
+			if inlineCoordsOK {
+				pn, en, km := splitBilingualPlaceName(inlinePlaceName)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(mapsResolveResult{
+					ResolvedURL: rawInput,
+					Lat:         inlineLat,
+					Lng:         inlineLng,
+					PlaceName:   pn,
+					NameEn:      en,
+					NameKm:      km,
+				})
+				return
+			}
 			writeJSONError(w, http.StatusBadRequest, "invalid url")
 			return
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+		// Link-preview crawler UA lets Google Maps return rich place og:title, og:image, and og:description meta tags.
+		req.Header.Set("User-Agent", "WhatsApp/2.23.20.0")
 		req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
 		resp, doErr := client.Do(req)
 		if doErr != nil {
+			if inlineCoordsOK {
+				pn, en, km := splitBilingualPlaceName(inlinePlaceName)
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(mapsResolveResult{
+					ResolvedURL: rawInput,
+					Lat:         inlineLat,
+					Lng:         inlineLng,
+					PlaceName:   pn,
+					NameEn:      en,
+					NameKm:      km,
+				})
+				return
+			}
 			writeJSONError(w, http.StatusBadGateway, "failed to resolve Google Maps link")
 			return
 		}
@@ -185,20 +392,44 @@ func handleMapsResolveHTTP() http.HandlerFunc {
 		}
 
 		lat, lng, ok := extractCoordsFromMapsURL(finalURL)
-		if !ok {
-			if rawBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 512*1024)); readErr == nil {
-				lat, lng, ok = extractCoordsFromMapsHTML(string(rawBody))
-			}
+		if !ok && inlineCoordsOK {
+			lat, lng, ok = inlineLat, inlineLng, true
+		}
+
+		rawBodyBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
+		bodyStr := ""
+		if readErr == nil {
+			bodyStr = string(rawBodyBytes)
+		}
+
+		if !ok && bodyStr != "" {
+			lat, lng, ok = extractCoordsFromMapsHTML(bodyStr)
 		}
 		if !ok {
 			writeJSONError(w, http.StatusUnprocessableEntity, "could not extract coordinates from Google Maps link")
 			return
 		}
 
+		rawPlaceName, imageURL, desc := extractGoogleMapsHTMLMeta(bodyStr, finalURL)
+		if rawPlaceName == "" {
+			rawPlaceName = inlinePlaceName
+		}
+		pn, en, km := splitBilingualPlaceName(rawPlaceName)
+		var imageURLs []string
+		if imageURL != "" {
+			imageURLs = []string{imageURL}
+		}
+
 		result := mapsResolveResult{
 			ResolvedURL: finalURL,
 			Lat:         lat,
 			Lng:         lng,
+			PlaceName:   pn,
+			NameEn:      en,
+			NameKm:      km,
+			ImageURL:    imageURL,
+			ImageURLs:   imageURLs,
+			Description: desc,
 			expiresAt:   time.Now().Add(1 * time.Hour),
 		}
 

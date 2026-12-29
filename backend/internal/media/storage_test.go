@@ -152,6 +152,17 @@ func TestPublicUploadHandlerAndFileServerMP3(t *testing.T) {
 	if resp["content_type"] != "audio/mpeg" {
 		t.Fatalf("unexpected content_type: %q", resp["content_type"])
 	}
+	if resp["title"] != "បទខ្មែរ" {
+		t.Fatalf("unexpected title: %q, want %q", resp["title"], "បទខ្មែរ")
+	}
+
+	tracks, err := storage.ListAudio(req.Context())
+	if err != nil {
+		t.Fatalf("ListAudio: %v", err)
+	}
+	if len(tracks) != 1 || tracks[0].URL != resp["url"] || tracks[0].Title != "បទខ្មែរ" {
+		t.Fatalf("ListAudio = %+v, want url=%q title=%q", tracks, resp["url"], "បទខ្មែរ")
+	}
 
 	getReq := httptest.NewRequest(http.MethodGet, resp["url"], nil)
 	getRec := httptest.NewRecorder()

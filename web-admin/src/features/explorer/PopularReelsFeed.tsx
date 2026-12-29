@@ -31,12 +31,21 @@ import {
   PROVINCES,
   localize,
   type Checkpoint,
+  type CheckpointComment,
   type Locale,
   type PopularFeedItem,
   type PopularFeedTab,
   type Province,
 } from "@/api/types"
 import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
+import {
+  CommentAttachments,
+  CommentTextWithLinks,
+} from "@/components/CommentRichContent"
+import {
+  LiveSocialEmbed,
+  buildSocialPlayerUrl,
+} from "@/components/LiveSocialEmbed"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { Button } from "@/components/ui/button"
@@ -51,10 +60,15 @@ import {
   extractTrailerSongFromNotes,
   getTrailerSongLabel,
 } from "@/lib/reels-audio"
+import {
+  dispatchReelsAudioSync,
+  unlockBrowserAudioPlayback,
+} from "@/lib/social-player-audio"
 
 interface PopularReelsFeedProps {
   open: boolean
   initialCheckpointId?: string | null
+  initialCheckpoint?: Checkpoint | null
   locale: Locale
   userCoords: { lng: number; lat: number } | null
   bookmarkedIds: Set<string>
@@ -122,61 +136,6 @@ type ReelMediaItem =
       url: string
       embedUrl: string | null
     }
-
-function extractYouTubeVideoId(url: string): string | null {
-  try {
-    const u = new URL(url)
-    const host = u.hostname.replace(/^www\./, "").toLowerCase()
-    if (host === "youtu.be") {
-      const id = u.pathname.split("/").filter(Boolean)[0]
-      return id && /^[a-zA-Z0-9_-]{6,}$/.test(id) ? id : null
-    }
-    if (host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) {
-      const v = u.searchParams.get("v")
-      if (v && /^[a-zA-Z0-9_-]{6,}$/.test(v)) return v
-      const parts = u.pathname.split("/").filter(Boolean)
-      if (
-        parts.length >= 2 &&
-        ["shorts", "embed", "live", "v"].includes(parts[0])
-      ) {
-        return /^[a-zA-Z0-9_-]{6,}$/.test(parts[1]) ? parts[1] : null
-      }
-    }
-  } catch {
-    return null
-  }
-  return null
-}
-
-function extractTikTokVideoId(url: string): string | null {
-  const match = url.match(/\/(?:video|photo)\/(\d{6,})/)
-  return match ? match[1] : null
-}
-
-function buildSocialEmbedUrl(
-  platform: SocialPlatform,
-  url: string,
-  muted: boolean
-): string | null {
-  if (platform === "youtube") {
-    const id = extractYouTubeVideoId(url)
-    if (!id) return null
-    const m = muted ? 1 : 0
-    return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=${m}&playsinline=1&fs=1&modestbranding=1&rel=0&loop=1&playlist=${encodeURIComponent(id)}`
-  }
-  if (platform === "tiktok") {
-    const id = extractTikTokVideoId(url)
-    if (!id) return null
-    // TikTok Player v1 renders a true full-bleed dark video player (no white margins/card chrome like /embed/v2/)
-    return `https://www.tiktok.com/player/v1/${encodeURIComponent(id)}?autoplay=1&rel=0&controls=1&music_info=0&description=0`
-  }
-  // Facebook: video/reel/watch links use video.php; posts/pages use post.php
-  const isVideo = /\/(reel|reels|videos|watch)\b|fb\.watch/i.test(url)
-  if (isVideo) {
-    return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url)}&show_text=false&autoplay=true&mute=${muted ? 1 : 0}&t=0`
-  }
-  return `https://www.facebook.com/plugins/post.php?href=${encodeURIComponent(url)}&show_text=true`
-}
 
 function platformBadgeClasses(
   kind: ReelMediaItem["kind"],
@@ -259,6 +218,7 @@ function parseNotesAndSocialLinks(
 interface SocialEmbedFrameProps {
   item: Extract<ReelMediaItem, { kind: SocialPlatform }>
   isActive: boolean
+  muted: boolean
   cleanFullscreen?: boolean
   compact?: boolean
   locale: Locale
@@ -267,6 +227,7 @@ interface SocialEmbedFrameProps {
 function SocialEmbedFrame({
   item,
   isActive,
+  muted,
   cleanFullscreen = false,
   compact = false,
   locale,
@@ -305,35 +266,18 @@ function SocialEmbedFrame({
     )
   }
 
-  const isLandscapeYouTube =
-    !compact &&
-    !cleanFullscreen &&
-    item.kind === "youtube" &&
-    !/\/shorts\//i.test(item.url)
-
   return (
-    <div
-      className={`relative flex h-full w-full items-center justify-center overflow-hidden bg-black ${
-        cleanFullscreen ? "rounded-none" : "rounded-2xl"
-      }`}
-    >
-      <iframe
-        key={`${item.id}-${item.embedUrl}`}
-        src={item.embedUrl}
-        title={t(locale, "reelTitle", { platform: item.label })}
-        className={
-          isLandscapeYouTube
-            ? `aspect-video max-h-full w-full border-0 bg-black shadow-2xl ${
-                cleanFullscreen ? "rounded-none" : "rounded-2xl"
-              }`
-            : "h-full w-full border-0 bg-black"
-        }
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-        allowFullScreen
-        loading="lazy"
-        referrerPolicy="strict-origin-when-cross-origin"
-      />
-    </div>
+    <LiveSocialEmbed
+      idKey={item.id}
+      platform={item.kind}
+      url={item.url}
+      title={t(locale, "reelTitle", { platform: item.label })}
+      isActive={isActive}
+      muted={muted}
+      listenGlobalSync
+      cleanFullscreen={cleanFullscreen}
+      compact={compact}
+    />
   )
 }
 
@@ -350,6 +294,7 @@ interface ReelSlideProps {
   onEmbedActiveChange: (active: boolean) => void
   onRevealFsControls: () => void
   onToggleMute: () => void
+  onEnsureUnmuted: () => void
   onToggleLike: (
     cp: Checkpoint,
     currentlyLiked: boolean,
@@ -375,6 +320,7 @@ function ReelSlide({
   onEmbedActiveChange,
   onRevealFsControls,
   onToggleMute,
+  onEnsureUnmuted,
   onToggleLike,
   onOpenComments,
   onToggleBookmark,
@@ -422,7 +368,7 @@ function ReelSlide({
         kind: lnk.platform,
         label: lnk.label,
         url: lnk.url,
-        embedUrl: buildSocialEmbedUrl(lnk.platform, lnk.url, muted),
+        embedUrl: buildSocialPlayerUrl(lnk.platform, lnk.url, muted),
       })
     }
     return list
@@ -489,10 +435,10 @@ function ReelSlide({
       : "pb-[calc(env(safe-area-inset-bottom)+10.25rem)]"
   const photoStagePadding = cleanFullscreen
     ? "p-0"
-    : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]`
+    : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] lg:px-10 lg:pt-16 lg:pb-28`
   const stageFramePadding = cleanFullscreen
     ? "p-0"
-    : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[calc(env(safe-area-inset-right)+3.75rem)]`
+    : `${stageTopPad} ${stageBottomPad} pl-[max(0.5rem,env(safe-area-inset-left))] pr-[calc(env(safe-area-inset-right)+3.75rem)] lg:px-20 lg:pt-18 lg:pb-40`
 
   const goToMediaIndex = (nextIdx: number) => {
     if (mediaItems.length === 0) return
@@ -515,14 +461,16 @@ function ReelSlide({
   return (
     <section
       data-checkpoint-id={cp.id}
-      className="relative flex h-dvh w-full shrink-0 snap-start snap-always items-center justify-center overflow-hidden bg-zinc-950"
+      className={`relative flex h-dvh w-full shrink-0 snap-start snap-always items-center justify-center overflow-hidden bg-zinc-950 ${
+        cleanFullscreen ? "" : "lg:p-3 lg:pl-3"
+      }`}
     >
-      {/* Centered 9:16 theatre stage on desktop, full-bleed on mobile (100% edge-to-edge in cleanFullscreen) */}
+      {/* Centered 9:16 stage on mobile/tablet, full-bleed cinema theater on desktop (100% edge-to-edge in cleanFullscreen) */}
       <div
         className={`relative h-full w-full overflow-hidden bg-zinc-950 ${
           cleanFullscreen
             ? "max-w-none rounded-none border-0"
-            : "md:max-w-115 md:rounded-2xl md:border md:border-white/10 md:shadow-2xl"
+            : "md:max-w-115 md:rounded-2xl md:border md:border-white/10 md:shadow-2xl lg:max-w-none"
         }`}
         onPointerDown={(e) => {
           setPaused(true)
@@ -591,12 +539,14 @@ function ReelSlide({
                     <img
                       src={m.url}
                       alt={localize(cp.name, locale)}
+                      referrerPolicy="no-referrer"
                       className="h-full w-full bg-zinc-950 object-contain"
                     />
                   ) : (
                     <SocialEmbedFrame
                       item={m}
                       isActive={isActive}
+                      muted={muted}
                       compact
                       locale={locale}
                     />
@@ -653,8 +603,10 @@ function ReelSlide({
               src={activeMedia.url}
               alt=""
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-15 blur-3xl"
+              referrerPolicy="no-referrer"
+              className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-3xl saturate-150 lg:opacity-45"
             />
+            <div className="pointer-events-none absolute inset-0 bg-radial from-transparent via-black/20 to-black/70" />
             <div
               className={`relative z-10 inline-flex max-h-full max-w-full items-center justify-center overflow-hidden bg-zinc-950 ${
                 cleanFullscreen
@@ -666,6 +618,7 @@ function ReelSlide({
                 key={`${cp.id}-${activeMedia.id}`}
                 src={activeMedia.url}
                 alt={localize(cp.name, locale)}
+                referrerPolicy="no-referrer"
                 className={
                   cleanFullscreen
                     ? "h-full w-full object-contain"
@@ -719,6 +672,7 @@ function ReelSlide({
             <SocialEmbedFrame
               item={activeMedia}
               isActive={isActive}
+              muted={muted}
               cleanFullscreen={cleanFullscreen}
               locale={locale}
             />
@@ -759,7 +713,7 @@ function ReelSlide({
 
         {/* Multi-media Stories progress bars at very top edge (clickable to jump to photo/link) */}
         {mediaItems.length > 1 && !multiView && !cleanFullscreen && (
-          <div className="absolute inset-x-3 top-[max(0.65rem,calc(env(safe-area-inset-top)+0.25rem))] z-30 flex gap-1.5">
+          <div className="absolute inset-x-3 top-[max(0.65rem,calc(env(safe-area-inset-top)+0.25rem))] z-30 flex gap-1.5 lg:inset-x-6 lg:top-3">
             {mediaItems.map((m, idx) => (
               <button
                 key={`${cp.id}-bar-${m.id}-${idx}`}
@@ -944,7 +898,7 @@ function ReelSlide({
 
         {/* Bottom-left checkpoint info overlay (hidden in clean fullscreen) */}
         {!cleanFullscreen && (
-          <div className="absolute right-[calc(5rem+env(safe-area-inset-right))] bottom-[max(1.5rem,calc(env(safe-area-inset-bottom)+0.75rem))] left-[max(1rem,env(safe-area-inset-left))] z-30 space-y-2">
+          <div className="absolute right-[calc(5rem+env(safe-area-inset-right))] bottom-[max(1.5rem,calc(env(safe-area-inset-bottom)+0.75rem))] left-[max(1rem,env(safe-area-inset-left))] z-30 space-y-2 lg:right-24 lg:bottom-6 lg:left-6 lg:max-w-2xl">
             <div className="flex flex-wrap items-center gap-1.5">
               <SafetyBadge
                 level={cp.safety.status}
@@ -964,7 +918,7 @@ function ReelSlide({
             </div>
 
             <div>
-              <h2 className="text-xl leading-tight font-bold text-white drop-shadow-md">
+              <h2 className="text-xl leading-tight font-bold text-white drop-shadow-md lg:text-2xl">
                 {localize(cp.name, locale)}
               </h2>
               <p className="mt-0.5 flex items-center gap-1.5 text-xs font-medium text-white/85 drop-shadow">
@@ -1015,6 +969,7 @@ function ReelSlide({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
+                        onEnsureUnmuted()
                         setMultiView(false)
                         if (targetIdx >= 0) setMediaIdx(targetIdx)
                         onEmbedActiveChange(true)
@@ -1137,6 +1092,7 @@ function ReelSlide({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation()
+                      onEnsureUnmuted()
                       setMultiView(false)
                       if (targetIdx >= 0) setMediaIdx(targetIdx)
                       onEmbedActiveChange(true)
@@ -1183,9 +1139,345 @@ function ReelSlide({
   )
 }
 
+interface ReelsCommentsBodyProps {
+  checkpointId: string | undefined
+  comments: CheckpointComment[]
+  locale: Locale
+  showAll: boolean
+  onToggleShowAll: () => void
+  expandedReplyIds: Record<string, boolean>
+  onToggleReplyExpand: (commentId: string) => void
+  replyTarget: { id: string; userName: string } | null
+  onSetReplyTarget: (target: { id: string; userName: string } | null) => void
+  commentDraft: string
+  onCommentDraftChange: (next: string) => void
+  isSubmitting: boolean
+  onSubmit: (e: React.FormEvent) => void
+  onInlinePlayChange?: (playing: boolean) => void
+  inputRef?: React.RefObject<HTMLInputElement | null>
+  variant?: "dark" | "sheet"
+}
+
+function ReelsCommentsBody({
+  checkpointId,
+  comments,
+  locale,
+  showAll,
+  onToggleShowAll,
+  expandedReplyIds,
+  onToggleReplyExpand,
+  replyTarget,
+  onSetReplyTarget,
+  commentDraft,
+  onCommentDraftChange,
+  isSubmitting,
+  onSubmit,
+  onInlinePlayChange,
+  inputRef,
+  variant = "sheet",
+}: ReelsCommentsBodyProps) {
+  const isDark = variant === "dark"
+  const COMMENTS_PREVIEW_LIMIT = 4
+  const REPLIES_PREVIEW_LIMIT = 2
+  const topLevelComments = comments.filter((c) => !c.parent_id)
+  const visibleTopLevelComments = showAll
+    ? topLevelComments
+    : topLevelComments.slice(0, COMMENTS_PREVIEW_LIMIT)
+
+  return (
+    <>
+      {/* Comments List */}
+      <div
+        className={`flex-1 overflow-y-auto px-4 py-3.5 ${
+          comments.length === 0 ? "flex flex-col justify-center" : "space-y-4"
+        }`}
+      >
+        {comments.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2.5 py-8 text-center">
+            <div
+              className={`flex size-12 items-center justify-center rounded-full ${
+                isDark ? "bg-white/10 ring-1 ring-white/10" : "bg-muted"
+              }`}
+            >
+              <MessageCircle
+                className={`size-5 ${
+                  isDark ? "text-white/60" : "text-muted-foreground"
+                }`}
+              />
+            </div>
+            <p
+              className={`max-w-60 text-xs ${
+                isDark ? "text-white/60" : "text-muted-foreground"
+              }`}
+            >
+              {t(locale, "noCommentsYet")}
+            </p>
+          </div>
+        ) : (
+          <>
+            {visibleTopLevelComments.map((c) => {
+              const replies = comments.filter((r) => r.parent_id === c.id)
+              const repliesExpanded = Boolean(expandedReplyIds[c.id])
+              const visibleReplies = repliesExpanded
+                ? replies
+                : replies.slice(0, REPLIES_PREVIEW_LIMIT)
+              return (
+                <div key={c.id} className="space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    {c.user_avatar ? (
+                      <img
+                        src={c.user_avatar}
+                        alt={c.user_name}
+                        className={`mt-0.5 size-8 shrink-0 rounded-full object-cover ring-1 ${
+                          isDark ? "ring-white/15" : "ring-border"
+                        }`}
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span
+                        className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ring-1 ${
+                          isDark
+                            ? "bg-blue-500/20 text-blue-300 ring-blue-400/25"
+                            : "bg-linear-to-br from-blue-500/20 to-indigo-500/20 text-blue-600 ring-blue-500/20 dark:text-blue-400"
+                        }`}
+                      >
+                        {(c.user_name || "U").slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`truncate text-xs font-semibold ${
+                            isDark ? "text-white" : "text-foreground"
+                          }`}
+                        >
+                          {c.user_name}
+                        </span>
+                        <span
+                          className={`text-[11px] ${
+                            isDark ? "text-white/50" : "text-muted-foreground"
+                          }`}
+                        >
+                          {formatRelativeTime(c.created_at, locale)}
+                        </span>
+                      </div>
+                      {c.content && (
+                        <p
+                          className={`mt-0.5 text-[13px] leading-relaxed break-words whitespace-pre-wrap ${
+                            isDark ? "text-white/85" : "text-foreground/90"
+                          }`}
+                        >
+                          <CommentTextWithLinks text={c.content} dark={isDark} />
+                        </p>
+                      )}
+                      <CommentAttachments
+                        comment={c}
+                        locale={locale}
+                        compact
+                        dark={isDark}
+                        onInlinePlayChange={onInlinePlayChange}
+                      />
+                      <button
+                        type="button"
+                        disabled={!checkpointId}
+                        onClick={() =>
+                          onSetReplyTarget({
+                            id: c.id,
+                            userName: c.user_name,
+                          })
+                        }
+                        className={`mt-1 inline-flex items-center gap-1 text-[11px] font-semibold transition ${
+                          isDark
+                            ? "text-white/55 hover:text-white"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <CornerDownRight className="size-3" />
+                        {t(locale, "reply")}
+                      </button>
+                    </div>
+                  </div>
+
+                  {replies.length > 0 && (
+                    <div
+                      className={`ml-4 space-y-2.5 border-l-2 pl-3.5 ${
+                        isDark ? "border-white/15" : "border-border/60"
+                      }`}
+                    >
+                      {visibleReplies.map((r) => (
+                        <div key={r.id} className="flex items-start gap-2">
+                          {r.user_avatar ? (
+                            <img
+                              src={r.user_avatar}
+                              alt={r.user_name}
+                              className={`mt-0.5 size-6 shrink-0 rounded-full object-cover ring-1 ${
+                                isDark ? "ring-white/15" : "ring-border"
+                              }`}
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span
+                              className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                                isDark
+                                  ? "bg-white/10 text-white/75"
+                                  : "bg-muted text-muted-foreground"
+                              }`}
+                            >
+                              {(r.user_name || "U").slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`truncate text-[11px] font-semibold ${
+                                  isDark ? "text-white" : ""
+                                }`}
+                              >
+                                {r.user_name}
+                              </span>
+                              <span
+                                className={`text-[10px] ${
+                                  isDark
+                                    ? "text-white/50"
+                                    : "text-muted-foreground"
+                                }`}
+                              >
+                                {formatRelativeTime(r.created_at, locale)}
+                              </span>
+                            </div>
+                            {r.content && (
+                              <p
+                                className={`mt-0.5 text-xs leading-relaxed break-words whitespace-pre-wrap ${
+                                  isDark ? "text-white/80" : "text-foreground/90"
+                                }`}
+                              >
+                                <CommentTextWithLinks
+                                  text={r.content}
+                                  dark={isDark}
+                                />
+                              </p>
+                            )}
+                            <CommentAttachments
+                              comment={r}
+                              locale={locale}
+                              compact
+                              dark={isDark}
+                              onInlinePlayChange={onInlinePlayChange}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      {replies.length > REPLIES_PREVIEW_LIMIT && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleReplyExpand(c.id)}
+                          className={`cursor-pointer text-[11px] font-semibold hover:underline ${
+                            isDark
+                              ? "text-sky-400"
+                              : "text-blue-600 dark:text-blue-400"
+                          }`}
+                        >
+                          {repliesExpanded
+                            ? t(locale, "hideReplies")
+                            : `${t(locale, "viewMoreReplies")} (${replies.length - REPLIES_PREVIEW_LIMIT})`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            {topLevelComments.length > COMMENTS_PREVIEW_LIMIT && (
+              <Button
+                type="button"
+                variant={isDark ? "ghost" : "outline"}
+                size="sm"
+                className={`h-8 w-full rounded-full text-xs font-medium ${
+                  isDark
+                    ? "border border-white/15 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+                    : ""
+                }`}
+                onClick={onToggleShowAll}
+              >
+                {showAll
+                  ? t(locale, "showLessComments")
+                  : `${t(locale, "showAllComments")} (${topLevelComments.length})`}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Reply target banner */}
+      {replyTarget && (
+        <div
+          className={`flex items-center justify-between border-t px-4 py-1.5 text-[11px] ${
+            isDark
+              ? "border-white/10 bg-white/5 text-white/70"
+              : "border-border/50 bg-muted/40 text-muted-foreground"
+          }`}
+        >
+          <span>
+            {t(locale, "reply")}:{" "}
+            <strong className={isDark ? "text-white" : "text-foreground"}>
+              @{replyTarget.userName}
+            </strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => onSetReplyTarget(null)}
+            className={`rounded-full p-0.5 ${
+              isDark ? "hover:bg-white/15" : "hover:bg-muted"
+            }`}
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Composer */}
+      <form
+        className={`flex items-center gap-2 border-t p-3 ${
+          isDark
+            ? "border-white/10 bg-zinc-900/95"
+            : "border-border/60 bg-background/95 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        }`}
+        onSubmit={onSubmit}
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          disabled={!checkpointId}
+          value={commentDraft}
+          onChange={(e) => onCommentDraftChange(e.target.value)}
+          placeholder={
+            replyTarget
+              ? `${t(locale, "reply")} @${replyTarget.userName}...`
+              : t(locale, "commentPlaceholder")
+          }
+          className={`h-10 flex-1 rounded-full border px-4 text-base transition outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:opacity-40 sm:text-xs ${
+            isDark
+              ? "border-white/15 bg-white/10 text-white placeholder:text-white/45 focus:bg-white/15"
+              : "border-border/70 bg-muted/50 focus:bg-background"
+          }`}
+        />
+        <Button
+          type="submit"
+          size="icon-sm"
+          disabled={!checkpointId || !commentDraft.trim() || isSubmitting}
+          className="size-10 shrink-0 rounded-full bg-blue-600 text-white shadow-sm hover:bg-blue-500 disabled:opacity-40"
+        >
+          <Send className="size-4" />
+        </Button>
+      </form>
+    </>
+  )
+}
+
 export function PopularReelsFeed({
   open,
   initialCheckpointId,
+  initialCheckpoint,
   locale,
   userCoords,
   bookmarkedIds,
@@ -1218,11 +1510,15 @@ export function PopularReelsFeed({
     Record<string, boolean>
   >({})
   const [muted, setMuted] = useState(true)
+  const mutedRef = useRef(muted)
+  mutedRef.current = muted
+  const userExplicitlyMutedRef = useRef(false)
   const [embedVideoActive, setEmbedVideoActive] = useState(false)
   const [cleanFullscreen, setCleanFullscreen] = useState(false)
   const [fsControlsVisible, setFsControlsVisible] = useState(true)
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const desktopCommentInputRef = useRef<HTMLInputElement | null>(null)
   const viewedIdsRef = useRef<Set<string>>(new Set())
   const audioPlayerRef = useRef<TrailerAudioPlayer | null>(null)
   const fsHideTimerRef = useRef<number | null>(null)
@@ -1268,16 +1564,84 @@ export function PopularReelsFeed({
     })
 
   const toggleLikeMutation = useTogglePopularLike()
-  const { data: comments = [] } = useCheckpointComments(commentTarget?.id)
   const createComment = useCreateCheckpointComment()
 
   const items = useMemo(() => {
     const flat = data?.pages.flatMap((p) => p.items) ?? []
-    if (!initialCheckpointId) return flat
-    const idx = flat.findIndex((it) => it.checkpoint.id === initialCheckpointId)
-    if (idx <= 0) return flat
-    return [flat[idx], ...flat.slice(0, idx), ...flat.slice(idx + 1)]
-  }, [data?.pages, initialCheckpointId])
+    const targetId = initialCheckpointId ?? initialCheckpoint?.id
+    if (!targetId) return flat
+    const idx = flat.findIndex((it) => it.checkpoint.id === targetId)
+    if (idx > 0) {
+      return [flat[idx], ...flat.slice(0, idx), ...flat.slice(idx + 1)]
+    }
+    if (idx === 0) return flat
+    if (initialCheckpoint) {
+      return [
+        {
+          checkpoint: initialCheckpoint,
+          stats: {
+            view_count: 0,
+            like_count: 0,
+            nav_start_count: 0,
+            confirm_count: initialCheckpoint.safety.confirm_count ?? 0,
+            is_liked: false,
+            popularity_score: 0,
+          },
+        },
+        ...flat,
+      ]
+    }
+    return flat
+  }, [data?.pages, initialCheckpointId, initialCheckpoint])
+
+  const activeCheckpoint = items[activeIndex]?.checkpoint ?? null
+  const activeCommentsTarget = commentTarget ?? activeCheckpoint
+  const { data: comments = [] } = useCheckpointComments(
+    open ? activeCommentsTarget?.id : undefined
+  )
+
+  useEffect(() => {
+    setReplyTarget(null)
+  }, [activeCheckpoint?.id])
+
+  const activeSlideSong = useMemo(() => {
+    const primaryNotes = localize(activeCheckpoint?.notes, locale) || ""
+    const fallbackNotes =
+      locale === "km"
+        ? (activeCheckpoint?.notes?.en ?? "")
+        : (activeCheckpoint?.notes?.km ?? "")
+    return (
+      extractTrailerSongFromNotes(primaryNotes).song ||
+      extractTrailerSongFromNotes(fallbackNotes).song
+    )
+  }, [activeCheckpoint, locale])
+
+  const handleToggleMute = useCallback(() => {
+    const next = !mutedRef.current
+    mutedRef.current = next
+    userExplicitlyMutedRef.current = next
+    if (!next) {
+      unlockBrowserAudioPlayback()
+    }
+    dispatchReelsAudioSync(next)
+    if (!audioPlayerRef.current) {
+      audioPlayerRef.current = new TrailerAudioPlayer()
+    }
+    if (next) {
+      audioPlayerRef.current.pause()
+    } else if (open && !embedVideoActive && activeCheckpoint) {
+      audioPlayerRef.current.play(activeSlideSong, false, activeCheckpoint.id)
+    }
+    setMuted(next)
+  }, [activeCheckpoint, activeSlideSong, embedVideoActive, open])
+
+  const handleEnsureUnmuted = useCallback(() => {
+    unlockBrowserAudioPlayback()
+    if (userExplicitlyMutedRef.current || !mutedRef.current) return
+    mutedRef.current = false
+    dispatchReelsAudioSync(false)
+    setMuted(false)
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg)
@@ -1301,32 +1665,27 @@ export function PopularReelsFeed({
 
   const handleEmbedActiveChange = useCallback((active: boolean) => {
     if (active) {
-      audioPlayerRef.current?.stop()
+      audioPlayerRef.current?.pause()
     }
     setEmbedVideoActive(active)
   }, [])
 
-  // Play / sync MP3 trailer song ONLY on photo slides (never while Facebook/TikTok/YouTube embed is active)
+  // Play / pause MP3 trailer song ONLY on photo slides (resuming from exact position when unmuted or returning from embeds)
   useEffect(() => {
     if (!audioPlayerRef.current) {
       audioPlayerRef.current = new TrailerAudioPlayer()
     }
     const player = audioPlayerRef.current
-    if (!open || muted || embedVideoActive || items.length === 0) {
+    if (!open || items.length === 0) {
       player.stop()
       return
     }
-    const activeCp = items[activeIndex]?.checkpoint
-    const primaryNotes = localize(activeCp?.notes, locale) || ""
-    const fallbackNotes =
-      locale === "km"
-        ? (activeCp?.notes?.en ?? "")
-        : (activeCp?.notes?.km ?? "")
-    const song =
-      extractTrailerSongFromNotes(primaryNotes).song ||
-      extractTrailerSongFromNotes(fallbackNotes).song
-    player.play(song, muted)
-  }, [activeIndex, embedVideoActive, items, locale, muted, open])
+    if (muted || embedVideoActive) {
+      player.pause()
+      return
+    }
+    player.play(activeSlideSong, false, activeCheckpoint?.id)
+  }, [activeCheckpoint?.id, activeSlideSong, embedVideoActive, items.length, muted, open])
 
   useEffect(() => {
     return () => {
@@ -1388,6 +1747,15 @@ export function PopularReelsFeed({
   useEffect(() => {
     if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const isTyping =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable
+      if (isTyping) {
+        if (e.key === "Escape") target?.blur()
+        return
+      }
       if (commentTarget) {
         if (e.key === "Escape") setCommentTarget(null)
         return
@@ -1407,6 +1775,10 @@ export function PopularReelsFeed({
         e.preventDefault()
         scrollToSlide(activeIndex - 1)
       }
+      if (e.key === "m" || e.key === "M") {
+        e.preventDefault()
+        handleToggleMute()
+      }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
@@ -1414,6 +1786,7 @@ export function PopularReelsFeed({
     activeIndex,
     cleanFullscreen,
     commentTarget,
+    handleToggleMute,
     onClose,
     open,
     scrollToSlide,
@@ -1433,9 +1806,41 @@ export function PopularReelsFeed({
 
   if (!open) return null
 
+  const submitCommentForTarget = (
+    target: Checkpoint | null,
+    e: React.FormEvent
+  ) => {
+    e.preventDefault()
+    const trimmed = commentDraft.trim()
+    if (!trimmed || !target) return
+    if (!isSignedIn) {
+      onRequireAuth()
+      return
+    }
+    createComment.mutate(
+      {
+        checkpointId: target.id,
+        content: trimmed,
+        parentId: replyTarget?.id,
+      },
+      {
+        onSuccess: () => {
+          if (replyTarget?.id) {
+            setExpandedReplyIds((prev) => ({
+              ...prev,
+              [replyTarget.id]: true,
+            }))
+          }
+          setCommentDraft("")
+          setReplyTarget(null)
+        },
+      }
+    )
+  }
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black text-white"
+      className="fixed inset-0 z-50 flex bg-black text-white"
       onPointerMove={cleanFullscreen ? revealFsControls : undefined}
       onTouchStart={cleanFullscreen ? revealFsControls : undefined}
     >
@@ -1455,20 +1860,117 @@ export function PopularReelsFeed({
         </button>
       )}
 
-      {/* Top Floating Bar (hidden in clean fullscreen) */}
+      {/* Desktop Left Comments Sidebar (synced with active Reel; hidden on mobile & cleanFullscreen) */}
       {!cleanFullscreen && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.85rem))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] sm:pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(0.75rem,env(safe-area-inset-left))]">
-          <div className="flex items-center justify-between gap-1 sm:gap-2">
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              onClick={onClose}
-              className="pointer-events-auto size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
-              aria-label={t(locale, "backToMap")}
-            >
-              <ArrowLeft className="size-3.5 sm:size-4" />
-            </Button>
+        <aside className="z-40 hidden h-dvh shrink-0 flex-col p-3 pr-0 lg:flex lg:w-88 xl:w-[400px]">
+          <div className="flex h-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/90 text-white shadow-2xl backdrop-blur-xl">
+            <div className="flex items-center gap-2.5 border-b border-white/10 px-3.5 py-3">
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                onClick={onClose}
+                className="size-8 shrink-0 rounded-full border border-white/15 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+                aria-label={t(locale, "backToMap")}
+              >
+                <ArrowLeft className="size-4" />
+              </Button>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-bold tracking-tight">
+                    {t(locale, "commentsTitle")}
+                  </p>
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white/80">
+                    {activeCheckpoint ? comments.length : 0}
+                  </span>
+                </div>
+                {activeCheckpoint && (
+                  <p className="truncate text-xs text-white/60">
+                    {localize(activeCheckpoint.name, locale)} ·{" "}
+                    {getProvinceLabel(activeCheckpoint.province, locale)}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {activeCheckpoint && (
+              <div className="space-y-1.5 border-b border-white/10 bg-white/3 px-3.5 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <SafetyBadge
+                    level={activeCheckpoint.safety.status}
+                    isStale={activeCheckpoint.safety.is_stale}
+                    locale={locale}
+                  />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80">
+                    <CategoryPinIcon category={activeCheckpoint.category} size={13} />
+                    {getCategoryLabel(activeCheckpoint.category, locale)}
+                  </span>
+                </div>
+                {(localize(activeCheckpoint.safety.summary, locale) ||
+                  parseNotesAndSocialLinks(
+                    localize(activeCheckpoint.notes, locale) || ""
+                  ).cleanText) && (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-white/70">
+                    {localize(activeCheckpoint.safety.summary, locale) ||
+                      parseNotesAndSocialLinks(
+                        localize(activeCheckpoint.notes, locale) || ""
+                      ).cleanText}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <ReelsCommentsBody
+              variant="dark"
+              inputRef={desktopCommentInputRef}
+              checkpointId={activeCheckpoint?.id}
+              comments={activeCheckpoint ? comments : []}
+              locale={locale}
+              showAll={
+                Boolean(activeCheckpoint) &&
+                showAllCommentsForId === activeCheckpoint?.id
+              }
+              onToggleShowAll={() => {
+                if (!activeCheckpoint) return
+                setShowAllCommentsForId((prev) =>
+                  prev === activeCheckpoint.id ? null : activeCheckpoint.id
+                )
+              }}
+              expandedReplyIds={expandedReplyIds}
+              onToggleReplyExpand={(cid) =>
+                setExpandedReplyIds((prev) => ({
+                  ...prev,
+                  [cid]: !prev[cid],
+                }))
+              }
+              replyTarget={replyTarget}
+              onSetReplyTarget={setReplyTarget}
+              commentDraft={commentDraft}
+              onCommentDraftChange={setCommentDraft}
+              isSubmitting={createComment.isPending}
+              onInlinePlayChange={handleEmbedActiveChange}
+              onSubmit={(e) => submitCommentForTarget(activeCheckpoint, e)}
+            />
+          </div>
+        </aside>
+      )}
+
+      {/* Main Reels Feed Stage */}
+      <div className="relative h-dvh min-w-0 flex-1 overflow-hidden">
+        {/* Top Floating Bar (hidden in clean fullscreen) */}
+        {!cleanFullscreen && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-40 flex flex-col gap-2 pt-[max(1.5rem,calc(env(safe-area-inset-top)+0.85rem))] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] sm:pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(0.75rem,env(safe-area-inset-left))] lg:px-7 lg:pt-7">
+            <div className="flex items-center justify-between gap-1 sm:gap-2">
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                onClick={onClose}
+                className="pointer-events-auto size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9 lg:invisible lg:pointer-events-none"
+                aria-label={t(locale, "backToMap")}
+              >
+                <ArrowLeft className="size-3.5 sm:size-4" />
+              </Button>
 
             {/* Feed Tabs: Trending | Nearby | Province */}
             <div className="pointer-events-auto no-scrollbar flex min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-full border border-white/15 bg-black/60 p-0.5 backdrop-blur-md sm:gap-1 sm:p-1">
@@ -1513,8 +2015,32 @@ export function PopularReelsFeed({
               ))}
             </div>
 
-            {/* Clean Fullscreen + Sound Toggle */}
+            {/* Desktop Up/Down + Clean Fullscreen + Sound Toggle */}
             <div className="pointer-events-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+              <div className="hidden items-center gap-0.5 rounded-full border border-white/15 bg-black/60 p-0.5 backdrop-blur-md md:inline-flex">
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={activeIndex <= 0}
+                  onClick={() => scrollToSlide(activeIndex - 1)}
+                  className="size-7 rounded-full text-white hover:bg-white/15 hover:text-white disabled:opacity-30 sm:size-8"
+                  aria-label={t(locale, "reelPrevPlace")}
+                >
+                  <ChevronUp className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  disabled={activeIndex >= items.length - 1}
+                  onClick={() => scrollToSlide(activeIndex + 1)}
+                  className="size-7 rounded-full text-white hover:bg-white/15 hover:text-white disabled:opacity-30 sm:size-8"
+                  aria-label={t(locale, "reelNextPlace")}
+                >
+                  <ChevronDown className="size-4" />
+                </Button>
+              </div>
               <Button
                 type="button"
                 size="icon-sm"
@@ -1533,7 +2059,7 @@ export function PopularReelsFeed({
                 type="button"
                 size="icon-sm"
                 variant="ghost"
-                onClick={() => setMuted((m) => !m)}
+                onClick={handleToggleMute}
                 className="size-8 shrink-0 rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md hover:bg-black/80 hover:text-white sm:size-9"
                 aria-label={
                   muted ? t(locale, "reelUnmute") : t(locale, "reelMute")
@@ -1581,34 +2107,6 @@ export function PopularReelsFeed({
         </div>
       )}
 
-      {/* Desktop Up / Down Quick Buttons (hidden in clean fullscreen) */}
-      {!cleanFullscreen && (
-        <div className="pointer-events-none fixed top-1/2 right-[max(1.5rem,env(safe-area-inset-right))] z-40 hidden -translate-y-1/2 flex-col gap-2 md:flex [@media(max-height:520px)]:hidden">
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            disabled={activeIndex <= 0}
-            onClick={() => scrollToSlide(activeIndex - 1)}
-            className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
-            aria-label={t(locale, "reelPrevPlace")}
-          >
-            <ChevronUp className="size-5" />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            disabled={activeIndex >= items.length - 1}
-            onClick={() => scrollToSlide(activeIndex + 1)}
-            className="pointer-events-auto size-11 rounded-full bg-white/15 text-white backdrop-blur-md hover:bg-white/25 disabled:opacity-30"
-            aria-label={t(locale, "reelNextPlace")}
-          >
-            <ChevronDown className="size-5" />
-          </Button>
-        </div>
-      )}
-
       {/* Vertical Snap Scroll Feed */}
       <div
         ref={scrollContainerRef}
@@ -1640,7 +2138,8 @@ export function PopularReelsFeed({
               likedOverride={likeOverrides[item.checkpoint.id]}
               onEmbedActiveChange={handleEmbedActiveChange}
               onRevealFsControls={revealFsControls}
-              onToggleMute={() => setMuted((m) => !m)}
+              onToggleMute={handleToggleMute}
+              onEnsureUnmuted={handleEnsureUnmuted}
               onToggleLike={(cp, currentlyLiked, currentCount) => {
                 if (!isSignedIn) {
                   showToast(t(locale, "signInToLike"))
@@ -1677,7 +2176,17 @@ export function PopularReelsFeed({
                   },
                 })
               }}
-              onOpenComments={(cp) => setCommentTarget(cp)}
+              onOpenComments={(cp) => {
+                const isDesktopSplit =
+                  !cleanFullscreen &&
+                  typeof window !== "undefined" &&
+                  window.matchMedia("(min-width: 1024px)").matches
+                if (isDesktopSplit) {
+                  desktopCommentInputRef.current?.focus()
+                  return
+                }
+                setCommentTarget(cp)
+              }}
               onToggleBookmark={onToggleBookmark}
               onShare={(cp) => {
                 const shareUrl = `${window.location.origin}/?place=${encodeURIComponent(cp.id)}`
@@ -1710,8 +2219,9 @@ export function PopularReelsFeed({
           ))
         )}
       </div>
+      </div>
 
-      {/* Inline Slide-Up Comments Sheet (TikTok / Reels style) */}
+      {/* Inline Slide-Up Comments Sheet (Mobile / Tablet / Fullscreen overlay) */}
       {commentTarget && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-xs"
@@ -1758,238 +2268,32 @@ export function PopularReelsFeed({
               </Button>
             </div>
 
-            {/* Comments List */}
-            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
-              {comments.length === 0 ? (
-                <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-                  <div className="flex size-11 items-center justify-center rounded-full bg-muted">
-                    <MessageCircle className="size-5 text-muted-foreground" />
-                  </div>
-                  <p className="max-w-60 text-xs text-muted-foreground">
-                    {t(locale, "noCommentsYet")}
-                  </p>
-                </div>
-              ) : (
-                (() => {
-                  const COMMENTS_PREVIEW_LIMIT = 4
-                  const REPLIES_PREVIEW_LIMIT = 2
-                  const topLevelComments = comments.filter((c) => !c.parent_id)
-                  const isShowingAllComments =
-                    showAllCommentsForId === commentTarget.id
-                  const visibleTopLevelComments = isShowingAllComments
-                    ? topLevelComments
-                    : topLevelComments.slice(0, COMMENTS_PREVIEW_LIMIT)
-                  return (
-                    <>
-                      {visibleTopLevelComments.map((c) => {
-                        const replies = comments.filter(
-                          (r) => r.parent_id === c.id
-                        )
-                        const repliesExpanded = Boolean(expandedReplyIds[c.id])
-                        const visibleReplies = repliesExpanded
-                          ? replies
-                          : replies.slice(0, REPLIES_PREVIEW_LIMIT)
-                        return (
-                          <div key={c.id} className="space-y-2.5">
-                            <div className="flex items-start gap-2.5">
-                              {c.user_avatar ? (
-                                <img
-                                  src={c.user_avatar}
-                                  alt={c.user_name}
-                                  className="mt-0.5 size-8 shrink-0 rounded-full object-cover ring-1 ring-border"
-                                  referrerPolicy="no-referrer"
-                                />
-                              ) : (
-                                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-blue-500/20 to-indigo-500/20 text-xs font-bold text-blue-600 ring-1 ring-blue-500/20 dark:text-blue-400">
-                                  {(c.user_name || "U")
-                                    .slice(0, 1)
-                                    .toUpperCase()}
-                                </span>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2">
-                                  <span className="truncate text-xs font-semibold text-foreground">
-                                    {c.user_name}
-                                  </span>
-                                  <span className="text-[11px] text-muted-foreground">
-                                    {formatRelativeTime(c.created_at, locale)}
-                                  </span>
-                                </div>
-                                <p className="mt-0.5 text-[13px] leading-relaxed text-foreground/90">
-                                  {c.content}
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReplyTarget({
-                                      id: c.id,
-                                      userName: c.user_name,
-                                    })
-                                  }
-                                  className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-muted-foreground transition hover:text-foreground"
-                                >
-                                  <CornerDownRight className="size-3" />
-                                  {t(locale, "reply")}
-                                </button>
-                              </div>
-                            </div>
-
-                            {replies.length > 0 && (
-                              <div className="ml-4 space-y-2.5 border-l-2 border-border/60 pl-3.5">
-                                {visibleReplies.map((r) => (
-                                  <div
-                                    key={r.id}
-                                    className="flex items-start gap-2"
-                                  >
-                                    {r.user_avatar ? (
-                                      <img
-                                        src={r.user_avatar}
-                                        alt={r.user_name}
-                                        className="mt-0.5 size-6 shrink-0 rounded-full object-cover ring-1 ring-border"
-                                        referrerPolicy="no-referrer"
-                                      />
-                                    ) : (
-                                      <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-bold text-muted-foreground">
-                                        {(r.user_name || "U")
-                                          .slice(0, 1)
-                                          .toUpperCase()}
-                                      </span>
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="truncate text-[11px] font-semibold">
-                                          {r.user_name}
-                                        </span>
-                                        <span className="text-[10px] text-muted-foreground">
-                                          {formatRelativeTime(
-                                            r.created_at,
-                                            locale
-                                          )}
-                                        </span>
-                                      </div>
-                                      <p className="mt-0.5 text-xs leading-relaxed text-foreground/90">
-                                        {r.content}
-                                      </p>
-                                    </div>
-                                  </div>
-                                ))}
-                                {replies.length > REPLIES_PREVIEW_LIMIT && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setExpandedReplyIds((prev) => ({
-                                        ...prev,
-                                        [c.id]: !prev[c.id],
-                                      }))
-                                    }
-                                    className="cursor-pointer text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400"
-                                  >
-                                    {repliesExpanded
-                                      ? t(locale, "hideReplies")
-                                      : `${t(locale, "viewMoreReplies")} (${replies.length - REPLIES_PREVIEW_LIMIT})`}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                      {topLevelComments.length > COMMENTS_PREVIEW_LIMIT && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-8 w-full rounded-full text-xs font-medium"
-                          onClick={() =>
-                            setShowAllCommentsForId((prev) =>
-                              prev === commentTarget.id
-                                ? null
-                                : commentTarget.id
-                            )
-                          }
-                        >
-                          {isShowingAllComments
-                            ? t(locale, "showLessComments")
-                            : `${t(locale, "showAllComments")} (${topLevelComments.length})`}
-                        </Button>
-                      )}
-                    </>
-                  )
-                })()
-              )}
-            </div>
-
-            {/* Reply target banner */}
-            {replyTarget && (
-              <div className="flex items-center justify-between border-t border-border/50 bg-muted/40 px-4 py-1.5 text-[11px] text-muted-foreground">
-                <span>
-                  {t(locale, "reply")}:{" "}
-                  <strong className="text-foreground">
-                    @{replyTarget.userName}
-                  </strong>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setReplyTarget(null)}
-                  className="rounded-full p-0.5 hover:bg-muted"
-                >
-                  <X className="size-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Composer */}
-            <form
-              className="flex items-center gap-2 border-t border-border/60 bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
-              onSubmit={(e) => {
-                e.preventDefault()
-                const trimmed = commentDraft.trim()
-                if (!trimmed || !commentTarget) return
-                if (!isSignedIn) {
-                  onRequireAuth()
-                  return
-                }
-                createComment.mutate(
-                  {
-                    checkpointId: commentTarget.id,
-                    content: trimmed,
-                    parentId: replyTarget?.id,
-                  },
-                  {
-                    onSuccess: () => {
-                      if (replyTarget?.id) {
-                        setExpandedReplyIds((prev) => ({
-                          ...prev,
-                          [replyTarget.id]: true,
-                        }))
-                      }
-                      setCommentDraft("")
-                      setReplyTarget(null)
-                    },
-                  }
+            <ReelsCommentsBody
+              variant="sheet"
+              checkpointId={commentTarget.id}
+              comments={comments}
+              locale={locale}
+              showAll={showAllCommentsForId === commentTarget.id}
+              onToggleShowAll={() =>
+                setShowAllCommentsForId((prev) =>
+                  prev === commentTarget.id ? null : commentTarget.id
                 )
-              }}
-            >
-              <input
-                type="text"
-                value={commentDraft}
-                onChange={(e) => setCommentDraft(e.target.value)}
-                placeholder={
-                  replyTarget
-                    ? `${t(locale, "reply")} @${replyTarget.userName}...`
-                    : t(locale, "commentPlaceholder")
-                }
-                className="h-10 flex-1 rounded-full border border-border/70 bg-muted/50 px-4 text-base transition outline-none focus:border-blue-500 focus:bg-background focus:ring-2 focus:ring-blue-500/20 sm:text-xs"
-              />
-              <Button
-                type="submit"
-                size="icon-sm"
-                disabled={!commentDraft.trim() || createComment.isPending}
-                className="size-10 shrink-0 rounded-full bg-blue-600 text-white shadow-sm hover:bg-blue-500 disabled:opacity-40"
-              >
-                <Send className="size-4" />
-              </Button>
-            </form>
+              }
+              expandedReplyIds={expandedReplyIds}
+              onToggleReplyExpand={(cid) =>
+                setExpandedReplyIds((prev) => ({
+                  ...prev,
+                  [cid]: !prev[cid],
+                }))
+              }
+              replyTarget={replyTarget}
+              onSetReplyTarget={setReplyTarget}
+              commentDraft={commentDraft}
+              onCommentDraftChange={setCommentDraft}
+              isSubmitting={createComment.isPending}
+              onInlinePlayChange={handleEmbedActiveChange}
+              onSubmit={(e) => submitCommentForTarget(commentTarget, e)}
+            />
           </div>
         </div>
       )}

@@ -2,8 +2,6 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   ShieldCheck,
   Sparkles,
@@ -32,6 +30,7 @@ import {
   type SubmissionType,
   type TrustLevel,
 } from "@/api/types"
+import { AdminPaginationBar } from "@/components/AdminPaginationBar"
 import { CambodiaMap } from "@/components/CambodiaMap"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
@@ -102,7 +101,7 @@ export function ApprovalsPage() {
   )
   const [typeFilter, setTypeFilter] = useState<SubmissionType | "ALL">("ALL")
   const [provinceFilter, setProvinceFilter] = useState<Province | "ALL">("ALL")
-  const [pageSize, setPageSize] = useState<number>(25)
+  const [pageSize, setPageSize] = useState<number>(100)
   const [tokenStack, setTokenStack] = useState<string[]>([""])
   const currentPageToken = tokenStack[tokenStack.length - 1] ?? ""
 
@@ -308,13 +307,13 @@ export function ApprovalsPage() {
   const canEdit = isPending || canEditLive
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col space-y-3 md:h-full md:min-h-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             {tk(locale, "approvalsTitle")}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground sm:text-sm">
             {autoApproveEnabled
               ? tk(locale, "approvalsSubtitleAutoOn")
               : tk(locale, "approvalsSubtitleManual")}
@@ -416,46 +415,46 @@ export function ApprovalsPage() {
         </div>
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+      <Card size="sm" className="md:min-h-0 md:flex-1">
+        <CardHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle className="text-base">
+            <CardTitle className="text-sm sm:text-base">
               {tk(locale, "approvalsIncomingSubmissions")} ({submissions.length}
               {nextPageToken ? "+" : ""})
             </CardTitle>
-            <CardDescription>
+            <CardDescription className="text-xs">
               {tk(locale, "approvalsPageDescription", { page: pageNumber })}
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>{tk(locale, "approvalsRows")}</span>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(v) => {
-                const n = Number(v)
-                if (n > 0) {
-                  setPageSize(n)
-                  resetPagination()
-                }
-              }}
-            >
-              <SelectTrigger className="h-8 w-20 text-xs">
-                <SelectValue>{pageSize}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {[25, 50, 100, 200].map((n) => (
-                  <SelectItem key={n} value={String(n)}>
-                    {n}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <AdminPaginationBar
+            compact
+            locale={locale}
+            summary=""
+            page={pageNumber}
+            hasPrev={pageNumber > 1}
+            hasNext={Boolean(nextPageToken)}
+            loading={isFetching}
+            pageSize={pageSize}
+            pageSizeOptions={[25, 50, 100, 200, 500, 1000]}
+            onPageSizeChange={(n) => {
+              setPageSize(n)
+              resetPagination()
+            }}
+            onPrev={() =>
+              setTokenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))
+            }
+            onNext={() => {
+              if (nextPageToken)
+                setTokenStack((prev) => [...prev, nextPageToken])
+            }}
+          />
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="w-full overflow-x-auto">
-            <Table>
-              <TableHeader>
+        <CardContent className="flex flex-col space-y-2.5 md:min-h-0 md:flex-1">
+          <Table
+            dense
+            containerClassName="max-h-[65dvh] min-h-[260px] overflow-auto overscroll-contain rounded-xl border md:max-h-none md:min-h-0 md:flex-1"
+          >
+            <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
                 <TableRow>
                   <TableHead>{tk(locale, "approvalsColType")}</TableHead>
                   <TableHead>{tk(locale, "approvalsColName")}</TableHead>
@@ -526,9 +525,10 @@ export function ApprovalsPage() {
                       <Button
                         size="sm"
                         variant="outline"
+                        className="h-7 px-2 text-xs"
                         onClick={() => openReview(sub)}
                       >
-                        <Eye className="mr-1.5 size-3.5" />
+                        <Eye className="mr-1 size-3" />
                         {tk(locale, "approvalsReview")}
                       </Button>
                     </TableCell>
@@ -546,45 +546,25 @@ export function ApprovalsPage() {
                 )}
               </TableBody>
             </Table>
-          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
-            <span>
-              {tk(locale, "approvalsPageSummary", {
-                page: pageNumber,
-                count: submissions.length,
-              })}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={pageNumber <= 1 || isFetching}
-                onClick={() =>
-                  setTokenStack((prev) =>
-                    prev.length > 1 ? prev.slice(0, -1) : prev
-                  )
-                }
-              >
-                <ChevronLeft className="mr-1 size-3.5" />
-                {tk(locale, "approvalsPrevious")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!nextPageToken || isFetching}
-                onClick={() => {
-                  if (nextPageToken)
-                    setTokenStack((prev) => [...prev, nextPageToken])
-                }}
-              >
-                {tk(locale, "approvalsNext")}
-                <ChevronRight className="ml-1 size-3.5" />
-              </Button>
-            </div>
-          </div>
+          <AdminPaginationBar
+            locale={locale}
+            summary={tk(locale, "approvalsPageSummary", {
+              page: pageNumber,
+              count: submissions.length,
+            })}
+            page={pageNumber}
+            hasPrev={pageNumber > 1}
+            hasNext={Boolean(nextPageToken)}
+            loading={isFetching}
+            onPrev={() =>
+              setTokenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))
+            }
+            onNext={() => {
+              if (nextPageToken)
+                setTokenStack((prev) => [...prev, nextPageToken])
+            }}
+          />
         </CardContent>
       </Card>
 
