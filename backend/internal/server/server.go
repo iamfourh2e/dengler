@@ -201,6 +201,7 @@ func NewApp(ctx context.Context, deps Dependencies) (*App, error) {
 		rootMux.HandleFunc("/v1/media", media.UploadHandler(deps.AuthSvc, deps.MediaStorage))
 		rootMux.HandleFunc("/v1/media/public", media.PublicUploadHandler(deps.MediaStorage))
 	}
+	rootMux.HandleFunc("/v1/media/audio", handleListAudioHTTP(deps.MediaStorage, deps.CheckpointSvc, deps.SubmissionSvc))
 	if deps.MediaHandler != nil {
 		rootMux.Handle("/media/", deps.MediaHandler)
 	}

@@ -2,8 +2,6 @@ import { useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import {
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Crosshair,
   Loader2,
   MapPin,
@@ -37,12 +35,18 @@ import {
   type SafetyLevel,
   type SignalStrength,
 } from "@/api/types"
+import { AdminPaginationBar } from "@/components/AdminPaginationBar"
 import { CambodiaMap } from "@/components/CambodiaMap"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
 import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { getCurrentGpsPosition, getGpsErrorKey, GpsError } from "@/lib/gps"
-import { parseLocationInput } from "@/lib/geo"
+import {
+  inferCategoryFromPlaceText,
+  parseGoogleMapsDetails,
+  splitBilingualPlaceName,
+} from "@/lib/location-input"
+import { inferProvinceFromCoords } from "@/lib/osm-lookup"
 import { t, useLocale, type TranslationKey } from "@/lib/i18n"
 import {
   ACCESS_TYPE_OPTIONS,
@@ -183,7 +187,7 @@ export function CheckpointsPage() {
   const { data: me } = useMe()
   const [search, setSearch] = useState("")
   const [provinceFilter, setProvinceFilter] = useState<Province | "ALL">("ALL")
-  const [pageSize, setPageSize] = useState<number>(25)
+  const [pageSize, setPageSize] = useState<number>(100)
   const [tokenStack, setTokenStack] = useState<string[]>([""])
   const currentPageToken = tokenStack[tokenStack.length - 1] ?? ""
   const resetPagination = () => setTokenStack([""])
@@ -246,30 +250,76 @@ export function CheckpointsPage() {
     if (!raw) return
     setLocationPasteError(null)
 
-    const localPt = parseLocationInput(raw)
-    if (localPt) {
-      setForm((f) => ({ ...f, point: localPt }))
+    const local = parseGoogleMapsDetails(raw)
+    if (local.point) {
+      setForm((f) => ({
+        ...f,
+        point: local.point!,
+        province: inferProvinceFromCoords(local.point!.lng, local.point!.lat),
+        nameEn: f.nameEn.trim() || local.nameEn,
+        nameKm: f.nameKm.trim() || local.nameKm,
+        category: local.inferredCategory ?? f.category,
+      }))
+    }
+
+    const isHttpUrl = /^https?:\/\//i.test(raw)
+    if (!local.point && !isHttpUrl) {
+      setLocationPasteError(tk(locale, "checkpointsAdminPasteLocationInvalid"))
       return
     }
 
-    if (/^https?:\/\//i.test(raw)) {
+    if (isHttpUrl) {
       setResolvingLocation(true)
       try {
         const res = await api.resolveMapLocation(raw)
-        setForm((f) => ({ ...f, point: { lat: res.lat, lng: res.lng } }))
+        const splitFromServer = res.place_name
+          ? splitBilingualPlaceName(res.place_name)
+          : null
+        const resolvedEn = res.name_en || splitFromServer?.nameEn || ""
+        const resolvedKm = res.name_km || splitFromServer?.nameKm || ""
+        const cat =
+          inferCategoryFromPlaceText(
+            `${resolvedEn} ${resolvedKm} ${res.description ?? ""}`
+          ) ?? local.inferredCategory
+        const foundPhoto = res.image_url || res.image_urls?.[0] || ""
+
+        setForm((f) => {
+          const nextPt =
+            Number.isFinite(res.lat) && Number.isFinite(res.lng)
+              ? { lat: res.lat, lng: res.lng }
+              : f.point
+          const nextPhotos =
+            foundPhoto && !f.photos.some((p) => p.url === foundPhoto)
+              ? [
+                  ...f.photos,
+                  {
+                    url: foundPhoto,
+                    caption: resolvedEn ? { en: resolvedEn } : undefined,
+                  },
+                ]
+              : f.photos
+          return {
+            ...f,
+            point: nextPt,
+            province: inferProvinceFromCoords(nextPt.lng, nextPt.lat),
+            nameEn: f.nameEn.trim() || resolvedEn,
+            nameKm: f.nameKm.trim() || resolvedKm,
+            category: cat ?? f.category,
+            photos: nextPhotos,
+          }
+        })
       } catch (err) {
-        setLocationPasteError(
-          err instanceof Error
-            ? err.message
-            : tk(locale, "checkpointsAdminPasteLocationResolveFailed")
-        )
+        if (!local.point) {
+          setLocationPasteError(
+            err instanceof Error
+              ? err.message
+              : tk(locale, "checkpointsAdminPasteLocationResolveFailed")
+          )
+        }
       } finally {
         setResolvingLocation(false)
       }
-      return
     }
-
-    setLocationPasteError(tk(locale, "checkpointsAdminPasteLocationInvalid"))
   }
 
   const toggleAccess = (val: AccessType) => {
@@ -449,26 +499,26 @@ export function CheckpointsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="flex flex-col space-y-3 md:h-full md:min-h-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
             {t(locale, "checkpoints")}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground sm:text-sm">
             {tk(locale, "checkpointsAdminSubtitle")}
           </p>
         </div>
 
-        <Button onClick={openCreate}>
+        <Button size="sm" onClick={openCreate}>
           <Plus className="mr-1.5 size-4" />
           {t(locale, "newCheckpoint")}
         </Button>
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-base">
+      <Card size="sm" className="md:min-h-0 md:flex-1">
+        <CardHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-sm sm:text-base">
             {tk(locale, "checkpointsAdminAllCheckpoints", {
               count: totalCount.toLocaleString(),
             })}
@@ -509,33 +559,38 @@ export function CheckpointsPage() {
                 className="pl-9"
               />
             </div>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(v) => {
-                const n = Number(v)
-                if (n > 0) {
-                  setPageSize(n)
-                  resetPagination()
-                }
+            <AdminPaginationBar
+              compact
+              locale={locale}
+              summary=""
+              page={pageNumber}
+              hasPrev={pageNumber > 1}
+              hasNext={Boolean(nextPageToken)}
+              loading={isFetching}
+              pageSize={pageSize}
+              pageSizeOptions={[25, 50, 100, 200, 500, 1000]}
+              onPageSizeChange={(n) => {
+                setPageSize(n)
+                resetPagination()
               }}
-            >
-              <SelectTrigger className="h-9 w-20 text-xs">
-                <SelectValue>{pageSize}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {[25, 50, 100, 200].map((n) => (
-                  <SelectItem key={n} value={String(n)}>
-                    {n}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              onPrev={() =>
+                setTokenStack((prev) =>
+                  prev.length > 1 ? prev.slice(0, -1) : prev
+                )
+              }
+              onNext={() => {
+                if (nextPageToken)
+                  setTokenStack((prev) => [...prev, nextPageToken])
+              }}
+            />
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="w-full overflow-x-auto">
-            <Table>
-              <TableHeader>
+        <CardContent className="flex flex-col space-y-2.5 md:min-h-0 md:flex-1">
+          <Table
+            dense
+            containerClassName="max-h-[65dvh] min-h-[260px] overflow-auto overscroll-contain rounded-xl border md:max-h-none md:min-h-0 md:flex-1"
+          >
+            <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]">
                 <TableRow>
                   <TableHead>{tk(locale, "checkpointsAdminColName")}</TableHead>
                   <TableHead>{t(locale, "province")}</TableHead>
@@ -555,18 +610,20 @@ export function CheckpointsPage() {
               <TableBody>
                 {checkpoints.map((cp) => (
                   <TableRow key={cp.id}>
-                    <TableCell>
-                      <p className="font-medium">{cp.name.en}</p>
+                    <TableCell className="max-w-56">
+                      <p className="truncate font-medium leading-tight">
+                        {cp.name.en}
+                      </p>
                       {cp.name.km && (
-                        <p className="text-xs text-muted-foreground">
+                        <p className="truncate text-[11px] leading-tight text-muted-foreground">
                           {cp.name.km}
                         </p>
                       )}
                     </TableCell>
                     <TableCell>{provinceLabel(cp.province, locale)}</TableCell>
                     <TableCell>
-                      <span className="inline-flex items-center gap-2">
-                        <CategoryPinIcon category={cp.category} size={17} />
+                      <span className="inline-flex items-center gap-1.5">
+                        <CategoryPinIcon category={cp.category} size={15} />
                         <span>{categoryLabel(cp.category, locale)}</span>
                       </span>
                     </TableCell>
@@ -594,29 +651,31 @@ export function CheckpointsPage() {
                         : t(locale, "never")}
                     </TableCell>
                     <TableCell className="text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
                         <Button
                           size="sm"
                           variant="outline"
+                          className="h-7 px-2 text-xs"
                           onClick={() => openEdit(cp)}
                         >
-                          <Pencil className="mr-1 size-3.5" />
+                          <Pencil className="mr-1 size-3" />
                           {t(locale, "edit")}
                         </Button>
                         <Button
                           size="sm"
                           variant="outline"
+                          className="h-7 px-2 text-xs"
                           disabled={verifyMut.isPending}
                           onClick={() => verifyMut.mutate({ id: cp.id })}
                         >
-                          <CheckCircle2 className="mr-1 size-3.5" />
+                          <CheckCircle2 className="mr-1 size-3" />
                           {tk(locale, "checkpointsAdminVerify")}
                         </Button>
                         {isAdmin && (
                           <Button
                             size="icon"
                             variant="ghost"
-                            className="size-8 text-destructive"
+                            className="size-7 text-destructive"
                             disabled={deleteMut.isPending}
                             onClick={() => deleteMut.mutate(cp.id)}
                             aria-label={tk(
@@ -624,7 +683,7 @@ export function CheckpointsPage() {
                               "checkpointsAdminDeleteCheckpoint"
                             )}
                           >
-                            <Trash2 className="size-4" />
+                            <Trash2 className="size-3.5" />
                           </Button>
                         )}
                       </div>
@@ -643,45 +702,25 @@ export function CheckpointsPage() {
                 )}
               </TableBody>
             </Table>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
-            <span>
-              {tk(locale, "checkpointsAdminPagination", {
-                page: pageNumber,
-                shown: checkpoints.length,
-                total: totalCount.toLocaleString(),
-              })}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={pageNumber <= 1 || isFetching}
-                onClick={() =>
-                  setTokenStack((prev) =>
-                    prev.length > 1 ? prev.slice(0, -1) : prev
-                  )
-                }
-              >
-                <ChevronLeft className="mr-1 size-3.5" />
-                {tk(locale, "checkpointsAdminPrevious")}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!nextPageToken || isFetching}
-                onClick={() => {
-                  if (nextPageToken)
-                    setTokenStack((prev) => [...prev, nextPageToken])
-                }}
-              >
-                {tk(locale, "checkpointsAdminNext")}
-                <ChevronRight className="ml-1 size-3.5" />
-              </Button>
-            </div>
-          </div>
+          <AdminPaginationBar
+            locale={locale}
+            summary={tk(locale, "checkpointsAdminPagination", {
+              page: pageNumber,
+              shown: checkpoints.length,
+              total: totalCount.toLocaleString(),
+            })}
+            page={pageNumber}
+            hasPrev={pageNumber > 1}
+            hasNext={Boolean(nextPageToken)}
+            loading={isFetching}
+            onPrev={() =>
+              setTokenStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev))
+            }
+            onNext={() => {
+              if (nextPageToken)
+                setTokenStack((prev) => [...prev, nextPageToken])
+            }}
+          />
         </CardContent>
       </Card>
 
@@ -1021,6 +1060,7 @@ export function CheckpointsPage() {
                             : `${API_BASE}${ph.url}`
                         }
                         alt=""
+                        referrerPolicy="no-referrer"
                         className="h-20 w-full object-cover"
                       />
                       <button

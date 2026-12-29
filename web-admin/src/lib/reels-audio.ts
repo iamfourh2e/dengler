@@ -1,5 +1,12 @@
 import { API_BASE } from "@/api/client"
 import type { Locale } from "@/api/types"
+import {
+  encodeSongWithTitle,
+  extractSongTitle,
+  stripSongTitleFragment,
+} from "./uploaded-audio"
+
+export { encodeSongWithTitle, extractSongTitle, stripSongTitleFragment }
 
 export type TrailerSongPresetId =
   | "khmer_roneat"
@@ -106,51 +113,6 @@ export const TRAILER_SONG_PRESETS: TrailerSongPreset[] = [
     wave: "sine",
   },
 ]
-
-const SONG_NAME_HASH_PREFIX = "#name="
-
-export function stripSongTitleFragment(songValue: string): string {
-  const idx = songValue.indexOf(SONG_NAME_HASH_PREFIX)
-  return idx >= 0 ? songValue.slice(0, idx) : songValue
-}
-
-export function encodeSongWithTitle(url: string, title: string): string {
-  const base = stripSongTitleFragment(url.trim())
-  const cleanTitle = title.trim()
-  if (!base || !cleanTitle) return base
-  return `${base}${SONG_NAME_HASH_PREFIX}${encodeURIComponent(cleanTitle)}`
-}
-
-export function extractSongTitle(songValue: string | undefined): string {
-  const val = (songValue ?? "").trim()
-  if (!val) return ""
-  const hashIdx = val.indexOf(SONG_NAME_HASH_PREFIX)
-  if (hashIdx >= 0) {
-    const rawTitle = val.slice(hashIdx + SONG_NAME_HASH_PREFIX.length)
-    try {
-      const decoded = decodeURIComponent(rawTitle).trim()
-      if (decoded) return decoded
-    } catch {
-      if (rawTitle.trim()) return rawTitle.trim()
-    }
-  }
-  const cleanUrl = stripSongTitleFragment(val)
-  try {
-    const u = cleanUrl.startsWith("/")
-      ? new URL(cleanUrl, "https://dengler.local")
-      : new URL(cleanUrl)
-    const seg = decodeURIComponent(
-      u.pathname.split("/").filter(Boolean).pop() ?? ""
-    )
-    const leaf = seg.split("/").filter(Boolean).pop() ?? ""
-    if (leaf && !/^sub-[0-9a-f-]+\.[a-z0-9]+$/i.test(leaf)) {
-      return leaf
-    }
-  } catch {
-    // ignore non-URL
-  }
-  return ""
-}
 
 export function getTrailerSongLabel(
   songValue: string | undefined,
@@ -271,24 +233,48 @@ export class TrailerAudioPlayer {
   private htmlAudio: HTMLAudioElement | null = null
   private step = 0
   private activeKey = ""
+  private paused = false
 
-  play(songValue: string | undefined, muted: boolean): void {
+  play(songValue: string | undefined, muted: boolean, contextKey?: string): void {
     if (muted) {
-      this.stop()
+      this.pause()
       return
     }
     const target = (songValue ?? "").trim()
     const cleanTarget = stripSongTitleFragment(target)
     const resolvedTarget =
       !cleanTarget || cleanTarget === "https://" ? "khmer_roneat" : cleanTarget
-    if (
-      this.activeKey === resolvedTarget &&
-      (this.timer !== null || this.htmlAudio !== null)
-    ) {
-      return
+    const trackKey = contextKey
+      ? `${resolvedTarget}::${contextKey}`
+      : resolvedTarget
+
+    if (this.activeKey === trackKey) {
+      if (this.htmlAudio) {
+        if (this.paused || this.htmlAudio.paused) {
+          this.paused = false
+          const audio = this.htmlAudio
+          void audio.play().catch(() => {
+            if (this.htmlAudio === audio && !this.paused) {
+              this.htmlAudio = null
+              this.startSynth(resolvedTarget, false)
+            }
+          })
+        }
+        return
+      }
+      if (this.timer !== null) {
+        return
+      }
+      if (this.paused) {
+        this.paused = false
+        this.startSynth(resolvedTarget, true)
+        return
+      }
     }
+
     this.stop()
-    this.activeKey = resolvedTarget
+    this.activeKey = trackKey
+    this.paused = false
 
     const isExternalOrMedia =
       resolvedTarget.startsWith("http://") ||
@@ -304,18 +290,30 @@ export class TrailerAudioPlayer {
       audio.volume = 0.55
       this.htmlAudio = audio
       void audio.play().catch(() => {
-        if (this.htmlAudio === audio) {
+        if (this.htmlAudio === audio && !this.paused) {
           this.htmlAudio = null
-          this.startSynth("khmer_roneat")
+          this.startSynth("khmer_roneat", false)
         }
       })
       return
     }
 
-    this.startSynth(resolvedTarget)
+    this.startSynth(resolvedTarget, false)
   }
 
-  private startSynth(presetId: string): void {
+  pause(): void {
+    if (!this.activeKey) return
+    this.paused = true
+    if (this.timer !== null) {
+      window.clearInterval(this.timer)
+      this.timer = null
+    }
+    if (this.htmlAudio) {
+      this.htmlAudio.pause()
+    }
+  }
+
+  private startSynth(presetId: string, resumeStep = false): void {
     const AudioCtx =
       window.AudioContext ||
       (window as Window & { webkitAudioContext?: typeof AudioContext })
@@ -332,7 +330,9 @@ export class TrailerAudioPlayer {
       void this.ctx.resume().catch(() => {})
     }
 
-    this.step = 0
+    if (!resumeStep) {
+      this.step = 0
+    }
     const playStep = () => {
       if (!this.ctx || this.ctx.state !== "running") return
       const now = this.ctx.currentTime
@@ -414,6 +414,8 @@ export class TrailerAudioPlayer {
 
   stop(): void {
     this.activeKey = ""
+    this.paused = false
+    this.step = 0
     if (this.timer !== null) {
       window.clearInterval(this.timer)
       this.timer = null

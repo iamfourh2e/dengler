@@ -147,10 +147,10 @@ func parseCheckpointCursor(token string) (*time.Time, string, bool) {
 
 func (s *Service) List(ctx context.Context, filter ListFilter, pageToken string) ([]*Checkpoint, string, int64, error) {
 	if filter.PageSize <= 0 {
-		filter.PageSize = 50
+		filter.PageSize = 100
 	}
-	if filter.PageSize > 200 {
-		filter.PageSize = 200
+	if filter.PageSize > 1000 {
+		filter.PageSize = 1000
 	}
 	pageSize := filter.PageSize
 	if pageToken != "" {

@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dengler/backend/internal/auth"
@@ -162,13 +164,40 @@ func detectAllowedMedia(data []byte, headerType string, filename string) (string
 	return sniffed, "", false
 }
 
+// AudioTrack describes a previously uploaded audio file in media storage.
+type AudioTrack struct {
+	URL         string    `json:"url"`
+	Title       string    `json:"title"`
+	ContentType string    `json:"content_type,omitempty"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+}
+
 // MediaStorage abstracts photo persistence (LocalStorage in dev, R2/S3 in prod).
 type MediaStorage interface {
 	Save(ctx context.Context, filename string, data []byte) (publicURL string, err error)
 }
 
+// AudioTitleStorage is optionally implemented by storage backends that persist original audio titles.
+type AudioTitleStorage interface {
+	SaveAudio(ctx context.Context, filename string, data []byte, title string) (publicURL string, err error)
+}
+
+// AudioLibraryStorage is optionally implemented by storage backends that can enumerate uploaded audio files.
+type AudioLibraryStorage interface {
+	ListAudio(ctx context.Context) ([]AudioTrack, error)
+}
+
+type localAudioMetaEntry struct {
+	Title       string    `json:"title"`
+	ContentType string    `json:"content_type,omitempty"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
+}
+
+const localAudioMetaFile = ".audio-titles.json"
+
 type LocalStorage struct {
-	dir string
+	dir     string
+	metaMu  sync.Mutex
 }
 
 func NewLocalStorage(dir string) (*LocalStorage, error) {
@@ -187,6 +216,110 @@ func (l *LocalStorage) Save(_ context.Context, filename string, data []byte) (st
 	return "/media/" + clean, nil
 }
 
+func (l *LocalStorage) SaveAudio(ctx context.Context, filename string, data []byte, title string) (string, error) {
+	publicURL, err := l.Save(ctx, filename, data)
+	if err != nil {
+		return "", err
+	}
+	clean := filepath.Base(filename)
+	ext := strings.ToLower(filepath.Ext(clean))
+	l.recordAudioMeta(clean, title, canonicalMIME("", ext))
+	return publicURL, nil
+}
+
+func (l *LocalStorage) loadAudioMetaLocked() map[string]localAudioMetaEntry {
+	out := make(map[string]localAudioMetaEntry)
+	raw, err := os.ReadFile(filepath.Join(l.dir, localAudioMetaFile))
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+func (l *LocalStorage) recordAudioMeta(filename, title, contentType string) {
+	cleanTitle := strings.TrimSpace(title)
+	if cleanTitle == "" {
+		return
+	}
+	l.metaMu.Lock()
+	defer l.metaMu.Unlock()
+	meta := l.loadAudioMetaLocked()
+	meta[filename] = localAudioMetaEntry{
+		Title:       cleanTitle,
+		ContentType: contentType,
+		CreatedAt:   time.Now().UTC(),
+	}
+	if encoded, err := json.MarshalIndent(meta, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(l.dir, localAudioMetaFile), encoded, 0o644)
+	}
+}
+
+func isAudioExtension(ext string) (string, bool) {
+	switch strings.ToLower(ext) {
+	case ".mp3":
+		return "audio/mpeg", true
+	case ".m4a":
+		return "audio/mp4", true
+	case ".wav":
+		return "audio/wav", true
+	case ".ogg":
+		return "audio/ogg", true
+	default:
+		return "", false
+	}
+}
+
+func (l *LocalStorage) ListAudio(_ context.Context) ([]AudioTrack, error) {
+	entries, err := os.ReadDir(l.dir)
+	if err != nil {
+		return nil, fmt.Errorf("read media dir: %w", err)
+	}
+	l.metaMu.Lock()
+	meta := l.loadAudioMetaLocked()
+	l.metaMu.Unlock()
+
+	var tracks []AudioTrack
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		ct, ok := isAudioExtension(filepath.Ext(name))
+		if !ok {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || info.Size() == 0 {
+			continue
+		}
+		m := meta[name]
+		createdAt := m.CreatedAt
+		if createdAt.IsZero() {
+			createdAt = info.ModTime().UTC()
+		}
+		if m.ContentType != "" {
+			ct = m.ContentType
+		}
+		tracks = append(tracks, AudioTrack{
+			URL:         "/media/" + name,
+			Title:       strings.TrimSpace(m.Title),
+			ContentType: ct,
+			CreatedAt:   createdAt,
+		})
+	}
+	sort.Slice(tracks, func(i, j int) bool {
+		if !tracks[i].CreatedAt.Equal(tracks[j].CreatedAt) {
+			return tracks[i].CreatedAt.After(tracks[j].CreatedAt)
+		}
+		return tracks[i].URL < tracks[j].URL
+	})
+	return tracks, nil
+}
+
 func (l *LocalStorage) FileServer() http.Handler {
 	fs := http.StripPrefix("/media/", http.FileServer(http.Dir(l.dir)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -199,6 +332,15 @@ func (l *LocalStorage) FileServer() http.Handler {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		fs.ServeHTTP(w, r)
 	})
+}
+
+func formatAudioTitleFromFilename(filename string) string {
+	base := strings.TrimSpace(filepath.Base(filename))
+	ext := filepath.Ext(base)
+	if ext != "" {
+		base = strings.TrimSpace(strings.TrimSuffix(base, ext))
+	}
+	return base
 }
 
 func handleMultipartUpload(w http.ResponseWriter, r *http.Request, storage MediaStorage, prefix string, maxBytes int64) {
@@ -231,18 +373,40 @@ func handleMultipartUpload(w http.ResponseWriter, r *http.Request, storage Media
 		return
 	}
 
-	publicURL, err := storage.Save(r.Context(), prefix+uuid.NewString()+ext, data)
+	audioTitle := ""
+	if strings.HasPrefix(mimeType, "audio/") {
+		audioTitle = strings.TrimSpace(r.FormValue("title"))
+		if audioTitle == "" {
+			audioTitle = formatAudioTitleFromFilename(hdr.Filename)
+		}
+	}
+
+	objectName := prefix + uuid.NewString() + ext
+	var publicURL string
+	if audioTitle != "" {
+		if titleSaver, ok := storage.(AudioTitleStorage); ok {
+			publicURL, err = titleSaver.SaveAudio(r.Context(), objectName, data, audioTitle)
+		} else {
+			publicURL, err = storage.Save(r.Context(), objectName, data)
+		}
+	} else {
+		publicURL, err = storage.Save(r.Context(), objectName, data)
+	}
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "failed to store media")
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	_ = json.NewEncoder(w).Encode(map[string]string{
+	resp := map[string]string{
 		"url":          publicURL,
 		"content_type": mimeType,
-	})
+	}
+	if audioTitle != "" {
+		resp["title"] = audioTitle
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 // UploadHandler handles authenticated POST /v1/media multipart uploads (APPROVER/ADMIN).

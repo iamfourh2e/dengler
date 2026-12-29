@@ -1,0 +1,567 @@
+import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { ExternalLink, Play, X } from "lucide-react"
+import { API_BASE, api } from "@/api/client"
+import type { CheckpointComment, Locale } from "@/api/types"
+import { LiveSocialEmbed } from "@/components/LiveSocialEmbed"
+import {
+  extractFacebookPreview,
+  extractFirstCommentUrl,
+  extractTikTokEmbedUrl,
+  extractYouTubeEmbedUrl,
+  formatCompactUrlLabel,
+  isVideoUrl,
+  normalizeExternalUrl,
+  tokenizeCommentText,
+} from "@/lib/comment-links"
+import { t } from "@/lib/i18n"
+import { unlockBrowserAudioPlayback } from "@/lib/social-player-audio"
+
+export function CommentTextWithLinks({
+  text,
+  dark = false,
+}: {
+  text: string
+  dark?: boolean
+}) {
+  const tokens = tokenizeCommentText(text)
+  if (tokens.length === 0) return null
+  return (
+    <>
+      {tokens.map((tok, i) => {
+        if (tok.type === "link" && tok.href) {
+          return (
+            <a
+              key={i}
+              href={tok.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title={tok.href}
+              className={`break-all underline underline-offset-2 transition hover:opacity-80 ${
+                dark ? "text-sky-400" : "text-primary"
+              }`}
+            >
+              {tok.label || tok.value}
+            </a>
+          )
+        }
+        return <span key={i}>{tok.value}</span>
+      })}
+    </>
+  )
+}
+
+function SocialCommentPreview({
+  platform,
+  initialEmbedUrl,
+  originalUrl,
+  creator,
+  locale,
+  compact = false,
+  dark = false,
+  onInlinePlayChange,
+}: {
+  platform: "youtube" | "tiktok" | "facebook"
+  initialEmbedUrl: string | null
+  originalUrl: string
+  creator?: string
+  locale: Locale
+  compact?: boolean
+  dark?: boolean
+  onInlinePlayChange?: (playing: boolean) => void
+}) {
+  const [inlineOpen, setInlineOpen] = useState(false)
+
+  const shouldResolve =
+    platform !== "youtube" &&
+    (!initialEmbedUrl || (compact && inlineOpen))
+  const { data: resolved } = useQuery({
+    queryKey: ["social-resolve", originalUrl],
+    queryFn: () => api.resolveSocialUrl(originalUrl),
+    enabled: shouldResolve,
+    staleTime: 30 * 60_000,
+    retry: false,
+  })
+
+  const embedUrl = initialEmbedUrl || resolved?.embed_url || null
+  const externalUrl = resolved?.resolved_url || originalUrl
+
+  const toggleInline = () => {
+    const next = !inlineOpen
+    if (next) {
+      unlockBrowserAudioPlayback()
+    }
+    onInlinePlayChange?.(next)
+    setInlineOpen(next)
+  }
+
+  // Compact expandable card for Reels comments sidebar / drawer
+  if (compact) {
+    const canTryPlay = Boolean(
+      embedUrl ||
+        resolved?.video_url ||
+        platform === "tiktok" ||
+        platform === "facebook"
+    )
+    const badgeLabel =
+      platform === "tiktok"
+        ? creator
+          ? `TikTok · ${creator}`
+          : t(locale, "tiktokVideoLabel")
+        : platform === "youtube"
+          ? "YouTube"
+          : t(locale, "facebookVideoLabel")
+
+    return (
+      <div
+        className={`overflow-hidden rounded-xl border ${
+          platform === "facebook"
+            ? dark
+              ? "border-blue-400/25 bg-blue-950/50"
+              : "border-blue-500/25 bg-blue-950/90 text-white"
+            : platform === "youtube"
+              ? dark
+                ? "border-red-400/25 bg-red-950/45"
+                : "border-red-500/25 bg-zinc-900 text-white"
+              : dark
+                ? "border-white/15 bg-white/5"
+                : "border-zinc-800 bg-zinc-950 text-white"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-white">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={`flex size-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                platform === "facebook"
+                  ? "bg-blue-600 text-white"
+                  : platform === "youtube"
+                    ? "bg-red-600 text-white"
+                    : "bg-white/15 text-white"
+              }`}
+            >
+              {platform === "facebook" ? "f" : platform === "youtube" ? "▶" : "♪"}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[11px] font-semibold">
+                {resolved?.title || badgeLabel}
+              </p>
+              <p className="truncate text-[10px] text-white/65">
+                {formatCompactUrlLabel(externalUrl)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {canTryPlay && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleInline()
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-1 text-[10.5px] font-semibold transition ${
+                  inlineOpen
+                    ? "bg-white/20 text-white hover:bg-white/30"
+                    : "bg-white text-zinc-900 hover:bg-white/90"
+                }`}
+              >
+                {inlineOpen ? (
+                  <>
+                    <X className="size-3" />
+                    {t(locale, "close")}
+                  </>
+                ) : (
+                  <>
+                    <Play className="size-2.5 fill-current" />
+                    {t(locale, "watch")}
+                  </>
+                )}
+              </button>
+            )}
+            <a
+              href={externalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={t(locale, "reelOpenPlatform", { platform: badgeLabel })}
+              className="inline-flex size-7 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+            >
+              <ExternalLink className="size-3" />
+            </a>
+          </div>
+        </div>
+
+        {inlineOpen && (
+          <div className="border-t border-white/10 bg-black">
+            {resolved?.video_url ? (
+              <video
+                src={resolved.video_url}
+                poster={resolved.thumbnail_url}
+                controls
+                autoPlay
+                muted={false}
+                playsInline
+                onLoadedMetadata={(e) => {
+                  e.currentTarget.muted = false
+                  e.currentTarget.volume = 1
+                }}
+                className="h-auto max-h-96 w-full object-contain"
+              />
+            ) : embedUrl ? (
+              (() => {
+                const isVertical =
+                  platform === "tiktok" ||
+                  /\/(?:reel|reels|shorts)\b/i.test(externalUrl)
+                return (
+                  <LiveSocialEmbed
+                    idKey={`comment-${externalUrl}`}
+                    platform={platform}
+                    url={externalUrl}
+                    title={
+                      platform === "tiktok"
+                        ? t(locale, "tiktokVideoTitle")
+                        : platform === "youtube"
+                          ? t(locale, "youtubeVideoTitle")
+                          : t(locale, "facebookVideoTitle")
+                    }
+                    isActive
+                    muted={false}
+                    compact
+                    className={
+                      isVertical
+                        ? "block h-112 w-full overflow-hidden bg-black"
+                        : "aspect-video w-full overflow-hidden bg-black"
+                    }
+                  />
+                )
+              })()
+            ) : (
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 text-[11px] text-white/75">
+                <span className="truncate">
+                  {resolved?.reason || t(locale, "reelTapToWatch", { platform: badgeLabel })}
+                </span>
+                <a
+                  href={externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="shrink-0 font-semibold text-sky-400 underline"
+                >
+                  {t(locale, "reelOpenPlatform", { platform: badgeLabel })}
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  // Standard expanded inline preview (ExplorerPage Detail Sheet)
+  if (platform === "youtube" && embedUrl) {
+    const isShorts = /\/shorts\b/i.test(externalUrl)
+    return isShorts ? (
+      <div className="mx-auto max-w-70 overflow-hidden rounded-xl border bg-black">
+        <iframe
+          src={embedUrl}
+          title={t(locale, "youtubeVideoTitle")}
+          className="aspect-[9/16] w-full"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
+      </div>
+    ) : (
+      <div className="overflow-hidden rounded-xl border bg-black">
+        <iframe
+          src={embedUrl}
+          title={t(locale, "youtubeVideoTitle")}
+          className="aspect-video w-full"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowFullScreen
+        />
+      </div>
+    )
+  }
+
+  if (resolved?.video_url) {
+    return (
+      <div className="space-y-1.5">
+        <video
+          src={resolved.video_url}
+          poster={resolved.thumbnail_url}
+          controls
+          playsInline
+          preload="metadata"
+          className="h-auto max-h-105 w-full rounded-xl border bg-black object-contain"
+        />
+        <a
+          href={externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
+            platform === "facebook"
+              ? "text-blue-500"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ExternalLink className="size-3" />
+          {platform === "facebook"
+            ? t(locale, "openInFacebook")
+            : t(locale, "openInTikTok")}
+        </a>
+      </div>
+    )
+  }
+
+  if (embedUrl) {
+    const isVertical =
+      platform === "tiktok" || /\/(?:reel|reels)\b/i.test(externalUrl)
+    return (
+      <div className="space-y-1.5">
+        {isVertical ? (
+          <div className="mx-auto w-full max-w-85 overflow-hidden rounded-xl border bg-black">
+            <iframe
+              src={embedUrl}
+              title={
+                platform === "tiktok"
+                  ? t(locale, "tiktokVideoTitle")
+                  : t(locale, "facebookVideoTitle")
+              }
+              className="h-120 w-full"
+              allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-xl border bg-black">
+            <iframe
+              src={embedUrl}
+              title={t(locale, "facebookVideoTitle")}
+              className="aspect-video w-full"
+              allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share"
+              allowFullScreen
+            />
+          </div>
+        )}
+        <a
+          href={externalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${
+            platform === "facebook"
+              ? "text-blue-500"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <ExternalLink className="size-3" />
+          {platform === "facebook"
+            ? t(locale, "openInFacebook")
+            : t(locale, "openInTikTok")}
+        </a>
+      </div>
+    )
+  }
+
+  if (platform === "tiktok") {
+    return (
+      <a
+        href={externalUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-linear-to-r from-zinc-950 via-zinc-900 to-rose-950/60 p-3 text-white transition hover:opacity-95"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/10 text-sm font-bold">
+            ♪
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold">
+              {creator
+                ? `${t(locale, "tiktokVideoLabel")} · ${creator}`
+                : t(locale, "tiktokVideoLabel")}
+            </p>
+            <p className="truncate text-[11px] text-white/70">
+              {externalUrl.replace(/^https?:\/\//i, "")}
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
+          <Play className="size-3 fill-current" />
+          {t(locale, "watch")}
+        </span>
+      </a>
+    )
+  }
+
+  return (
+    <a
+      href={externalUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="block overflow-hidden rounded-xl border border-blue-500/30 bg-linear-to-r from-blue-950/90 via-blue-900/70 to-indigo-950/90 text-white transition hover:opacity-95"
+    >
+      {resolved?.thumbnail_url && (
+        <div className="relative h-40 w-full overflow-hidden bg-black">
+          <img
+            src={resolved.thumbnail_url}
+            alt={resolved.title || t(locale, "facebookVideoLabel")}
+            className="h-full w-full object-cover opacity-85"
+          />
+          <div className="absolute inset-0 flex items-center justify-center bg-black/30">
+            <span className="flex size-12 items-center justify-center rounded-full bg-blue-600/95 text-white shadow-lg">
+              <Play className="size-5 fill-current" />
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 p-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white">
+            f
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-xs font-semibold">
+              {resolved?.title || t(locale, "facebookReelFallback")}
+            </p>
+            <p className="truncate text-[11px] text-white/75">
+              {externalUrl.replace(/^https?:\/\//i, "")}
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white">
+          <Play className="size-3 fill-current" />
+          {t(locale, "watch")}
+        </span>
+      </div>
+    </a>
+  )
+}
+
+export function CommentAttachments({
+  comment,
+  locale,
+  compact = false,
+  dark = false,
+  onInlinePlayChange,
+}: {
+  comment: CheckpointComment
+  locale: Locale
+  compact?: boolean
+  dark?: boolean
+  onInlinePlayChange?: (playing: boolean) => void
+}) {
+  const candidateUrl = extractFirstCommentUrl(
+    comment.content,
+    comment.link_url
+  )
+  const ytEmbed = candidateUrl ? extractYouTubeEmbedUrl(candidateUrl) : null
+  const ttPreview =
+    !ytEmbed && candidateUrl ? extractTikTokEmbedUrl(candidateUrl) : null
+  const fbPreview =
+    !ytEmbed && !ttPreview && candidateUrl
+      ? extractFacebookPreview(candidateUrl)
+      : null
+  const normalizedLink = comment.link_url
+    ? normalizeExternalUrl(comment.link_url)
+    : ""
+  const mediaList = comment.media_urls ?? []
+  const hasSocialPreview = Boolean(ytEmbed || ttPreview || fbPreview)
+
+  if (!normalizedLink && !hasSocialPreview && mediaList.length === 0) {
+    return null
+  }
+
+  return (
+    <div className="mt-2 space-y-2">
+      {normalizedLink && (
+        <a
+          href={normalizedLink}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+            dark
+              ? "border-sky-400/25 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20"
+              : "border-primary/25 bg-primary/10 text-primary hover:bg-primary/15"
+          }`}
+        >
+          <ExternalLink className="size-3 shrink-0" />
+          <span className="truncate">
+            {formatCompactUrlLabel(normalizedLink)}
+          </span>
+        </a>
+      )}
+
+      {ytEmbed && (
+        <SocialCommentPreview
+          platform="youtube"
+          initialEmbedUrl={ytEmbed}
+          originalUrl={candidateUrl}
+          locale={locale}
+          compact={compact}
+          dark={dark}
+          onInlinePlayChange={onInlinePlayChange}
+        />
+      )}
+
+      {ttPreview && (
+        <SocialCommentPreview
+          platform="tiktok"
+          initialEmbedUrl={ttPreview.embedUrl}
+          originalUrl={ttPreview.originalUrl}
+          creator={ttPreview.creator}
+          locale={locale}
+          compact={compact}
+          dark={dark}
+          onInlinePlayChange={onInlinePlayChange}
+        />
+      )}
+
+      {fbPreview && (
+        <SocialCommentPreview
+          platform="facebook"
+          initialEmbedUrl={fbPreview.embedUrl}
+          originalUrl={fbPreview.originalUrl}
+          locale={locale}
+          compact={compact}
+          dark={dark}
+          onInlinePlayChange={onInlinePlayChange}
+        />
+      )}
+
+      {mediaList.length > 0 && (
+        <div className="grid grid-cols-2 gap-1.5">
+          {mediaList.map((rawUrl, idx) => {
+            const src = rawUrl.startsWith("http")
+              ? rawUrl
+              : `${API_BASE}${rawUrl}`
+            return isVideoUrl(rawUrl) ? (
+              <video
+                key={idx}
+                src={src}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-44 w-full rounded-xl border bg-black object-cover"
+              />
+            ) : (
+              <a
+                key={idx}
+                href={src}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <img
+                  src={src}
+                  alt={t(locale, "feedbackAttachment")}
+                  className="h-28 w-full rounded-xl border object-cover transition hover:opacity-90"
+                />
+              </a>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

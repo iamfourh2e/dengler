@@ -16,7 +16,10 @@ import { Input } from "@/components/ui/input"
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
@@ -28,6 +31,13 @@ import {
   TRAILER_SONG_PRESETS,
   TrailerAudioPlayer,
 } from "@/lib/reels-audio"
+import {
+  formatUploadedAudioLabel,
+  loadUploadedAudioHistory,
+  mergeUploadedAudioTracks,
+  rememberUploadedAudio,
+  type UploadedAudioEntry,
+} from "@/lib/uploaded-audio"
 
 interface KhmerSongPickerProps {
   value: string
@@ -38,6 +48,7 @@ interface KhmerSongPickerProps {
 }
 
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024
+const UPLOADED_OPTION_PREFIX = "uploaded:"
 
 function formatUploadedTitle(filename: string): string {
   return (
@@ -58,7 +69,23 @@ export function KhmerSongPicker({
   const [showRawUrl, setShowRawUrl] = useState(false)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [pendingName, setPendingName] = useState("")
+  const [uploadedTracks, setUploadedTracks] = useState<UploadedAudioEntry[]>(
+    () => loadUploadedAudioHistory()
+  )
   const playerRef = useRef<TrailerAudioPlayer | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void api.listUploadedAudio().then((remote) => {
+      if (cancelled) return
+      setUploadedTracks((prev) =>
+        mergeUploadedAudioTracks(remote, mergeUploadedAudioTracks(prev, loadUploadedAudioHistory()))
+      )
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     return () => {
@@ -98,14 +125,20 @@ export function KhmerSongPicker({
     cleanCustomUrl.startsWith("https://firebasestorage.googleapis.com/")
   const songTitle = extractSongTitle(value)
   const effectiveTitle = cleanCustomUrl ? songTitle : pendingName
+  const matchedUploadedIdx = cleanCustomUrl
+    ? uploadedTracks.findIndex((tr) => tr.url === cleanCustomUrl)
+    : -1
+  const matchedUploaded =
+    matchedUploadedIdx >= 0 ? uploadedTracks[matchedUploadedIdx] : null
 
-  const selectValue = showCustom
-    ? "custom"
-    : !value
+  const selectValue =
+    !value && !customMode
       ? "auto"
       : isPreset
         ? value
-        : "custom"
+        : matchedUploaded
+          ? `${UPLOADED_OPTION_PREFIX}${matchedUploaded.url}`
+          : "custom"
 
   const handleFileUpload = async (file: File | undefined) => {
     if (!file) return
@@ -120,8 +153,11 @@ export function KhmerSongPicker({
     setCustomMode(true)
     setShowRawUrl(false)
     try {
-      const res = await api.uploadPublicMedia(file)
-      const nextTitle = formatUploadedTitle(file.name)
+      const fallbackTitle = formatUploadedTitle(file.name)
+      const res = await api.uploadPublicMedia(file, fallbackTitle)
+      const nextTitle = (res.title || fallbackTitle).trim()
+      const savedHistory = rememberUploadedAudio(res.url, nextTitle)
+      setUploadedTracks((prev) => mergeUploadedAudioTracks(prev, savedHistory))
       setPendingName("")
       onChange(encodeSongWithTitle(res.url, nextTitle))
     } catch (err) {
@@ -139,6 +175,8 @@ export function KhmerSongPicker({
       setPendingName(nextTitle)
       return
     }
+    const savedHistory = rememberUploadedAudio(cleanCustomUrl, nextTitle)
+    setUploadedTracks((prev) => mergeUploadedAudioTracks(prev, savedHistory))
     onChange(encodeSongWithTitle(cleanCustomUrl, nextTitle))
   }
 
@@ -163,9 +201,21 @@ export function KhmerSongPicker({
                 onChange("")
               } else if (v === "custom") {
                 setCustomMode(true)
-                if (!value || isPreset) {
+                if (!value || isPreset || matchedUploaded) {
+                  setPendingName("")
                   onChange("")
                 }
+              } else if (v.startsWith(UPLOADED_OPTION_PREFIX)) {
+                const pickedUrl = v.slice(UPLOADED_OPTION_PREFIX.length)
+                const picked = uploadedTracks.find((tr) => tr.url === pickedUrl)
+                setCustomMode(true)
+                setShowRawUrl(false)
+                setPendingName("")
+                onChange(
+                  picked?.title
+                    ? encodeSongWithTitle(picked.url, picked.title)
+                    : pickedUrl
+                )
               } else {
                 setCustomMode(false)
                 setShowRawUrl(false)
@@ -180,6 +230,13 @@ export function KhmerSongPicker({
                   {(() => {
                     if (showCustom) {
                       if (effectiveTitle) return effectiveTitle
+                      if (matchedUploaded) {
+                        return formatUploadedAudioLabel(
+                          matchedUploaded,
+                          t(locale, "uploadedMp3Untitled"),
+                          matchedUploadedIdx
+                        )
+                      }
                       return t(locale, "khmerSongCustom")
                     }
                     if (!value) {
@@ -202,6 +259,32 @@ export function KhmerSongPicker({
                   {locale === "km" ? p.labelKm : p.labelEn}
                 </SelectItem>
               ))}
+              {uploadedTracks.length > 0 && (
+                <>
+                  <SelectSeparator />
+                  <SelectGroup>
+                    <SelectLabel className="px-2.5 py-1.5 text-[11px] font-semibold text-muted-foreground">
+                      {t(locale, "previouslyUploadedMp3s")}
+                    </SelectLabel>
+                    {uploadedTracks.map((track, idx) => (
+                      <SelectItem
+                        key={track.url}
+                        value={`${UPLOADED_OPTION_PREFIX}${track.url}`}
+                      >
+                        <Music2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span className="truncate">
+                          {formatUploadedAudioLabel(
+                            track,
+                            t(locale, "uploadedMp3Untitled"),
+                            idx
+                          )}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </>
+              )}
+              <SelectSeparator />
               <SelectItem value="custom">
                 {t(locale, "khmerSongCustomOption")}
               </SelectItem>
@@ -328,8 +411,52 @@ export function KhmerSongPicker({
             <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="size-3 shrink-0" />
               <span className="max-w-60 truncate">
-                {effectiveTitle || t(locale, "mp3UploadedEnterName")}
+                {effectiveTitle ||
+                  (matchedUploaded
+                    ? formatUploadedAudioLabel(
+                        matchedUploaded,
+                        t(locale, "uploadedMp3Untitled"),
+                        matchedUploadedIdx
+                      )
+                    : t(locale, "mp3UploadedEnterName"))}
               </span>
+            </div>
+          )}
+
+          {!cleanCustomUrl && uploadedTracks.length > 0 && (
+            <div className="space-y-1 pt-0.5">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {t(locale, "uploadedMp3QuickPick")}
+              </p>
+              <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                {uploadedTracks.map((track, idx) => (
+                  <button
+                    key={track.url}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      setUploadError(null)
+                      setShowRawUrl(false)
+                      setPendingName("")
+                      onChange(
+                        track.title
+                          ? encodeSongWithTitle(track.url, track.title)
+                          : track.url
+                      )
+                    }}
+                    className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground shadow-2xs transition-colors hover:border-emerald-500/40 hover:bg-emerald-500/10"
+                  >
+                    <Music2 className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span className="max-w-44 truncate">
+                      {formatUploadedAudioLabel(
+                        track,
+                        t(locale, "uploadedMp3Untitled"),
+                        idx
+                      )}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>

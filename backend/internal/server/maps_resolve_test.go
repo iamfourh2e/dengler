@@ -88,3 +88,33 @@ func TestIsAllowedMapsHost(t *testing.T) {
 	}
 }
 
+func TestExtractGoogleMapsPlaceNameAndMeta(t *testing.T) {
+	u := "https://www.google.com/maps/place/Kaiyo+Cafe+%26+Eatery+%7C+%E1%9E%81%E1%9F%83%E1%9E%99%E1%9F%89%E1%9E%BC/@13.1100202,103.1744572,3790m/data=!3m1!1e3!4m6!3m5!1s0x3105354fc490082b:0xdc4fff94ca3aa04d!8m2!3d13.1115625!4d103.1656875!16s%2Fg%2F11xvlxh74h"
+	lat, lng, ok := extractCoordsFromMapsURL(u)
+	if !ok || math.Abs(lat-13.1115625) > 1e-6 || math.Abs(lng-103.1656875) > 1e-6 {
+		t.Fatalf("expected pin (13.1115625, 103.1656875), got (%v, %v, %v)", lat, lng, ok)
+	}
+	rawName := extractPlaceNameFromMapsURL(u)
+	pn, en, km := splitBilingualPlaceName(rawName)
+	if pn != "Kaiyo Cafe & Eatery | ខៃយ៉ូ" || en != "Kaiyo Cafe & Eatery" || km != "ខៃយ៉ូ" {
+		t.Fatalf("unexpected split: pn=%q en=%q km=%q", pn, en, km)
+	}
+
+	sampleHTML := `<meta content="Kaiyo Cafe &amp; Eatery | ខៃយ៉ូ · 4568+J79, ក្រុងបាត់ដំបង" property="og:title">` +
+		`<meta content="https://lh3.googleusercontent.com/grass-cs/sample=w900-h900-p-k-no" property="og:image">` +
+		`<meta content="★★★★★ · ហាង​កាហ្វេ" property="og:description">`
+	pn2, img2, desc2 := extractGoogleMapsHTMLMeta(sampleHTML, u)
+	if pn2 != "Kaiyo Cafe & Eatery | ខៃយ៉ូ" {
+		t.Fatalf("unexpected og:title place name: %q", pn2)
+	}
+	if img2 != "https://lh3.googleusercontent.com/grass-cs/sample=w900-h900-p-k-no" {
+		t.Fatalf("unexpected og:image: %q", img2)
+	}
+	if desc2 == "" {
+		t.Fatal("expected non-empty description")
+	}
+	if isValidGooglePlacePhotoURL("https://maps.google.com/maps/api/staticmap?center=13,103") {
+		t.Fatal("expected staticmap fallback to be filtered out")
+	}
+}
+

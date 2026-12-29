@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { Search, ShieldCheck, UserCheck, UserX, Users } from "lucide-react"
 import { useAdminUsers, useMe, useUpdateUser } from "@/api/queries"
 import type { UserRole } from "@/api/types"
+import { AdminPaginationBar } from "@/components/AdminPaginationBar"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -33,6 +34,8 @@ export function UsersPage() {
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [pageSize, setPageSize] = useState<number>(100)
+  const [page, setPage] = useState<number>(1)
 
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -45,6 +48,17 @@ export function UsersPage() {
       return true
     })
   }, [users, search, roleFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pagedUsers = useMemo(
+    () =>
+      filteredUsers.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [filteredUsers, currentPage, pageSize]
+  )
 
   if (!isAdmin) {
     return (
@@ -85,14 +99,14 @@ export function UsersPage() {
   const dateLocale = locale === "km" ? "km-KH" : "en-US"
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col space-y-3 md:h-full md:min-h-0">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <Users className="size-6 text-primary" />
+          <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight sm:text-2xl">
+            <Users className="size-5 text-primary sm:size-6" />
             {t(locale, "usersTitle")}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-xs text-muted-foreground sm:text-sm">
             {t(locale, "usersSubtitle", { count: users.length })}
           </p>
         </div>
@@ -113,32 +127,38 @@ export function UsersPage() {
         </Alert>
       )}
 
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <Card size="sm" className="md:min-h-0 md:flex-1">
+        <CardHeader className="shrink-0 pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base">
+              <CardTitle className="text-sm sm:text-base">
                 {t(locale, "usersDirectory")}
               </CardTitle>
-              <CardDescription>
+              <CardDescription className="text-xs">
                 {t(locale, "usersDirectoryDesc")}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-64">
+              <div className="relative w-52 sm:w-64">
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value)
+                    setPage(1)
+                  }}
                   placeholder={t(locale, "usersSearchPlaceholder")}
-                  className="pl-9"
+                  className="h-8 pl-9 text-xs"
                 />
               </div>
               <Select
                 value={roleFilter}
-                onValueChange={(v) => setRoleFilter(v ?? "ALL")}
+                onValueChange={(v) => {
+                  setRoleFilter(v ?? "ALL")
+                  setPage(1)
+                }}
               >
-                <SelectTrigger className="w-40">
+                <SelectTrigger className="h-8 w-36 text-xs">
                   <SelectValue>
                     {roleFilter === "ALL"
                       ? t(locale, "usersAllRoles")
@@ -156,11 +176,27 @@ export function UsersPage() {
                   ))}
                 </SelectContent>
               </Select>
+              <AdminPaginationBar
+                compact
+                locale={locale}
+                summary=""
+                page={currentPage}
+                hasPrev={currentPage > 1}
+                hasNext={currentPage < totalPages}
+                pageSize={pageSize}
+                pageSizeOptions={[25, 50, 100, 200, 500, 1000]}
+                onPageSizeChange={(n) => {
+                  setPageSize(n)
+                  setPage(1)
+                }}
+                onPrev={() => setPage((p) => Math.max(1, p - 1))}
+                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+              />
             </div>
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="flex flex-col space-y-2.5 md:min-h-0 md:flex-1">
           {isLoading ? (
             <p className="py-8 text-center text-sm text-muted-foreground">
               {t(locale, "usersLoading")}
@@ -170,14 +206,14 @@ export function UsersPage() {
               {t(locale, "usersNoMatch")}
             </p>
           ) : (
-            <div className="divide-y">
-              {filteredUsers.map((u) => {
+            <div className="max-h-[65dvh] min-h-[240px] divide-y overflow-y-auto overscroll-contain rounded-xl border px-3 md:max-h-none md:min-h-0 md:flex-1">
+              {pagedUsers.map((u) => {
                 const isSelf = me?.id === u.id
                 const isGuest = u.email.endsWith("@guest.dengler.local")
                 return (
                   <div
                     key={u.id}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    className="flex flex-wrap items-center justify-between gap-2 py-2"
                   >
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -266,6 +302,22 @@ export function UsersPage() {
                 )
               })}
             </div>
+          )}
+
+          {!isLoading && filteredUsers.length > 0 && (
+            <AdminPaginationBar
+              locale={locale}
+              summary={t(locale, "checkpointsAdminPagination", {
+                page: currentPage,
+                shown: pagedUsers.length,
+                total: filteredUsers.length.toLocaleString(),
+              })}
+              page={currentPage}
+              hasPrev={currentPage > 1}
+              hasNext={currentPage < totalPages}
+              onPrev={() => setPage((p) => Math.max(1, p - 1))}
+              onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+            />
           )}
         </CardContent>
       </Card>

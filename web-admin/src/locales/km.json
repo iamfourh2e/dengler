@@ -56,6 +56,7 @@
   "publishImmediately": "ផ្សព្វផ្សាយភ្លាមៗ",
   "publishing": "កំពុងផ្សព្វផ្សាយ...",
   "cancel": "បោះបង់",
+  "close": "បិទ",
   "guest": "ភ្ញៀវ",
   "account": "គណនី",
   "inView": "ក្នុងផែនទីនេះ",
@@ -586,6 +587,9 @@
   "audioUploadFailed": "មិនអាចផ្ទុក MP3 បានទេ",
   "uploadMp3File": "ផ្ទុកឯកសារ MP3",
   "uploadMp3": "ផ្ទុក MP3",
+  "previouslyUploadedMp3s": "MP3 ដែលបានផ្ទុកពីមុន",
+  "uploadedMp3QuickPick": "ជ្រើស MP3 ដែលបានផ្ទុកពីមុន៖",
+  "uploadedMp3Untitled": "MP3 ដែលបានផ្ទុក",
   "previewSong": "ស្តាប់សាកល្បង",
   "stop": "ឈប់",
   "listen": "ស្តាប់",
@@ -816,5 +820,12 @@
   "themeSystem": "ប្រព័ន្ធ",
   "syncFailed": "ការធ្វើសមកាលកម្មបរាជ័យ",
   "scrollLeft": "រំកិលទៅឆ្វេង",
-  "scrollRight": "រំកិលទៅស្តាំ"
+  "scrollRight": "រំកិលទៅស្តាំ",
+  "suggestMapsPasteLabel": "បិទភ្ជាប់តំណ Google Maps ឬកូអរដោនេ",
+  "suggestMapsPastePlaceholder": "https://www.google.com/maps/place/... ឬ maps.app.goo.gl/...",
+  "suggestMapsApply": "អនុវត្ត",
+  "suggestMapsResolving": "កំពុងទាញទីតាំង ឈ្មោះ និងរូបថត...",
+  "suggestMapsFilled": "បានបំពេញទីតាំង និងឈ្មោះពី Google Maps",
+  "suggestMapsFilledWithPhoto": "បានបំពេញទីតាំង ឈ្មោះ និងរូបថតពី Google Maps",
+  "suggestMapsInvalid": "សូមបញ្ចូលតំណ Google Maps ឬកូអរដោនេ (lat, lng)"
 }

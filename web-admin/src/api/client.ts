@@ -44,6 +44,14 @@ function resolveApiBase(): string {
   return configured
 }
 
+export interface UploadedAudioTrack {
+  url: string
+  title: string
+  content_type?: string
+  source_name?: string
+  created_at?: string
+}
+
 export const API_BASE = resolveApiBase()
 
 export class ApiError extends Error {
@@ -752,23 +760,52 @@ export const api = {
     return data.checkpoint_ids ?? []
   },
 
-  // Media Upload
-  async uploadMedia(file: File): Promise<{ url: string }> {
+  // Media Upload & Audio Library
+  async uploadMedia(
+    file: File,
+    title?: string
+  ): Promise<{ url: string; content_type?: string; title?: string }> {
     const form = new FormData()
     form.append("file", file)
-    return request<{ url: string }>("/v1/media", {
-      method: "POST",
-      body: form,
-    })
+    if (title && title.trim()) {
+      form.append("title", title.trim())
+    }
+    return request<{ url: string; content_type?: string; title?: string }>(
+      "/v1/media",
+      {
+        method: "POST",
+        body: form,
+      }
+    )
   },
 
-  async uploadPublicMedia(file: File): Promise<{ url: string }> {
+  async uploadPublicMedia(
+    file: File,
+    title?: string
+  ): Promise<{ url: string; content_type?: string; title?: string }> {
     const form = new FormData()
     form.append("file", file)
-    return request<{ url: string }>("/v1/media/public", {
-      method: "POST",
-      body: form,
-    })
+    if (title && title.trim()) {
+      form.append("title", title.trim())
+    }
+    return request<{ url: string; content_type?: string; title?: string }>(
+      "/v1/media/public",
+      {
+        method: "POST",
+        body: form,
+      }
+    )
+  },
+
+  async listUploadedAudio(): Promise<UploadedAudioTrack[]> {
+    try {
+      const data = await request<{ tracks?: UploadedAudioTrack[] }>(
+        "/v1/media/audio"
+      )
+      return Array.isArray(data.tracks) ? data.tracks : []
+    } catch {
+      return []
+    }
   },
 
   // Popular Places Vertical Feed
@@ -892,6 +929,12 @@ export const api = {
     resolved_url: string
     lat: number
     lng: number
+    place_name?: string
+    name_en?: string
+    name_km?: string
+    image_url?: string
+    image_urls?: string[]
+    description?: string
   }> {
     return request(`/v1/maps/resolve?url=${encodeURIComponent(url)}`)
   },

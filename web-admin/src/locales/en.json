@@ -56,6 +56,7 @@
   "publishImmediately": "Publish Immediately",
   "publishing": "Publishing...",
   "cancel": "Cancel",
+  "close": "Close",
   "guest": "Guest",
   "account": "Account",
   "inView": "In View",
@@ -586,6 +587,9 @@
   "audioUploadFailed": "Audio upload failed",
   "uploadMp3File": "Upload MP3 file",
   "uploadMp3": "Upload MP3",
+  "previouslyUploadedMp3s": "Previously Uploaded MP3s",
+  "uploadedMp3QuickPick": "Previously uploaded MP3s:",
+  "uploadedMp3Untitled": "Uploaded MP3",
   "previewSong": "Preview song",
   "stop": "Stop",
   "listen": "Listen",
@@ -816,5 +820,12 @@
   "themeSystem": "System",
   "syncFailed": "Sync failed",
   "scrollLeft": "Scroll left",
-  "scrollRight": "Scroll right"
+  "scrollRight": "Scroll right",
+  "suggestMapsPasteLabel": "Paste Google Maps Link or Lat, Lng",
+  "suggestMapsPastePlaceholder": "https://www.google.com/maps/place/... or maps.app.goo.gl/...",
+  "suggestMapsApply": "Apply",
+  "suggestMapsResolving": "Fetching location, name & photo...",
+  "suggestMapsFilled": "Location & name filled from Google Maps",
+  "suggestMapsFilledWithPhoto": "Location, name & photo filled from Google Maps",
+  "suggestMapsInvalid": "Enter a Google Maps link or lat, lng coordinates"
 }
