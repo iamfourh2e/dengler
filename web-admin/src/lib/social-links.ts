@@ -1,5 +1,10 @@
 import { api } from "@/api/client"
 import type { Locale } from "@/api/types"
+import {
+  isFacebookPageOrProfileUrl,
+  isFacebookShareUrl,
+  isFacebookVideoUrl,
+} from "@/lib/comment-links"
 import { t } from "@/lib/i18n"
 
 export type SocialPlatform = "facebook" | "youtube" | "tiktok"
@@ -9,12 +14,14 @@ export type SocialSyncStatus =
 
 export interface SocialSyncValidation {
   status: SocialSyncStatus
+  linkKind?: "video" | "page"
   normalizedUrl: string
   reason?: string
 }
 
 export interface SocialReelsCheckResult {
   playable: boolean
+  linkKind?: "video" | "page"
   resolvedUrl: string
   embedUrl?: string
   title?: string
@@ -76,7 +83,9 @@ function detectPlatformFromHost(host: string): SocialPlatform | null {
     h === "facebook.com" ||
     h === "web.facebook.com" ||
     h === "m.facebook.com" ||
-    h === "fb.watch"
+    h === "fb.watch" ||
+    h === "fb.com" ||
+    h === "m.fb.com"
   ) {
     return "facebook"
   }
@@ -106,7 +115,7 @@ function platformDisplayName(p: SocialPlatform): string {
 export function getSocialLinkExample(platform: SocialPlatform): string {
   switch (platform) {
     case "facebook":
-      return "https://www.facebook.com/reel/1234567890"
+      return "https://www.facebook.com/MyPage or /reel/1234567890"
     case "youtube":
       return "https://www.youtube.com/watch?v=... or https://youtube.com/shorts/..."
     case "tiktok":
@@ -182,21 +191,23 @@ export function validateSocialLinkSync(
     }
   }
 
-  // Facebook
-  const host = u.hostname.toLowerCase().replace(/^www\./, "")
-  if (
-    /^\/([^?#]+\/videos\/\d+|reel\/\d+|reels\/\d+)/i.test(u.pathname) ||
-    (/^\/watch\/?$/i.test(u.pathname) &&
-      /^\d+$/.test(u.searchParams.get("v") ?? ""))
-  ) {
-    return { status: "valid_direct", normalizedUrl: normalized }
+  // Facebook (supports Reels/Videos AND Facebook Page / Account / Profile links)
+  if (isFacebookVideoUrl(normalized)) {
+    return {
+      status: "valid_direct",
+      linkKind: "video",
+      normalizedUrl: normalized,
+    }
   }
-  if (
-    host === "fb.watch" ||
-    /^\/share\/(r|v|p)\//i.test(u.pathname) ||
-    /^\/share\//i.test(u.pathname)
-  ) {
+  if (isFacebookShareUrl(normalized)) {
     return { status: "needs_resolve", normalizedUrl: normalized }
+  }
+  if (isFacebookPageOrProfileUrl(normalized)) {
+    return {
+      status: "valid_direct",
+      linkKind: "page",
+      normalizedUrl: normalized,
+    }
   }
   return {
     status: "invalid",
@@ -205,7 +216,7 @@ export function validateSocialLinkSync(
   }
 }
 
-/** Checks sync rules and verifies with backend `/v1/social/resolve` whether the link plays in Reels. */
+/** Checks sync rules and verifies with backend `/v1/social/resolve` whether the link plays in Reels or links to a Facebook Page/Account. */
 export async function verifySocialLinkForReels(
   platform: SocialPlatform,
   rawValue: string,
@@ -223,13 +234,30 @@ export async function verifySocialLinkForReels(
     }
   }
 
+  if (sync.status === "valid_direct" && sync.linkKind === "page") {
+    return {
+      playable: true,
+      linkKind: "page",
+      resolvedUrl: sync.normalizedUrl,
+    }
+  }
+
   try {
     const resolved = await api.resolveSocialUrl(sync.normalizedUrl)
     const isPlayable = resolved.playable ?? Boolean(resolved.embed_url)
     if (!isPlayable) {
+      const targetUrl = resolved.resolved_url || sync.normalizedUrl
+      if (platform === "facebook" && isFacebookPageOrProfileUrl(targetUrl)) {
+        return {
+          playable: true,
+          linkKind: "page",
+          resolvedUrl: targetUrl,
+          title: resolved.title,
+        }
+      }
       return {
         playable: false,
-        resolvedUrl: resolved.resolved_url || sync.normalizedUrl,
+        resolvedUrl: targetUrl,
         reason:
           resolved.reason ||
           t(locale, "socialUnavailable", {
@@ -239,13 +267,18 @@ export async function verifySocialLinkForReels(
     }
     return {
       playable: true,
+      linkKind: "video",
       resolvedUrl: resolved.resolved_url || sync.normalizedUrl,
       embedUrl: resolved.embed_url,
       title: resolved.title,
     }
   } catch {
     if (sync.status === "valid_direct") {
-      return { playable: true, resolvedUrl: sync.normalizedUrl }
+      return {
+        playable: true,
+        linkKind: sync.linkKind ?? "video",
+        resolvedUrl: sync.normalizedUrl,
+      }
     }
     return {
       playable: false,

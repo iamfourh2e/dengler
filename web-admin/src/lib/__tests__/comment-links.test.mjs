@@ -6,6 +6,9 @@ import {
   extractTikTokEmbedUrl,
   extractYouTubeEmbedUrl,
   formatCompactUrlLabel,
+  formatFacebookPageLabel,
+  isFacebookPageOrProfileUrl,
+  isFacebookVideoUrl,
   tokenizeCommentText,
 } from "../comment-links.ts"
 
@@ -54,4 +57,35 @@ test("extractFirstCommentUrl prioritizes linkUrl then falls back to URL inside c
     "https://tiktok.com/@seanyuth_/video/7707916522777316616"
   )
   assert.equal(formatCompactUrlLabel("https://example.com/a"), "example.com/a")
+})
+
+test("Facebook Page and Profile URL helpers recognize pages and accounts distinctly from Reels", () => {
+  assert.equal(
+    isFacebookPageOrProfileUrl("https://www.facebook.com/KaiyoCafe"),
+    true
+  )
+  assert.equal(
+    isFacebookPageOrProfileUrl("https://www.facebook.com/profile.php?id=1000123456789"),
+    true
+  )
+  assert.equal(
+    isFacebookPageOrProfileUrl("https://web.facebook.com/people/PhumiScope/1000999"),
+    true
+  )
+  assert.equal(isFacebookPageOrProfileUrl("https://fb.com/denglerkh"), true)
+  assert.equal(
+    isFacebookPageOrProfileUrl("https://www.facebook.com/reel/1234567890"),
+    false
+  )
+  assert.equal(isFacebookPageOrProfileUrl("https://www.facebook.com/login"), false)
+
+  assert.equal(isFacebookVideoUrl("https://www.facebook.com/reel/1234567890"), true)
+  assert.equal(
+    formatFacebookPageLabel("https://www.facebook.com/KaiyoCafe"),
+    "@KaiyoCafe"
+  )
+  assert.equal(
+    formatFacebookPageLabel("https://www.facebook.com/profile.php?id=1000123"),
+    "Facebook Profile"
+  )
 })

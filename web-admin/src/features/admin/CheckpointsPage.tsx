@@ -59,6 +59,7 @@ import {
   provinceLabel,
 } from "@/lib/labels"
 import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
+import { KeywordTagsInput } from "@/components/KeywordTagsInput"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -96,6 +97,7 @@ interface FormState {
   nameKm: string
   notesEn: string
   notesKm: string
+  keywords: string
   facebook: string
   youtube: string
   tiktok: string
@@ -124,6 +126,7 @@ const EMPTY_FORM: FormState = {
   nameKm: "",
   notesEn: "",
   notesKm: "",
+  keywords: "",
   facebook: "",
   youtube: "",
   tiktok: "",
@@ -154,6 +157,7 @@ function formFromCheckpoint(cp: Checkpoint): FormState {
     nameKm: cp.name.km ?? "",
     notesEn: parsed.cleanNotes,
     notesKm: cp.notes?.km ?? "",
+    keywords: parsed.keywords ?? "",
     facebook: parsed.facebook,
     youtube: parsed.youtube,
     tiktok: parsed.tiktok,
@@ -418,6 +422,7 @@ export function CheckpointsPage() {
 
       const mergedNotesEn = composeNotesMetadata({
         cleanNotes: form.notesEn,
+        keywords: form.keywords,
         facebook: form.facebook,
         youtube: form.youtube,
         tiktok: form.tiktok,
@@ -989,6 +994,12 @@ export function CheckpointsPage() {
                 />
               </div>
             </div>
+
+            <KeywordTagsInput
+              value={form.keywords}
+              onChange={(next) => setForm((f) => ({ ...f, keywords: next }))}
+              locale={locale}
+            />
 
             <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">
               <Label className="text-xs font-semibold">

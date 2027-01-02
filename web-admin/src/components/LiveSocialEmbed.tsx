@@ -10,6 +10,8 @@ import {
   canonicalizeFacebookVideoUrl,
   extractTikTokVideoId,
   extractYouTubeVideoId,
+  isFacebookPageOrProfileUrl,
+  isFacebookVideoUrl,
 } from "@/lib/comment-links"
 import {
   REELS_AUDIO_SYNC_EVENT,
@@ -43,12 +45,14 @@ export function buildSocialPlayerUrl(
     if (!id) return null
     return buildTikTokEmbedUrl(id, muted)
   }
-  const isVideo = /\/(reel|reels|videos|watch)\b|fb\.watch/i.test(url)
-  if (isVideo) {
+  if (isFacebookVideoUrl(url)) {
     return buildFacebookVideoEmbedUrl(
       canonicalizeFacebookVideoUrl(url),
       muted
     )
+  }
+  if (isFacebookPageOrProfileUrl(url)) {
+    return null
   }
   return `https://www.facebook.com/plugins/post.php?href=${encodeURIComponent(url)}&show_text=true`
 }
@@ -84,7 +88,9 @@ export function LiveSocialEmbed({
   const retryTimersRef = useRef<number[]>([])
   const unmuteEnforceUntilRef = useRef(0)
   const mutedRef = useRef(muted)
-  mutedRef.current = muted
+  useEffect(() => {
+    mutedRef.current = muted
+  }, [muted])
 
   const rawId = useId().replace(/[:]/g, "")
   const fbDomId = `fb-reel-${rawId}`

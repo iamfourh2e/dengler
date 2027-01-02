@@ -16,6 +16,7 @@ import {
   Bookmark,
   Car,
   Check,
+  ClipboardPaste,
   CloudOff,
   Compass,
   CornerUpLeft,
@@ -117,6 +118,10 @@ import {
   type SocialPlatform,
 } from "@/lib/social-links"
 import {
+  formatFacebookPageLabel,
+  isFacebookPageOrProfileUrl,
+} from "@/lib/comment-links"
+import {
   getCurrentGpsPosition,
   getGpsErrorKey,
   GpsError,
@@ -140,9 +145,20 @@ import {
   getTrailerSongLabel,
 } from "@/lib/reels-audio"
 import { AudioEqualizerIcon } from "@/components/AudioEqualizerIcon"
+import {
+  extractImagesFromClipboardData,
+  prepareImageFileForUpload,
+  readImagesFromNavigatorClipboard,
+} from "@/lib/clipboard-image"
+import {
+  appendKeywordsToNotes,
+  extractKeywordsFromNotes,
+  matchPlaceSearch,
+} from "@/lib/place-search"
 import { LanguageChanger } from "@/components/LanguageChanger"
 import { ThemeChanger } from "@/components/ThemeChanger"
 import { KhmerSongPicker } from "@/components/KhmerSongPicker"
+import { KeywordTagsInput } from "@/components/KeywordTagsInput"
 import {
   CommentAttachments,
   CommentTextWithLinks,
@@ -463,11 +479,15 @@ function appendSocialLinksToNotes(
 function parseNotesAndSocialLinks(raw?: string): {
   cleanNotes: string
   links: { facebook?: string; youtube?: string; tiktok?: string }
+  keywords: string
+  keywordList: string[]
 } {
-  if (!raw) return { cleanNotes: "", links: {} }
+  if (!raw) return { cleanNotes: "", links: {}, keywords: "", keywordList: [] }
+  const { keywords, keywordList, notesWithoutKeywords } =
+    extractKeywordsFromNotes(raw)
   const links: { facebook?: string; youtube?: string; tiktok?: string } = {}
   const kept: string[] = []
-  for (const line of raw.split("\n")) {
+  for (const line of notesWithoutKeywords.split("\n")) {
     const trimmed = line.trim()
     if (/^Facebook:\s*https?:\/\//i.test(trimmed)) {
       links.facebook = trimmed.replace(/^Facebook:\s*/i, "").trim()
@@ -479,7 +499,7 @@ function parseNotesAndSocialLinks(raw?: string): {
       kept.push(line)
     }
   }
-  return { cleanNotes: kept.join("\n").trim(), links }
+  return { cleanNotes: kept.join("\n").trim(), links, keywords, keywordList }
 }
 
 function loadBookmarks(): string[] {
@@ -885,6 +905,40 @@ export function ExplorerPage() {
         : null,
     [bundle?.checkpoints, mapCheckpoints, selectedCheckpoint]
   )
+  const activeNotesMeta = useMemo(() => {
+    if (!activeCheckpoint?.notes?.en && !activeCheckpoint?.notes?.km) {
+      return null
+    }
+    const localizedNotes = localize(activeCheckpoint.notes, locale)
+    const extractedLocal = extractTrailerSongFromNotes(localizedNotes)
+    const song =
+      extractedLocal.song ||
+      extractTrailerSongFromNotes(activeCheckpoint.notes?.en).song
+    const parsedEn = parseNotesAndSocialLinks(
+      extractTrailerSongFromNotes(activeCheckpoint.notes?.en).notesWithoutSong
+    )
+    const parsedLocal = parseNotesAndSocialLinks(
+      extractedLocal.notesWithoutSong
+    )
+    const links = {
+      facebook: parsedLocal.links.facebook || parsedEn.links.facebook,
+      youtube: parsedLocal.links.youtube || parsedEn.links.youtube,
+      tiktok: parsedLocal.links.tiktok || parsedEn.links.tiktok,
+    }
+    const cleanNotes = parsedLocal.cleanNotes || parsedEn.cleanNotes
+    const keywordList =
+      parsedLocal.keywordList.length > 0
+        ? parsedLocal.keywordList
+        : parsedEn.keywordList
+    return {
+      cleanNotes,
+      links,
+      keywordList,
+      song,
+      hasLinks: Boolean(links.facebook || links.youtube || links.tiktok),
+      hasSong: Boolean(song && song !== "https://"),
+    }
+  }, [activeCheckpoint, locale])
   const isActiveUserCheckpoint = Boolean(activeCheckpoint?.is_user_checkpoint)
   const activeUserRecord = useMemo(
     () =>
@@ -1246,7 +1300,11 @@ export function ExplorerPage() {
   const [socialCheckStatus, setSocialCheckStatus] = useState<
     Record<
       SocialPlatform,
-      { state: "idle" | "checking" | "ok" | "error"; message?: string }
+      {
+        state: "idle" | "checking" | "ok" | "error"
+        linkKind?: "video" | "page"
+        message?: string
+      }
     >
   >({
     facebook: { state: "idle" },
@@ -1264,6 +1322,7 @@ export function ExplorerPage() {
     tiktok: 0,
   })
   const [subTrailerSong, setSubTrailerSong] = useState("")
+  const [subKeywords, setSubKeywords] = useState("")
   const [subAccessTypes, setSubAccessTypes] = useState<AccessType[]>([])
   const [subFacilities, setSubFacilities] = useState<Facility[]>([])
   const [subSignal, setSubSignal] = useState<SignalCoverage>(
@@ -1271,11 +1330,91 @@ export function ExplorerPage() {
   )
   const [subPhotos, setSubPhotos] = useState<string[]>([])
   const [subUploading, setSubUploading] = useState(false)
+  const [subPhotoDragging, setSubPhotoDragging] = useState(false)
+  const [subPhotoHint, setSubPhotoHint] = useState<string | null>(null)
+  const subPhotoZoneRef = useRef<HTMLDivElement | null>(null)
   const [subLocationPaste, setSubLocationPaste] = useState("")
   const [subResolvingLocation, setSubResolvingLocation] = useState(false)
   const [subLocationMsg, setSubLocationMsg] = useState<string | null>(null)
   const [subLocationError, setSubLocationError] = useState<string | null>(null)
   const [subFeedback, setSubFeedback] = useState<string | null>(null)
+
+  const uploadSubPhotoFiles = async (rawFiles: File[]) => {
+    const remaining = 4 - subPhotos.length
+    if (remaining <= 0 || rawFiles.length === 0) return
+    setSubPhotoHint(null)
+    setSubFeedback(null)
+    setSubUploading(true)
+    try {
+      const uploaded: string[] = []
+      for (const rawFile of rawFiles.slice(0, remaining)) {
+        const prepared = await prepareImageFileForUpload(rawFile)
+        const res = await api.uploadPublicMedia(prepared)
+        uploaded.push(res.url)
+      }
+      if (uploaded.length > 0) {
+        setSubPhotos((prev) => [...prev, ...uploaded].slice(0, 4))
+      }
+    } catch (err) {
+      setSubFeedback(
+        err instanceof Error ? err.message : t(locale, "photoUploadFailed")
+      )
+    } finally {
+      setSubUploading(false)
+    }
+  }
+
+  const handleSubPhotoPasteEvent = (e: React.ClipboardEvent) => {
+    if (subUploading || subPhotos.length >= 4) return
+    const imgs = extractImagesFromClipboardData(
+      e.clipboardData,
+      4 - subPhotos.length
+    )
+    if (imgs.length === 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    void uploadSubPhotoFiles(imgs)
+  }
+
+  const handleSubPhotoPasteClick = async () => {
+    if (subUploading || subPhotos.length >= 4) return
+    setSubPhotoHint(null)
+    try {
+      const imgs = await readImagesFromNavigatorClipboard(4 - subPhotos.length)
+      if (imgs.length === 0) {
+        setSubPhotoHint(t(locale, "clipboardNoImage"))
+        return
+      }
+      await uploadSubPhotoFiles(imgs)
+    } catch {
+      setSubPhotoHint(t(locale, "clipboardUseShortcut"))
+      subPhotoZoneRef.current?.focus()
+    }
+  }
+
+  const uploadCommentPhotoFiles = async (rawFiles: File[]) => {
+    const remaining = 4 - commentMediaUrls.length
+    if (remaining <= 0 || rawFiles.length === 0) return
+    setCommentError(null)
+    setCommentUploading(true)
+    try {
+      const uploaded: string[] = []
+      for (const rawFile of rawFiles.slice(0, remaining)) {
+        const prepared = await prepareImageFileForUpload(rawFile)
+        const res = await api.uploadPublicMedia(prepared)
+        uploaded.push(res.url)
+      }
+      if (uploaded.length > 0) {
+        setCommentMediaUrls((prev) => [...prev, ...uploaded].slice(0, 4))
+      }
+    } catch (err) {
+      setCommentError(
+        err instanceof Error ? err.message : t(locale, "mediaUploadFailed")
+      )
+    } finally {
+      setCommentUploading(false)
+    }
+  }
 
   const toggleBookmark = (id: string) => {
     // Personal checkpoints live in the user's private store and cannot be bookmarked.
@@ -1708,9 +1847,22 @@ export function ExplorerPage() {
       if (savedOnly && (cp.is_user_checkpoint || !bookmarks.includes(cp.id)))
         return false
       if (q) {
-        const hay =
-          `${cp.name.en} ${cp.name.km ?? ""} ${cp.notes?.en ?? ""} ${cp.notes?.km ?? ""}`.toLowerCase()
-        if (!hay.includes(q)) return false
+        const res = matchPlaceSearch(
+          {
+            nameEn: cp.name.en,
+            nameKm: cp.name.km,
+            notesEn: cp.notes?.en,
+            notesKm: cp.notes?.km,
+            summaryEn: cp.safety.summary?.en,
+            summaryKm: cp.safety.summary?.km,
+            provinceEn: provinceLabel(cp.province, "en"),
+            provinceKm: provinceLabel(cp.province, "km"),
+            categoryEn: categoryLabel(cp.category, "en"),
+            categoryKm: categoryLabel(cp.category, "km"),
+          },
+          q
+        )
+        if (!res.matched) return false
       }
       return true
     })
@@ -1890,20 +2042,23 @@ export function ExplorerPage() {
 
     const scored: Array<{ cp: Checkpoint; score: number }> = []
     for (const cp of allCps) {
-      const en = cp.name.en.toLowerCase()
-      const km = (cp.name.km ?? "").toLowerCase()
-      const pEn = provinceLabel(cp.province, "en").toLowerCase()
-      const pKm = provinceLabel(cp.province, "km").toLowerCase()
-      const cEn = categoryLabel(cp.category, "en").toLowerCase()
-      const cKm = categoryLabel(cp.category, "km").toLowerCase()
-      const metaHay =
-        `${pEn} ${pKm} ${cEn} ${cKm} ${cp.notes?.en ?? ""} ${cp.notes?.km ?? ""}`.toLowerCase()
-      if (en.startsWith(q) || km.startsWith(q)) {
-        scored.push({ cp, score: 0 })
-      } else if (en.includes(q) || km.includes(q)) {
-        scored.push({ cp, score: 1 })
-      } else if (metaHay.includes(q)) {
-        scored.push({ cp, score: 2 })
+      const res = matchPlaceSearch(
+        {
+          nameEn: cp.name.en,
+          nameKm: cp.name.km,
+          notesEn: cp.notes?.en,
+          notesKm: cp.notes?.km,
+          summaryEn: cp.safety.summary?.en,
+          summaryKm: cp.safety.summary?.km,
+          provinceEn: provinceLabel(cp.province, "en"),
+          provinceKm: provinceLabel(cp.province, "km"),
+          categoryEn: categoryLabel(cp.category, "en"),
+          categoryKm: categoryLabel(cp.category, "km"),
+        },
+        q
+      )
+      if (res.matched) {
+        scored.push({ cp, score: res.score })
       }
     }
     scored.sort((a, b) => a.score - b.score)
@@ -2123,7 +2278,10 @@ export function ExplorerPage() {
     if (result.resolvedUrl && result.resolvedUrl !== trimmed) {
       setSocialFieldValue(platform, result.resolvedUrl)
     }
-    setSocialCheckStatus((prev) => ({ ...prev, [platform]: { state: "ok" } }))
+    setSocialCheckStatus((prev) => ({
+      ...prev,
+      [platform]: { state: "ok", linkKind: result.linkKind },
+    }))
     return true
   }
 
@@ -2186,11 +2344,14 @@ export function ExplorerPage() {
     setDirectPublishBusy(true)
     try {
       const mergedNotes = appendTrailerSongToNotes(
-        appendSocialLinksToNotes(
-          subNotes,
-          subFacebookUrl,
-          subYoutubeUrl,
-          subTiktokUrl
+        appendKeywordsToNotes(
+          appendSocialLinksToNotes(
+            subNotes,
+            subFacebookUrl,
+            subYoutubeUrl,
+            subTiktokUrl
+          ),
+          subKeywords
         ),
         subTrailerSong
       )
@@ -2221,6 +2382,7 @@ export function ExplorerPage() {
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
       setSubTrailerSong("")
+      setSubKeywords("")
       setSubAccessTypes([])
       setSubFacilities([])
       setSubSignal(DEFAULT_SIGNAL_COVERAGE)
@@ -2242,11 +2404,14 @@ export function ExplorerPage() {
     if (!(await validateAllSocialLinksBeforeSave())) return
     try {
       const mergedNotes = appendTrailerSongToNotes(
-        appendSocialLinksToNotes(
-          subNotes,
-          subFacebookUrl,
-          subYoutubeUrl,
-          subTiktokUrl
+        appendKeywordsToNotes(
+          appendSocialLinksToNotes(
+            subNotes,
+            subFacebookUrl,
+            subYoutubeUrl,
+            subTiktokUrl
+          ),
+          subKeywords
         ),
         subTrailerSong
       )
@@ -2346,6 +2511,7 @@ export function ExplorerPage() {
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
       setSubTrailerSong("")
+      setSubKeywords("")
       setSubAccessTypes([])
       setSubFacilities([])
       setSubSignal(DEFAULT_SIGNAL_COVERAGE)
@@ -2487,6 +2653,7 @@ export function ExplorerPage() {
       const { song, notesWithoutSong } = extractTrailerSongFromNotes(
         uc.notes?.en ?? ""
       )
+      const extractedUcKw = extractKeywordsFromNotes(notesWithoutSong)
       setSubType("SUBMISSION_TYPE_NEW_CHECKPOINT")
       setSubProvince(uc.province)
       setSubCategory(uc.category)
@@ -2494,7 +2661,8 @@ export function ExplorerPage() {
       setSubNameEn(uc.name.en)
       setSubNameKm(uc.name.km ?? "")
       setSubSummary(uc.safety_summary?.en ?? "")
-      setSubNotes(notesWithoutSong)
+      setSubNotes(extractedUcKw.notesWithoutKeywords)
+      setSubKeywords(extractedUcKw.keywords)
       setSubFacebookUrl("")
       setSubYoutubeUrl("")
       setSubTiktokUrl("")
@@ -4657,6 +4825,115 @@ export function ExplorerPage() {
                     </div>
                   )}
 
+                {activeNotesMeta &&
+                  (activeNotesMeta.hasSong || activeNotesMeta.hasLinks) && (
+                    <div className="space-y-2">
+                      {activeNotesMeta.hasSong && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-2.5 py-1.5">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
+                              <AudioEqualizerIcon
+                                playing={detailSongPlaying}
+                                className="size-3"
+                              />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[10px] leading-tight font-medium text-muted-foreground">
+                                {t(locale, "soundtrack")}
+                              </p>
+                              <p className="truncate text-[11px] leading-tight font-semibold">
+                                {getTrailerSongLabel(
+                                  activeNotesMeta.song,
+                                  locale
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant={detailSongPlaying ? "default" : "outline"}
+                            className="h-6.5 shrink-0 rounded-full px-2.5 text-[11px]"
+                            onClick={() => {
+                              if (!detailAudioPlayerRef.current) {
+                                detailAudioPlayerRef.current =
+                                  new TrailerAudioPlayer()
+                              }
+                              if (detailSongPlaying) {
+                                detailAudioPlayerRef.current.stop()
+                                setDetailSongPlaying(false)
+                              } else {
+                                detailAudioPlayerRef.current.play(
+                                  activeNotesMeta.song,
+                                  false
+                                )
+                                setDetailSongPlaying(true)
+                              }
+                            }}
+                          >
+                            {detailSongPlaying ? (
+                              <>
+                                <Square className="size-2.5 fill-current" />
+                                <span>{t(locale, "stop")}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="size-2.5 fill-current" />
+                                <span>{t(locale, "listen")}</span>
+                              </>
+                            )}
+                          </Button>
+                        </div>
+                      )}
+                      {activeNotesMeta.hasLinks && (
+                        <div>
+                          <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            {t(locale, "socialVideoLinks")}
+                          </h3>
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeNotesMeta.links.facebook && (
+                              <a
+                                href={activeNotesMeta.links.facebook}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
+                              >
+                                <ExternalLink className="size-2.5" />
+                                {isFacebookPageOrProfileUrl(
+                                  activeNotesMeta.links.facebook
+                                )
+                                  ? `Facebook (${formatFacebookPageLabel(activeNotesMeta.links.facebook)})`
+                                  : "Facebook"}
+                              </a>
+                            )}
+                            {activeNotesMeta.links.youtube && (
+                              <a
+                                href={activeNotesMeta.links.youtube}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
+                              >
+                                <ExternalLink className="size-2.5" />
+                                YouTube
+                              </a>
+                            )}
+                            {activeNotesMeta.links.tiktok && (
+                              <a
+                                href={activeNotesMeta.links.tiktok}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:bg-muted/80"
+                              >
+                                <ExternalLink className="size-2.5" />
+                                TikTok
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                 {!isActiveUserCheckpoint && (
                   <>
                     {/* Community Feedback & Comments (Primary Focus) */}
@@ -4677,6 +4954,18 @@ export function ExplorerPage() {
                       {me ? (
                         <form
                           className="space-y-2.5 rounded-2xl border border-border/60 bg-muted/30 p-3"
+                          onPaste={(e) => {
+                            if (commentUploading || commentMediaUrls.length >= 4)
+                              return
+                            const imgs = extractImagesFromClipboardData(
+                              e.clipboardData,
+                              4 - commentMediaUrls.length
+                            )
+                            if (imgs.length === 0) return
+                            e.preventDefault()
+                            e.stopPropagation()
+                            void uploadCommentPhotoFiles(imgs)
+                          }}
                           onSubmit={async (e) => {
                             e.preventDefault()
                             const trimmed = commentText.trim()
@@ -4788,6 +5077,39 @@ export function ExplorerPage() {
                               {commentUploading
                                 ? t(locale, "uploading")
                                 : `${t(locale, "photoVideo")} (${commentMediaUrls.length}/4)`}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 rounded-full px-2.5 text-[11px]"
+                              disabled={
+                                commentUploading || commentMediaUrls.length >= 4
+                              }
+                              onClick={async () => {
+                                if (commentUploading || commentMediaUrls.length >= 4)
+                                  return
+                                setCommentError(null)
+                                try {
+                                  const imgs =
+                                    await readImagesFromNavigatorClipboard(
+                                      4 - commentMediaUrls.length
+                                    )
+                                  if (imgs.length === 0) {
+                                    setCommentError(t(locale, "clipboardNoImage"))
+                                    return
+                                  }
+                                  await uploadCommentPhotoFiles(imgs)
+                                } catch {
+                                  setCommentError(
+                                    t(locale, "clipboardUseShortcut")
+                                  )
+                                }
+                              }}
+                              title={t(locale, "pastePhotoHint")}
+                            >
+                              <ClipboardPaste className="mr-1 size-3" />
+                              {t(locale, "pastePhoto")}
                             </Button>
                             <Button
                               type="button"
@@ -4906,7 +5228,7 @@ export function ExplorerPage() {
                                 )
                                 const visibleReplies = repliesExpanded
                                   ? replies
-                                  : replies.slice(0, REPLIES_PREVIEW_LIMIT)
+                                  : replies.slice(-REPLIES_PREVIEW_LIMIT)
                                 return (
                                   <div
                                     key={c.id}
@@ -5389,137 +5711,34 @@ export function ExplorerPage() {
                   </>
                 )}
 
-                {activeCheckpoint.notes?.en &&
-                  (() => {
-                    const localizedNotes = localize(
-                      activeCheckpoint.notes,
-                      locale
-                    )
-                    const extractedLocal =
-                      extractTrailerSongFromNotes(localizedNotes)
-                    const song =
-                      extractedLocal.song ||
-                      extractTrailerSongFromNotes(activeCheckpoint.notes?.en)
-                        .song
-                    const { cleanNotes, links } = parseNotesAndSocialLinks(
-                      extractedLocal.notesWithoutSong
-                    )
-                    const hasLinks = Boolean(
-                      links.facebook || links.youtube || links.tiktok
-                    )
-                    const hasSong = Boolean(song && song !== "https://")
-                    if (!cleanNotes && !hasLinks && !hasSong) return null
-                    return (
-                      <div className="space-y-2.5">
-                        {cleanNotes && (
-                          <div>
-                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                              {t(locale, "overviewNotes")}
-                            </h3>
-                            <p className="text-xs leading-relaxed whitespace-pre-line">
-                              {cleanNotes}
-                            </p>
-                          </div>
-                        )}
-                        {hasSong && (
-                          <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-2.5 py-1.5">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400">
-                                <AudioEqualizerIcon
-                                  playing={detailSongPlaying}
-                                  className="size-3"
-                                />
-                              </span>
-                              <div className="min-w-0">
-                                <p className="text-[10px] leading-tight font-medium text-muted-foreground">
-                                  {t(locale, "soundtrack")}
-                                </p>
-                                <p className="truncate text-[11px] leading-tight font-semibold">
-                                  {getTrailerSongLabel(song, locale)}
-                                </p>
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant={
-                                detailSongPlaying ? "default" : "outline"
-                              }
-                              className="h-6.5 shrink-0 rounded-full px-2.5 text-[11px]"
-                              onClick={() => {
-                                // eslint-disable-next-line react-hooks/refs -- ref is only touched from this click handler
-                                if (!detailAudioPlayerRef.current) {
-                                  detailAudioPlayerRef.current =
-                                    new TrailerAudioPlayer()
-                                }
-                                if (detailSongPlaying) {
-                                  detailAudioPlayerRef.current.stop()
-                                  setDetailSongPlaying(false)
-                                } else {
-                                  detailAudioPlayerRef.current.play(song, false)
-                                  setDetailSongPlaying(true)
-                                }
-                              }}
+                {activeNotesMeta &&
+                  (activeNotesMeta.cleanNotes ||
+                    activeNotesMeta.keywordList.length > 0) && (
+                    <div className="space-y-2.5">
+                      {activeNotesMeta.cleanNotes && (
+                        <div>
+                          <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
+                            {t(locale, "overviewNotes")}
+                          </h3>
+                          <p className="text-xs leading-relaxed whitespace-pre-line">
+                            {activeNotesMeta.cleanNotes}
+                          </p>
+                        </div>
+                      )}
+                      {activeNotesMeta.keywordList.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeNotesMeta.keywordList.map((kw) => (
+                            <span
+                              key={kw}
+                              className="rounded-full border border-blue-500/20 bg-blue-500/8 px-2 py-0.5 text-[10.5px] font-medium text-blue-700 dark:text-blue-300"
                             >
-                              {detailSongPlaying ? (
-                                <>
-                                  <Square className="size-2.5 fill-current" />
-                                  <span>{t(locale, "stop")}</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="size-2.5 fill-current" />
-                                  <span>{t(locale, "listen")}</span>
-                                </>
-                              )}
-                            </Button>
-                          </div>
-                        )}
-                        {hasLinks && (
-                          <div>
-                            <h3 className="mb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
-                              {t(locale, "socialVideoLinks")}
-                            </h3>
-                            <div className="flex flex-wrap gap-1.5">
-                              {links.facebook && (
-                                <a
-                                  href={links.facebook}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 transition hover:bg-blue-100 dark:border-blue-900 dark:bg-blue-950/60 dark:text-blue-300"
-                                >
-                                  <ExternalLink className="size-2.5" />
-                                  Facebook
-                                </a>
-                              )}
-                              {links.youtube && (
-                                <a
-                                  href={links.youtube}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-700 transition hover:bg-red-100 dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
-                                >
-                                  <ExternalLink className="size-2.5" />
-                                  YouTube
-                                </a>
-                              )}
-                              {links.tiktok && (
-                                <a
-                                  href={links.tiktok}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] font-medium text-foreground transition hover:bg-muted/80"
-                                >
-                                  <ExternalLink className="size-2.5" />
-                                  TikTok
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })()}
+                              #{kw}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 <div>
                   <h3 className="mb-1.5 text-[10.5px] font-semibold tracking-wider text-muted-foreground uppercase">
@@ -5600,7 +5819,7 @@ export function ExplorerPage() {
                           extractTrailerSongFromNotes(
                             activeCheckpoint.notes?.en
                           )
-                        const { cleanNotes, links } =
+                        const { cleanNotes, links, keywords } =
                           parseNotesAndSocialLinks(notesWithoutSong)
                         setSubType("SUBMISSION_TYPE_UPDATE_CHECKPOINT")
                         setSubProvince(activeCheckpoint.province)
@@ -5610,6 +5829,7 @@ export function ExplorerPage() {
                         setSubNameKm(activeCheckpoint.name.km ?? "")
                         setSubSummary(activeCheckpoint.safety.summary?.en ?? "")
                         setSubNotes(cleanNotes)
+                        setSubKeywords(keywords)
                         setSubFacebookUrl(links.facebook ?? "")
                         setSubYoutubeUrl(links.youtube ?? "")
                         setSubTiktokUrl(links.tiktok ?? "")
@@ -5757,13 +5977,13 @@ export function ExplorerPage() {
         maxWidthClass={
           subMapExpanded
             ? "h-dvh max-h-dvh w-screen max-w-none rounded-none border-0 sm:max-w-none"
-            : "sm:max-w-4xl"
+            : "sm:max-w-4xl lg:h-[88dvh] lg:max-w-5xl"
         }
         headerClassName={subMapExpanded ? "py-2" : undefined}
         bodyClassName={
           subMapExpanded
             ? "flex flex-col overflow-hidden p-2.5 sm:p-4"
-            : undefined
+            : "overflow-y-auto p-4 sm:p-5 lg:flex lg:flex-col lg:overflow-hidden lg:p-5"
         }
         title={
           subMapExpanded
@@ -5817,14 +6037,21 @@ export function ExplorerPage() {
         }
       >
         <div
+          onPaste={handleSubPhotoPasteEvent}
           className={
             subMapExpanded
               ? "flex min-h-0 flex-1 flex-col"
-              : "grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-5"
+              : "grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:gap-5 lg:overflow-hidden"
           }
         >
-          {/* Left Column: Details Form */}
-          <div className={subMapExpanded ? "hidden" : "space-y-3"}>
+          {/* Left Column: Details Form (scrolls independently on desktop) */}
+          <div
+            className={
+              subMapExpanded
+                ? "hidden"
+                : "space-y-3 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:pr-2"
+            }
+          >
             <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
               <div className="min-w-0 space-y-1">
                 <Label className="block truncate text-xs leading-normal font-medium">
@@ -6011,6 +6238,14 @@ export function ExplorerPage() {
             </div>
 
             {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
+              <KeywordTagsInput
+                value={subKeywords}
+                onChange={setSubKeywords}
+                locale={locale}
+              />
+            )}
+
+            {subType !== "SUBMISSION_TYPE_NEW_SAFETY_ZONE" && (
               <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-muted/20 p-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label className="text-xs font-medium">
@@ -6079,59 +6314,98 @@ export function ExplorerPage() {
               />
             )}
 
-            <div className="space-y-2 rounded-2xl border p-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2 text-xs leading-relaxed">
-                  <Upload className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0">
-                    {subUploading
-                      ? t(locale, "uploadingPhotos")
-                      : `${t(locale, "attachPhotoEvidence")} (${subPhotos.length}/4, ${t(locale, "max5MbEach")})`}
-                  </span>
+            <div
+              ref={subPhotoZoneRef}
+              tabIndex={0}
+              onPaste={handleSubPhotoPasteEvent}
+              onDragOver={(e) => {
+                if (subUploading || subPhotos.length >= 4) return
+                if (
+                  e.dataTransfer?.types?.includes("Files") ||
+                  (e.dataTransfer?.items?.length ?? 0) > 0
+                ) {
+                  e.preventDefault()
+                  setSubPhotoDragging(true)
+                }
+              }}
+              onDragLeave={() => setSubPhotoDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setSubPhotoDragging(false)
+                if (subUploading || subPhotos.length >= 4) return
+                const dropped = extractImagesFromClipboardData(
+                  e.dataTransfer,
+                  4 - subPhotos.length
+                )
+                if (dropped.length > 0) {
+                  void uploadSubPhotoFiles(dropped)
+                }
+              }}
+              className={`space-y-2 rounded-2xl border p-3 transition outline-none focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/20 ${
+                subPhotoDragging
+                  ? "border-dashed border-blue-500 bg-blue-500/8"
+                  : ""
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex min-w-0 items-center gap-2 text-xs leading-relaxed">
+                    <Upload className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
+                      {subUploading
+                        ? t(locale, "uploadingPhotos")
+                        : `${t(locale, "attachPhotoEvidence")} (${subPhotos.length}/4, ${t(locale, "max5MbEach")})`}
+                    </span>
+                  </div>
+                  <p className="pl-6 text-[10.5px] leading-snug text-muted-foreground">
+                    {t(locale, "pastePhotoHint")}
+                  </p>
                 </div>
-                <label
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
-                    subUploading || subPhotos.length >= 4
-                      ? "pointer-events-none opacity-50"
-                      : ""
-                  }`}
-                >
-                  <ImagePlus className="size-3.5" />
-                  <span>{t(locale, "choose")}</span>
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/jpeg,image/png,image/webp"
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
                     disabled={subUploading || subPhotos.length >= 4}
-                    className="hidden"
-                    onChange={async (e) => {
-                      const files = Array.from(e.target.files ?? []).slice(
-                        0,
-                        4 - subPhotos.length
-                      )
-                      if (files.length === 0) return
-                      setSubUploading(true)
-                      try {
-                        const uploaded: string[] = []
-                        for (const file of files) {
-                          const res = await api.uploadPublicMedia(file)
-                          uploaded.push(res.url)
-                        }
-                        setSubPhotos((prev) => [...prev, ...uploaded])
-                      } catch (err) {
-                        setSubFeedback(
-                          err instanceof Error
-                            ? err.message
-                            : t(locale, "photoUploadFailed")
+                    onClick={() => void handleSubPhotoPasteClick()}
+                    title={t(locale, "pastePhotoHint")}
+                    className="h-8 gap-1.5 rounded-full px-3 text-xs font-medium shadow-xs"
+                  >
+                    <ClipboardPaste className="size-3.5" />
+                    <span>{t(locale, "pastePhoto")}</span>
+                  </Button>
+                  <label
+                    className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-medium shadow-xs transition hover:bg-muted ${
+                      subUploading || subPhotos.length >= 4
+                        ? "pointer-events-none opacity-50"
+                        : ""
+                    }`}
+                  >
+                    <ImagePlus className="size-3.5" />
+                    <span>{t(locale, "choose")}</span>
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={subUploading || subPhotos.length >= 4}
+                      className="hidden"
+                      onChange={async (e) => {
+                        const files = Array.from(e.target.files ?? []).slice(
+                          0,
+                          4 - subPhotos.length
                         )
-                      } finally {
-                        setSubUploading(false)
                         e.target.value = ""
-                      }
-                    }}
-                  />
-                </label>
+                        await uploadSubPhotoFiles(files)
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
+              {subPhotoHint && (
+                <p className="pl-6 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  {subPhotoHint}
+                </p>
+              )}
               {subPhotos.length > 0 && (
                 <div className="grid grid-cols-4 gap-2 pt-1">
                   {subPhotos.map((url, idx) => (
@@ -6222,7 +6496,11 @@ export function ExplorerPage() {
                       {st.state === "ok" && (
                         <p className="flex items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
                           <Check className="size-2.5" />
-                          <span>{t(locale, "socialReadyReels")}</span>
+                          <span>
+                            {st.linkKind === "page"
+                              ? t(locale, "socialReadyPage")
+                              : t(locale, "socialReadyReels")}
+                          </span>
                         </p>
                       )}
                     </div>
@@ -6278,12 +6556,12 @@ export function ExplorerPage() {
             </div>
           </div>
 
-          {/* Right Column: Large Interactive Pin Picker Map + GPS + Lat/Lng (shown first on mobile) */}
+          {/* Right Column: Fixed Map Pin Picker on Desktop (shown first on mobile) */}
           <div
             className={`order-first flex flex-col lg:order-last ${
               subMapExpanded
                 ? "min-h-0 flex-1 space-y-2"
-                : "space-y-2 lg:space-y-2.5"
+                : "space-y-2 lg:h-full lg:min-h-0 lg:space-y-2.5 lg:overflow-hidden"
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6414,7 +6692,7 @@ export function ExplorerPage() {
               className={`relative overflow-hidden rounded-2xl border ${
                 subMapExpanded
                   ? "min-h-0 flex-1"
-                  : "h-52.5 shrink-0 sm:h-80 lg:min-h-105 lg:flex-1"
+                  : "h-52.5 shrink-0 sm:h-80 lg:min-h-0 lg:flex-1"
               }`}
             >
               {gpsNotice && (

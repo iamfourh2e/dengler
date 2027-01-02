@@ -259,6 +259,12 @@ export function useCheckpointComments(checkpointId?: string) {
     queryKey: queryKeys.comments(checkpointId ?? ""),
     queryFn: () => api.listCheckpointComments(checkpointId!),
     enabled: Boolean(checkpointId),
+    staleTime: 0,
+    refetchInterval: 3_500,
+    refetchIntervalInBackground: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
   })
 }
 
@@ -285,10 +291,18 @@ export function useCreateCheckpointComment() {
         linkUrl,
         mediaUrls
       ),
-    onSuccess: (_data, vars) => {
-      void qc.invalidateQueries({
-        queryKey: queryKeys.comments(vars.checkpointId),
-      })
+    onSuccess: (created, vars) => {
+      const key = queryKeys.comments(vars.checkpointId)
+      if (created?.id) {
+        qc.setQueryData<
+          import("@/api/types").CheckpointComment[]
+        >(key, (prev) => {
+          const list = prev ?? []
+          if (list.some((item) => item.id === created.id)) return list
+          return [created, ...list]
+        })
+      }
+      void qc.invalidateQueries({ queryKey: key })
     },
   })
 }
@@ -314,10 +328,18 @@ export function useUpdateCheckpointComment() {
         linkUrl,
         mediaUrls,
       }),
-    onSuccess: (_data, vars) => {
-      void qc.invalidateQueries({
-        queryKey: queryKeys.comments(vars.checkpointId),
-      })
+    onSuccess: (updated, vars) => {
+      const key = queryKeys.comments(vars.checkpointId)
+      if (updated?.id) {
+        qc.setQueryData<
+          import("@/api/types").CheckpointComment[]
+        >(key, (prev) =>
+          (prev ?? []).map((item) =>
+            item.id === updated.id ? updated : item
+          )
+        )
+      }
+      void qc.invalidateQueries({ queryKey: key })
     },
   })
 }
@@ -333,9 +355,14 @@ export function useDeleteCheckpointComment() {
       commentId: string
     }) => api.deleteCheckpointComment(checkpointId, commentId),
     onSuccess: (_data, vars) => {
-      void qc.invalidateQueries({
-        queryKey: queryKeys.comments(vars.checkpointId),
-      })
+      const key = queryKeys.comments(vars.checkpointId)
+      qc.setQueryData<import("@/api/types").CheckpointComment[]>(key, (prev) =>
+        (prev ?? []).filter(
+          (item) =>
+            item.id !== vars.commentId && item.parent_id !== vars.commentId
+        )
+      )
+      void qc.invalidateQueries({ queryKey: key })
     },
   })
 }
