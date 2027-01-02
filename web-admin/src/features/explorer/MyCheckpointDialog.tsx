@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import { Crosshair, ImagePlus, MapPin, RefreshCw, X } from "lucide-react"
+import { type ClipboardEvent as ReactClipboardEvent, useEffect, useRef, useState } from "react"
+import { ClipboardPaste, Crosshair, ImagePlus, MapPin, RefreshCw, X } from "lucide-react"
 import { API_BASE } from "@/api/client"
 import {
   CATEGORIES,
@@ -18,6 +18,7 @@ import {
 } from "@/api/types"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { CambodiaMap, type MapStyleId } from "@/components/CambodiaMap"
+import { KeywordTagsInput } from "@/components/KeywordTagsInput"
 import { SignalCoveragePicker } from "@/components/SignalCoveragePicker"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -33,6 +34,11 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { getCurrentGpsPosition, getGpsErrorKey, GpsError } from "@/lib/gps"
+import {
+  extractImagesFromClipboardData,
+  prepareImageFileForUpload,
+  readImagesFromNavigatorClipboard,
+} from "@/lib/clipboard-image"
 import { t } from "@/lib/i18n"
 import {
   ACCESS_TYPE_OPTIONS,
@@ -41,6 +47,10 @@ import {
   categoryLabel,
   provinceLabel,
 } from "@/lib/labels"
+import {
+  appendKeywordsToNotes,
+  extractKeywordsFromNotes,
+} from "@/lib/place-search"
 import { inferProvinceFromCoords, isPointInCambodia } from "@/lib/osm-lookup"
 import type { UpsertUserCheckpointResult } from "@/lib/user-checkpoint-runtime"
 import {
@@ -154,6 +164,7 @@ export function MyCheckpointDialog({
   )
   const [summary, setSummary] = useState("")
   const [notes, setNotes] = useState("")
+  const [keywords, setKeywords] = useState("")
   const [accessTypes, setAccessTypes] = useState<AccessType[]>([])
   const [facilities, setFacilities] = useState<Facility[]>([])
   const [signal, setSignal] = useState<SignalCoverage>(DEFAULT_SIGNAL_COVERAGE)
@@ -171,8 +182,11 @@ export function MyCheckpointDialog({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [photoBusy, setPhotoBusy] = useState(false)
+  const [photoDragging, setPhotoDragging] = useState(false)
+  const [photoHint, setPhotoHint] = useState<string | null>(null)
   const [locating, setLocating] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const photoZoneRef = useRef<HTMLDivElement | null>(null)
 
   /* eslint-disable react-hooks/set-state-in-effect -- form fields are intentionally reset when the dialog opens or switches record */
   useEffect(() => {
@@ -196,8 +210,10 @@ export function MyCheckpointDialog({
       setCategory(currentEditing.category)
       setProvince(currentEditing.province)
       setSafetyLevel(currentEditing.safety_level ?? "SAFETY_LEVEL_CAUTION")
+      const extractedKw = extractKeywordsFromNotes(currentEditing.notes?.en ?? "")
       setSummary(currentEditing.safety_summary?.en ?? "")
-      setNotes(currentEditing.notes?.en ?? "")
+      setNotes(extractedKw.notesWithoutKeywords)
+      setKeywords(extractedKw.keywords)
       setAccessTypes(currentEditing.access_types ?? [])
       setFacilities(currentEditing.facilities ?? [])
       setSignal(currentEditing.signal_coverage ?? DEFAULT_SIGNAL_COVERAGE)
@@ -230,6 +246,7 @@ export function MyCheckpointDialog({
       setSafetyLevel("SAFETY_LEVEL_CAUTION")
       setSummary("")
       setNotes("")
+      setKeywords("")
       setAccessTypes([])
       setFacilities([])
       setSignal(DEFAULT_SIGNAL_COVERAGE)
@@ -289,6 +306,7 @@ export function MyCheckpointDialog({
   const handleAddPhotos = async (files: File[]) => {
     if (files.length === 0) return
     setError(null)
+    setPhotoHint(null)
     setPhotoBusy(true)
     try {
       const remaining = USER_CHECKPOINT_MAX_PHOTOS - photos.length
@@ -301,7 +319,8 @@ export function MyCheckpointDialog({
         (sum, p) => sum + (p.data_url ? dataUrlDecodedBytes(p.data_url) : 0),
         0
       )
-      for (const file of files.slice(0, remaining)) {
+      for (const rawFile of files.slice(0, remaining)) {
+        const file = await prepareImageFileForUpload(rawFile)
         const dataUrl = await compressImageToDataUrl(
           file,
           USER_CHECKPOINT_MAX_PHOTO_BYTES
@@ -325,6 +344,36 @@ export function MyCheckpointDialog({
       }
     } finally {
       setPhotoBusy(false)
+    }
+  }
+
+  const handlePhotoPasteEvent = (e: ReactClipboardEvent) => {
+    if (photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS) return
+    const imgs = extractImagesFromClipboardData(
+      e.clipboardData,
+      USER_CHECKPOINT_MAX_PHOTOS - photos.length
+    )
+    if (imgs.length === 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    void handleAddPhotos(imgs)
+  }
+
+  const handlePhotoPasteClick = async () => {
+    if (photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS) return
+    setPhotoHint(null)
+    try {
+      const imgs = await readImagesFromNavigatorClipboard(
+        USER_CHECKPOINT_MAX_PHOTOS - photos.length
+      )
+      if (imgs.length === 0) {
+        setPhotoHint(t(locale, "clipboardNoImage"))
+        return
+      }
+      await handleAddPhotos(imgs)
+    } catch {
+      setPhotoHint(t(locale, "clipboardUseShortcut"))
+      photoZoneRef.current?.focus()
     }
   }
 
@@ -357,7 +406,7 @@ export function MyCheckpointDialog({
           },
         ]
       : undefined
-    const notesEn = notes.trim()
+    const notesEn = appendKeywordsToNotes(notes, keywords)
     const notesKm = existingKm.notesKm.trim()
     const summaryEn = summary.trim()
     const summaryKm = existingKm.summaryKm.trim()
@@ -456,6 +505,7 @@ export function MyCheckpointDialog({
         </>
       }
     >
+      <div onPaste={handlePhotoPasteEvent} className="space-y-3">
       <Alert className="rounded-2xl border-violet-500/30 bg-violet-500/8 py-2">
         <AlertDescription className="text-[11.5px] leading-relaxed">
           {t(locale, "myCheckpointBadge")}
@@ -569,7 +619,10 @@ export function MyCheckpointDialog({
         </Select>
       </div>
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3">
+      <div
+        onPaste={handlePhotoPasteEvent}
+        className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3"
+      >
         <div className="space-y-1">
           <Label className="text-xs font-medium">
             {t(locale, "safetySummaryLabel")}
@@ -597,6 +650,13 @@ export function MyCheckpointDialog({
           />
         </div>
       </div>
+
+      <KeywordTagsInput
+        value={keywords}
+        onChange={setKeywords}
+        locale={locale}
+        disabled={saving}
+      />
 
       <div className="space-y-2 rounded-2xl border bg-muted/20 p-3">
         <Label className="flex items-center gap-1.5 text-xs font-medium">
@@ -783,7 +843,37 @@ export function MyCheckpointDialog({
         </div>
       </div>
 
-      <div className="space-y-2 rounded-2xl border p-3">
+      <div
+        ref={photoZoneRef}
+        tabIndex={0}
+        onPaste={handlePhotoPasteEvent}
+        onDragOver={(e) => {
+          if (photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS) return
+          if (
+            e.dataTransfer?.types?.includes("Files") ||
+            (e.dataTransfer?.items?.length ?? 0) > 0
+          ) {
+            e.preventDefault()
+            setPhotoDragging(true)
+          }
+        }}
+        onDragLeave={() => setPhotoDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setPhotoDragging(false)
+          if (photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS) return
+          const dropped = extractImagesFromClipboardData(
+            e.dataTransfer,
+            USER_CHECKPOINT_MAX_PHOTOS - photos.length
+          )
+          if (dropped.length > 0) {
+            void handleAddPhotos(dropped)
+          }
+        }}
+        className={`space-y-2 rounded-2xl border p-3 transition outline-none focus-visible:border-blue-500 focus-visible:ring-2 focus-visible:ring-blue-500/20 ${
+          photoDragging ? "border-dashed border-blue-500 bg-blue-500/8" : ""
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
             <Label className="text-xs font-medium">
@@ -791,39 +881,58 @@ export function MyCheckpointDialog({
               {USER_CHECKPOINT_MAX_PHOTOS})
             </Label>
             <p className="text-[10.5px] leading-snug text-muted-foreground">
-              {t(locale, "myCheckpointPhotosHint")}
+              {t(locale, "myCheckpointPhotosHint")} · {t(locale, "pastePhotoHint")}
             </p>
           </div>
-          <label
-            className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition hover:bg-muted ${
-              photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
-                ? "pointer-events-none opacity-50"
-                : ""
-            }`}
-          >
-            {photoBusy ? (
-              <RefreshCw className="size-3.5 animate-spin" />
-            ) : (
-              <ImagePlus className="size-3.5" />
-            )}
-            <span>{t(locale, "choosePhotos")}</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept="image/jpeg,image/png,image/webp"
-              disabled={
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS}
+              onClick={() => void handlePhotoPasteClick()}
+              title={t(locale, "pastePhotoHint")}
+              className="h-8 gap-1.5 rounded-full px-3 text-xs font-medium shadow-xs"
+            >
+              <ClipboardPaste className="size-3.5" />
+              <span>{t(locale, "pastePhoto")}</span>
+            </Button>
+            <label
+              className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs font-medium shadow-xs transition hover:bg-muted ${
                 photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
-              }
-              className="hidden"
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? [])
-                e.target.value = ""
-                void handleAddPhotos(files)
-              }}
-            />
-          </label>
+                  ? "pointer-events-none opacity-50"
+                  : ""
+              }`}
+            >
+              {photoBusy ? (
+                <RefreshCw className="size-3.5 animate-spin" />
+              ) : (
+                <ImagePlus className="size-3.5" />
+              )}
+              <span>{t(locale, "choosePhotos")}</span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                disabled={
+                  photoBusy || photos.length >= USER_CHECKPOINT_MAX_PHOTOS
+                }
+                className="hidden"
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? [])
+                  e.target.value = ""
+                  void handleAddPhotos(files)
+                }}
+              />
+            </label>
+          </div>
         </div>
+        {photoHint && (
+          <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+            {photoHint}
+          </p>
+        )}
         {photos.length > 0 && (
           <div className="grid grid-cols-3 gap-2">
             {photos.map((p, idx) => {
@@ -857,6 +966,7 @@ export function MyCheckpointDialog({
             })}
           </div>
         )}
+      </div>
       </div>
     </ResponsiveModal>
   )

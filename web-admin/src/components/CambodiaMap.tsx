@@ -194,10 +194,28 @@ function buildRasterBundleStyle(
   }
 }
 
+function getCheckpointLabelStyle(isLight: boolean): {
+  textColor: string
+  haloColor: string
+  haloWidth: number
+} {
+  return isLight
+    ? {
+        textColor: "#0f172a",
+        haloColor: "rgba(255, 255, 255, 0.94)",
+        haloWidth: 1.8,
+      }
+    : {
+        textColor: "#ffffff",
+        haloColor: "rgba(15, 23, 42, 0.88)",
+        haloWidth: 1.8,
+      }
+}
+
 /**
  * Applies the active basemap selection (background, raster layer visibility,
- * label halo) for the loaded style. Vector GL styles fall back to the OSM
- * raster tile layers when offline, so callers pass the effective raster style.
+ * label text color and halo) for the loaded style. Vector GL styles fall back to
+ * the OSM raster tile layers when offline, so callers pass the effective raster style.
  */
 function applyRasterStyleSelection(
   map: maplibregl.Map,
@@ -234,12 +252,14 @@ function applyRasterStyleSelection(
       )
     }
   }
-  const haloColor = isLightMapStyle(effectiveStyle)
-    ? "rgba(255, 255, 255, 0.97)"
-    : "rgba(15, 23, 42, 0.92)"
+  const { textColor, haloColor, haloWidth } = getCheckpointLabelStyle(
+    isLightMapStyle(effectiveStyle)
+  )
   for (const lblLayer of ["checkpoints-far", "checkpoints-near"]) {
     if (map.getLayer(lblLayer)) {
+      map.setPaintProperty(lblLayer, "text-color", textColor)
       map.setPaintProperty(lblLayer, "text-halo-color", haloColor)
+      map.setPaintProperty(lblLayer, "text-halo-width", haloWidth)
     }
   }
 }
@@ -299,9 +319,11 @@ function ensureOverlaySourcesAndLayers(
     })
   }
 
-  const haloColor = isLight
-    ? "rgba(255, 255, 255, 0.97)"
-    : "rgba(15, 23, 42, 0.92)"
+  const {
+    textColor: labelTextColor,
+    haloColor,
+    haloWidth,
+  } = getCheckpointLabelStyle(isLight)
 
   const layers: maplibregl.LayerSpecification[] = [
     {
@@ -472,9 +494,9 @@ function ensureOverlaySourcesAndLayers(
         "text-optional": true,
       },
       paint: {
-        "text-color": ["get", "color"],
+        "text-color": labelTextColor,
         "text-halo-color": haloColor,
-        "text-halo-width": 2.3,
+        "text-halo-width": haloWidth,
         "text-halo-blur": 0.25,
       },
     },
@@ -519,9 +541,9 @@ function ensureOverlaySourcesAndLayers(
         "text-optional": true,
       },
       paint: {
-        "text-color": ["get", "color"],
+        "text-color": labelTextColor,
         "text-halo-color": haloColor,
-        "text-halo-width": 2.3,
+        "text-halo-width": haloWidth,
         "text-halo-blur": 0.25,
       },
     },

@@ -47,6 +47,7 @@ import {
   provinceLabel,
 } from "@/lib/labels"
 import { composeNotesMetadata, parseNotesMetadata } from "@/lib/reels-audio"
+import { KeywordTagsInput } from "@/components/KeywordTagsInput"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -146,6 +147,7 @@ export function ApprovalsPage() {
   )
   const [editSummaryEn, setEditSummaryEn] = useState("")
   const [editNotesEn, setEditNotesEn] = useState("")
+  const [editKeywords, setEditKeywords] = useState("")
   const [editFacebook, setEditFacebook] = useState("")
   const [editYoutube, setEditYoutube] = useState("")
   const [editTiktok, setEditTiktok] = useState("")
@@ -177,6 +179,7 @@ export function ApprovalsPage() {
     setEditSafety(sub.payload?.safety_level ?? "SAFETY_LEVEL_CAUTION")
     setEditSummaryEn(sub.payload?.safety_summary?.en ?? "")
     setEditNotesEn(parsedMeta.cleanNotes)
+    setEditKeywords(parsedMeta.keywords ?? "")
     setEditFacebook(parsedMeta.facebook)
     setEditYoutube(parsedMeta.youtube)
     setEditTiktok(parsedMeta.tiktok)
@@ -208,6 +211,7 @@ export function ApprovalsPage() {
     if (!reviewing) return
     const mergedNotes = composeNotesMetadata({
       cleanNotes: editNotesEn,
+      keywords: editKeywords,
       facebook: editFacebook,
       youtube: editYoutube,
       tiktok: editTiktok,
@@ -241,6 +245,7 @@ export function ApprovalsPage() {
     try {
       const mergedNotes = composeNotesMetadata({
         cleanNotes: editNotesEn,
+        keywords: editKeywords,
         facebook: editFacebook,
         youtube: editYoutube,
         tiktok: editTiktok,
@@ -756,6 +761,15 @@ export function ApprovalsPage() {
                 />
               </div>
             </div>
+
+            {isCheckpointSub && (
+              <KeywordTagsInput
+                value={editKeywords}
+                onChange={setEditKeywords}
+                locale={locale}
+                disabled={!canEdit}
+              />
+            )}
 
             {isCheckpointSub && (
               <div className="space-y-2.5 rounded-2xl border bg-muted/30 p-3">

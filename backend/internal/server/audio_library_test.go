@@ -56,10 +56,10 @@ func TestListAudioHTTP(t *testing.T) {
 		t.Fatalf("decode upload: %v", err)
 	}
 
-	// 2. Also create a checkpoint with an external custom MP3 + #name fragment.
+	// 2. Also create checkpoints with an external custom MP3 + #name&start&dur fragment and a preset song.
 	_, err = cpSvc.Create(ctx, checkpoint.CreateInput{
 		Name:        domain.LocalizedText{EN: "Kirirom"},
-		Notes:       domain.LocalizedText{EN: "Cool breeze\nSong: https://cdn.example.com/romvong.mp3#name=Romvong%20Mix"},
+		Notes:       domain.LocalizedText{EN: "Cool breeze\nSong: https://cdn.example.com/romvong.mp3#name=Romvong%20Mix&start=25&dur=20"},
 		Province:    "KAMPONG_SPEU",
 		Category:    "CAMPING",
 		Location:    domain.NewGeoJSONPoint(104.05, 11.31),
@@ -69,8 +69,20 @@ func TestListAudioHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create checkpoint: %v", err)
 	}
+	_, err = cpSvc.Create(ctx, checkpoint.CreateInput{
+		Name:        domain.LocalizedText{EN: "Kep Beach"},
+		Notes:       domain.LocalizedText{EN: "Song: khmer_romvong", KM: "Song: khmer_romvong"},
+		Province:    "KEP",
+		Category:    "BEACH_ISLAND",
+		Location:    domain.NewGeoJSONPoint(104.29, 10.48),
+		SafetyLevel: "SAFE",
+		IsPublished: true,
+	})
+	if err != nil {
+		t.Fatalf("create checkpoint 2: %v", err)
+	}
 
-	// 3. Query handleListAudioHTTP and verify both tracks appear.
+	// 3. Query handleListAudioHTTP and verify tracks + usage_count + preset_usage.
 	listReq := httptest.NewRequest(http.MethodGet, "/v1/media/audio", nil)
 	listRec := httptest.NewRecorder()
 	handleListAudioHTTP(localMedia, cpSvc, subSvc).ServeHTTP(listRec, listReq)
@@ -78,7 +90,8 @@ func TestListAudioHTTP(t *testing.T) {
 		t.Fatalf("GET /v1/media/audio status = %d, body = %s", listRec.Code, listRec.Body.String())
 	}
 	var out struct {
-		Tracks []audioLibraryItem `json:"tracks"`
+		Tracks      []audioLibraryItem `json:"tracks"`
+		PresetUsage map[string]int     `json:"preset_usage"`
 	}
 	if err := json.Unmarshal(listRec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode audio list: %v", err)
@@ -87,14 +100,17 @@ func TestListAudioHTTP(t *testing.T) {
 		t.Fatalf("expected 2 tracks, got %+v", out.Tracks)
 	}
 
-	byURL := map[string]string{}
+	byURL := map[string]audioLibraryItem{}
 	for _, tr := range out.Tracks {
-		byURL[tr.URL] = tr.Title
+		byURL[tr.URL] = tr
 	}
-	if byURL[uploaded.URL] != "មន្តស្នេហ៍សៀមរាប" {
-		t.Fatalf("uploaded track title = %q, want %q", byURL[uploaded.URL], "មន្តស្នេហ៍សៀមរាប")
+	if byURL[uploaded.URL].Title != "មន្តស្នេហ៍សៀមរាប" {
+		t.Fatalf("uploaded track title = %q, want %q", byURL[uploaded.URL].Title, "មន្តស្នេហ៍សៀមរាប")
 	}
-	if byURL["https://cdn.example.com/romvong.mp3"] != "Romvong Mix" {
-		t.Fatalf("checkpoint track title = %q, want %q", byURL["https://cdn.example.com/romvong.mp3"], "Romvong Mix")
+	if got := byURL["https://cdn.example.com/romvong.mp3"]; got.Title != "Romvong Mix" || got.UsageCount != 1 {
+		t.Fatalf("checkpoint track = %+v, want title=%q usage=1", got, "Romvong Mix")
+	}
+	if out.PresetUsage["khmer_romvong"] != 1 {
+		t.Fatalf("preset_usage[khmer_romvong] = %d, want 1", out.PresetUsage["khmer_romvong"])
 	}
 }

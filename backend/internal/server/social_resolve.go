@@ -36,7 +36,7 @@ type socialResolveResult struct {
 func isAllowedSocialHost(host string) bool {
 	h := strings.ToLower(strings.TrimPrefix(host, "www."))
 	switch h {
-	case "facebook.com", "web.facebook.com", "m.facebook.com", "fb.watch",
+	case "facebook.com", "web.facebook.com", "m.facebook.com", "fb.watch", "fb.com", "m.fb.com",
 		"tiktok.com", "m.tiktok.com", "vt.tiktok.com", "vm.tiktok.com",
 		"youtube.com", "m.youtube.com", "youtu.be", "youtube-nocookie.com":
 		return true
@@ -297,6 +297,38 @@ func handleSocialResolveHTTP() http.HandlerFunc {
 			}
 
 			embedURL := buildSocialEmbedURL(finalURL)
+			if parsedFinal, fErr := url.Parse(finalURL); fErr == nil {
+				finalHost := strings.ToLower(strings.TrimPrefix(parsedFinal.Hostname(), "www."))
+				if (finalHost == "tiktok.com" || finalHost == "m.tiktok.com") &&
+					ttVideoIDRe.MatchString(parsedFinal.Path) &&
+					(imageURL == "" || title == "") {
+					oembedURL := "https://www.tiktok.com/oembed?url=" + url.QueryEscape(finalURL)
+					if oReq, oErr := http.NewRequestWithContext(r.Context(), http.MethodGet, oembedURL, nil); oErr == nil {
+						oReq.Header.Set("Accept", "application/json")
+						if oResp, oDoErr := client.Do(oReq); oDoErr == nil {
+							if oResp.StatusCode == http.StatusOK {
+								var meta struct {
+									Title        string `json:"title"`
+									AuthorName   string `json:"author_name"`
+									ThumbnailURL string `json:"thumbnail_url"`
+								}
+								if decErr := json.NewDecoder(io.LimitReader(oResp.Body, 64*1024)).Decode(&meta); decErr == nil {
+									if imageURL == "" && (strings.HasPrefix(meta.ThumbnailURL, "https://") || strings.HasPrefix(meta.ThumbnailURL, "http://")) {
+										imageURL = meta.ThumbnailURL
+									}
+									if title == "" {
+										title = strings.TrimSpace(meta.Title)
+										if title == "" && strings.TrimSpace(meta.AuthorName) != "" {
+											title = "@" + strings.TrimSpace(meta.AuthorName)
+										}
+									}
+								}
+							}
+							_ = oResp.Body.Close()
+						}
+					}
+				}
+			}
 			playable := embedURL != ""
 			reason := ""
 			if !playable {

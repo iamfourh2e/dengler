@@ -69,12 +69,27 @@ func (r *MongoRepository) List(ctx context.Context, filter ListFilter) ([]*Check
 	if filter.SafetyLevel != "" && filter.SafetyLevel != "UNSPECIFIED" {
 		q["safety.status"] = filter.SafetyLevel
 	}
-	if s := strings.TrimSpace(filter.Search); s != "" {
-		escaped := regexp.QuoteMeta(s)
-		q["$or"] = bson.A{
-			bson.M{"name.en": bson.M{"$regex": escaped, "$options": "i"}},
-			bson.M{"name.km": bson.M{"$regex": escaped, "$options": "i"}},
-			bson.M{"notes.en": bson.M{"$regex": escaped, "$options": "i"}},
+	if tokens := strings.Fields(strings.TrimSpace(filter.Search)); len(tokens) > 0 {
+		tokenConds := make(bson.A, 0, len(tokens))
+		for _, tok := range tokens {
+			escaped := regexp.QuoteMeta(tok)
+			tokenConds = append(tokenConds, bson.M{"$or": bson.A{
+				bson.M{"name.en": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"name.km": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"notes.en": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"notes.km": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"safety.summary.en": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"safety.summary.km": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"province": bson.M{"$regex": escaped, "$options": "i"}},
+				bson.M{"category": bson.M{"$regex": escaped, "$options": "i"}},
+			}})
+		}
+		if len(tokenConds) == 1 {
+			if single, ok := tokenConds[0].(bson.M); ok {
+				q["$or"] = single["$or"]
+			}
+		} else {
+			q["$and"] = tokenConds
 		}
 	}
 
@@ -187,7 +202,7 @@ func (r *MemoryRepository) List(_ context.Context, filter ListFilter) ([]*Checkp
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	search := strings.ToLower(strings.TrimSpace(filter.Search))
+	searchTokens := strings.Fields(strings.ToLower(strings.TrimSpace(filter.Search)))
 	var matched []*Checkpoint
 	for _, cp := range r.docs {
 		if cp.DeletedAt != nil {
@@ -205,10 +220,25 @@ func (r *MemoryRepository) List(_ context.Context, filter ListFilter) ([]*Checkp
 		if filter.SafetyLevel != "" && filter.SafetyLevel != "UNSPECIFIED" && cp.Safety.Status != filter.SafetyLevel {
 			continue
 		}
-		if search != "" {
-			if !strings.Contains(strings.ToLower(cp.Name.EN), search) &&
-				!strings.Contains(strings.ToLower(cp.Name.KM), search) &&
-				!strings.Contains(strings.ToLower(cp.Notes.EN), search) {
+		if len(searchTokens) > 0 {
+			haystack := strings.ToLower(strings.Join([]string{
+				cp.Name.EN,
+				cp.Name.KM,
+				cp.Notes.EN,
+				cp.Notes.KM,
+				cp.Safety.Summary.EN,
+				cp.Safety.Summary.KM,
+				cp.Province,
+				cp.Category,
+			}, " "))
+			allMatched := true
+			for _, tok := range searchTokens {
+				if !strings.Contains(haystack, tok) {
+					allMatched = false
+					break
+				}
+			}
+			if !allMatched {
 				continue
 			}
 		}

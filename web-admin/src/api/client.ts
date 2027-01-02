@@ -50,6 +50,12 @@ export interface UploadedAudioTrack {
   content_type?: string
   source_name?: string
   created_at?: string
+  usage_count?: number
+}
+
+export interface AudioLibraryResponse {
+  tracks: UploadedAudioTrack[]
+  preset_usage: Record<string, number>
 }
 
 export const API_BASE = resolveApiBase()
@@ -469,7 +475,8 @@ export const api = {
   ): Promise<CheckpointComment[]> {
     try {
       const data = await request<{ comments?: CheckpointComment[] }>(
-        `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}`
+        `/v1/checkpoint-comments/${encodeURIComponent(checkpointId)}`,
+        { cache: "no-store" }
       )
       return data.comments ?? []
     } catch {
@@ -797,15 +804,24 @@ export const api = {
     )
   },
 
-  async listUploadedAudio(): Promise<UploadedAudioTrack[]> {
+  async getAudioLibrary(): Promise<AudioLibraryResponse> {
     try {
-      const data = await request<{ tracks?: UploadedAudioTrack[] }>(
-        "/v1/media/audio"
-      )
-      return Array.isArray(data.tracks) ? data.tracks : []
+      const data = await request<{
+        tracks?: UploadedAudioTrack[]
+        preset_usage?: Record<string, number>
+      }>("/v1/media/audio")
+      return {
+        tracks: Array.isArray(data.tracks) ? data.tracks : [],
+        preset_usage: data.preset_usage ?? {},
+      }
     } catch {
-      return []
+      return { tracks: [], preset_usage: {} }
     }
+  },
+
+  async listUploadedAudio(): Promise<UploadedAudioTrack[]> {
+    const lib = await this.getAudioLibrary()
+    return lib.tracks
   },
 
   // Popular Places Vertical Feed

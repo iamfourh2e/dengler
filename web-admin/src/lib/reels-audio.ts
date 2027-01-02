@@ -1,12 +1,25 @@
 import { API_BASE } from "@/api/client"
 import type { Locale } from "@/api/types"
+import { extractKeywordsFromNotes, formatKeywordsMetadata } from "./place-search"
 import {
+  encodeSongMetadata,
   encodeSongWithTitle,
+  extractSongClipRange,
   extractSongTitle,
+  formatClipTimeSec,
+  formatSongClipBadge,
   stripSongTitleFragment,
 } from "./uploaded-audio"
 
-export { encodeSongWithTitle, extractSongTitle, stripSongTitleFragment }
+export {
+  encodeSongMetadata,
+  encodeSongWithTitle,
+  extractSongClipRange,
+  extractSongTitle,
+  formatClipTimeSec,
+  formatSongClipBadge,
+  stripSongTitleFragment,
+}
 
 export type TrailerSongPresetId =
   | "khmer_roneat"
@@ -175,18 +188,28 @@ export interface ParsedSocialAndSongNotes {
   youtube: string
   tiktok: string
   song: string
+  keywords?: string
 }
 
 export function parseNotesMetadata(raw?: string): ParsedSocialAndSongNotes {
   if (!raw) {
-    return { cleanNotes: "", facebook: "", youtube: "", tiktok: "", song: "" }
+    return {
+      cleanNotes: "",
+      facebook: "",
+      youtube: "",
+      tiktok: "",
+      song: "",
+      keywords: "",
+    }
   }
   const { song, notesWithoutSong } = extractTrailerSongFromNotes(raw)
+  const { keywords, notesWithoutKeywords } =
+    extractKeywordsFromNotes(notesWithoutSong)
   let facebook = ""
   let youtube = ""
   let tiktok = ""
   const kept: string[] = []
-  for (const line of notesWithoutSong.split(/\r?\n/)) {
+  for (const line of notesWithoutKeywords.split(/\r?\n/)) {
     const trimmed = line.trim()
     if (/^Facebook:\s*https?:\/\//i.test(trimmed)) {
       facebook = trimmed.replace(/^Facebook:\s*/i, "").trim()
@@ -204,6 +227,7 @@ export function parseNotesMetadata(raw?: string): ParsedSocialAndSongNotes {
     youtube,
     tiktok,
     song,
+    keywords,
   }
 }
 
@@ -221,6 +245,8 @@ export function composeNotesMetadata(input: ParsedSocialAndSongNotes): string {
   if (fb) lines.push(`Facebook: ${fb}`)
   if (yt) lines.push(`YouTube: ${yt}`)
   if (tt) lines.push(`TikTok: ${tt}`)
+  const kw = formatKeywordsMetadata(input.keywords)
+  if (kw) lines.push(`Keywords: ${kw}`)
   const song = input.song.trim()
   if (song && song !== "https://") lines.push(`Song: ${song}`)
   return lines.join("\n")
@@ -231,9 +257,60 @@ export class TrailerAudioPlayer {
   private ctx: AudioContext | null = null
   private timer: number | null = null
   private htmlAudio: HTMLAudioElement | null = null
+  private cleanAudioListeners: (() => void) | null = null
+  private progressTimer: number | null = null
   private step = 0
   private activeKey = ""
+  private activeMediaKey = ""
+  private clipStartSec = 0
+  private clipDurationSec = 0
   private paused = false
+  private onProgressCb: ((currentTimeSec: number) => void) | null = null
+
+  setProgressListener(cb: ((currentTimeSec: number) => void) | null): void {
+    this.onProgressCb = cb
+  }
+
+  seekTo(timeSec: number): void {
+    if (!this.htmlAudio) return
+    const clamped = Math.max(0, timeSec)
+    try {
+      this.htmlAudio.currentTime = clamped
+      this.onProgressCb?.(clamped)
+    } catch {
+      // ignore seek error before metadata ready
+    }
+  }
+
+  private getEffectiveStartSec(audio: HTMLAudioElement): number {
+    let start = this.clipStartSec
+    if (start <= 0) return 0
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      if (start >= audio.duration - 1) {
+        start = 0
+      }
+    }
+    return start
+  }
+
+  private startProgressTicker(): void {
+    if (this.progressTimer !== null) {
+      window.clearInterval(this.progressTimer)
+      this.progressTimer = null
+    }
+    this.progressTimer = window.setInterval(() => {
+      if (this.htmlAudio && !this.htmlAudio.paused) {
+        this.onProgressCb?.(this.htmlAudio.currentTime)
+      }
+    }, 80)
+  }
+
+  private stopProgressTicker(): void {
+    if (this.progressTimer !== null) {
+      window.clearInterval(this.progressTimer)
+      this.progressTimer = null
+    }
+  }
 
   play(songValue: string | undefined, muted: boolean, contextKey?: string): void {
     if (muted) {
@@ -242,26 +319,53 @@ export class TrailerAudioPlayer {
     }
     const target = (songValue ?? "").trim()
     const cleanTarget = stripSongTitleFragment(target)
+    const { startSec, durationSec } = extractSongClipRange(target)
     const resolvedTarget =
       !cleanTarget || cleanTarget === "https://" ? "khmer_roneat" : cleanTarget
-    const trackKey = contextKey
+    const clipSig = durationSec > 0 ? `@${startSec}+${durationSec}` : ""
+    const mediaKey = contextKey
       ? `${resolvedTarget}::${contextKey}`
       : resolvedTarget
+    const trackKey = `${mediaKey}${clipSig}`
+
+    // Fast in-place clip range update on the same active HTMLAudio element (no rebuffering flicker).
+    if (this.activeMediaKey === mediaKey && this.htmlAudio) {
+      const prevStart = this.clipStartSec
+      const prevDur = this.clipDurationSec
+      this.activeKey = trackKey
+      this.clipStartSec = startSec
+      this.clipDurationSec = durationSec
+
+      const audio = this.htmlAudio
+      const effectiveStart = this.getEffectiveStartSec(audio)
+      if (durationSec > 0) {
+        if (
+          startSec !== prevStart ||
+          prevDur === 0 ||
+          audio.currentTime < effectiveStart - 0.2 ||
+          audio.currentTime >= effectiveStart + durationSec
+        ) {
+          this.seekTo(effectiveStart)
+        }
+      } else if (prevDur > 0 && prevStart !== startSec) {
+        this.seekTo(0)
+      }
+
+      if (this.paused || audio.paused) {
+        this.paused = false
+        this.startProgressTicker()
+        void audio.play().catch(() => {
+          if (this.htmlAudio === audio && !this.paused) {
+            this.stopProgressTicker()
+            this.htmlAudio = null
+            this.startSynth(resolvedTarget, false)
+          }
+        })
+      }
+      return
+    }
 
     if (this.activeKey === trackKey) {
-      if (this.htmlAudio) {
-        if (this.paused || this.htmlAudio.paused) {
-          this.paused = false
-          const audio = this.htmlAudio
-          void audio.play().catch(() => {
-            if (this.htmlAudio === audio && !this.paused) {
-              this.htmlAudio = null
-              this.startSynth(resolvedTarget, false)
-            }
-          })
-        }
-        return
-      }
       if (this.timer !== null) {
         return
       }
@@ -274,6 +378,9 @@ export class TrailerAudioPlayer {
 
     this.stop()
     this.activeKey = trackKey
+    this.activeMediaKey = mediaKey
+    this.clipStartSec = startSec
+    this.clipDurationSec = durationSec
     this.paused = false
 
     const isExternalOrMedia =
@@ -288,9 +395,56 @@ export class TrailerAudioPlayer {
       const audio = new Audio(resolvedUrl)
       audio.loop = true
       audio.volume = 0.55
+
+      const seekToClipStart = () => {
+        const effectiveStart = this.getEffectiveStartSec(audio)
+        if (effectiveStart > 0) {
+          try {
+            audio.currentTime = effectiveStart
+          } catch {
+            // ignore seek error before metadata ready
+          }
+        }
+      }
+
+      const onLoadedMetadata = () => {
+        seekToClipStart()
+      }
+      const onTimeUpdate = () => {
+        const effectiveStart = this.getEffectiveStartSec(audio)
+        const dur = this.clipDurationSec
+        if (dur > 0 && audio.currentTime >= effectiveStart + dur) {
+          try {
+            audio.currentTime = effectiveStart
+          } catch {
+            // ignore seek error
+          }
+        }
+        this.onProgressCb?.(audio.currentTime)
+      }
+      const onEnded = () => {
+        seekToClipStart()
+        if (!this.paused) {
+          void audio.play().catch(() => {})
+        }
+      }
+
+      audio.addEventListener("loadedmetadata", onLoadedMetadata)
+      audio.addEventListener("timeupdate", onTimeUpdate)
+      audio.addEventListener("ended", onEnded)
+      this.cleanAudioListeners = () => {
+        audio.removeEventListener("loadedmetadata", onLoadedMetadata)
+        audio.removeEventListener("timeupdate", onTimeUpdate)
+        audio.removeEventListener("ended", onEnded)
+      }
+
       this.htmlAudio = audio
+      this.startProgressTicker()
       void audio.play().catch(() => {
         if (this.htmlAudio === audio && !this.paused) {
+          this.stopProgressTicker()
+          this.cleanAudioListeners?.()
+          this.cleanAudioListeners = null
           this.htmlAudio = null
           this.startSynth("khmer_roneat", false)
         }
@@ -304,6 +458,7 @@ export class TrailerAudioPlayer {
   pause(): void {
     if (!this.activeKey) return
     this.paused = true
+    this.stopProgressTicker()
     if (this.timer !== null) {
       window.clearInterval(this.timer)
       this.timer = null
@@ -414,12 +569,18 @@ export class TrailerAudioPlayer {
 
   stop(): void {
     this.activeKey = ""
+    this.activeMediaKey = ""
+    this.clipStartSec = 0
+    this.clipDurationSec = 0
     this.paused = false
     this.step = 0
+    this.stopProgressTicker()
     if (this.timer !== null) {
       window.clearInterval(this.timer)
       this.timer = null
     }
+    this.cleanAudioListeners?.()
+    this.cleanAudioListeners = null
     if (this.htmlAudio) {
       this.htmlAudio.pause()
       this.htmlAudio.src = ""

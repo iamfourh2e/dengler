@@ -50,6 +50,10 @@ import { SafetyBadge } from "@/components/catalog/SafetyBadge"
 import { CategoryPinIcon } from "@/components/CategoryPinIcon"
 import { Button } from "@/components/ui/button"
 import { CATEGORY_COLORS } from "@/lib/category-icons"
+import {
+  formatFacebookPageLabel,
+  isFacebookPageOrProfileUrl,
+} from "@/lib/comment-links"
 import { t } from "@/lib/i18n"
 import {
   categoryLabel as getCategoryLabel,
@@ -183,6 +187,9 @@ function parseNotesAndSocialLinks(
   const extractLinks = (text: string, collectClean: boolean) => {
     for (const line of text.split(/\r?\n/)) {
       const trimmed = line.trim()
+      if (/^Keywords\s*:/i.test(trimmed)) {
+        continue
+      }
       const match = trimmed.match(
         /^(Facebook|YouTube|TikTok)\s*:\s*(https?:\/\/\S+)/i
       )
@@ -233,16 +240,26 @@ function SocialEmbedFrame({
   locale,
 }: SocialEmbedFrameProps) {
   if (!item.embedUrl) {
+    const isFbPage =
+      item.kind === "facebook" && isFacebookPageOrProfileUrl(item.url)
     return (
       <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 bg-linear-to-br from-zinc-900 via-zinc-950 to-black p-4 text-center">
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${platformBadgeClasses(item.kind, true)}`}
         >
-          <Play className="size-3.5 fill-current" />
-          {item.label}
+          {isFbPage ? (
+            <ExternalLink className="size-3.5" />
+          ) : (
+            <Play className="size-3.5 fill-current" />
+          )}
+          {isFbPage ? t(locale, "reelPageLabel") : item.label}
         </span>
-        <p className="max-w-60 text-[11px] text-white/75">
-          {t(locale, "reelTapToWatch", { platform: item.label })}
+        <p className="max-w-64 text-[11.5px] leading-relaxed text-white/80">
+          {isFbPage
+            ? t(locale, "reelOpenPagePrompt", {
+                name: formatFacebookPageLabel(item.url),
+              })
+            : t(locale, "reelTapToWatch", { platform: item.label })}
         </p>
         <a
           href={item.url}
@@ -251,7 +268,9 @@ function SocialEmbedFrame({
           onClick={(e) => e.stopPropagation()}
           className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-zinc-900 shadow-lg transition hover:bg-white/90"
         >
-          {t(locale, "reelOpenPlatform", { platform: item.label })}
+          {isFbPage
+            ? t(locale, "reelOpenPageBtn")
+            : t(locale, "reelOpenPlatform", { platform: item.label })}
           <ExternalLink className="size-3.5" />
         </a>
       </div>
@@ -363,10 +382,15 @@ function ReelSlide({
       url,
     }))
     for (const lnk of socialLinks) {
+      const isFbPage =
+        lnk.platform === "facebook" && isFacebookPageOrProfileUrl(lnk.url)
+      if (isFbPage && photos.length > 0) {
+        continue
+      }
       list.push({
         id: `${lnk.platform}-${lnk.url}`,
         kind: lnk.platform,
-        label: lnk.label,
+        label: isFbPage ? formatFacebookPageLabel(lnk.url) : lnk.label,
         url: lnk.url,
         embedUrl: buildSocialPlayerUrl(lnk.platform, lnk.url, muted),
       })
@@ -375,7 +399,9 @@ function ReelSlide({
   }, [photos, socialLinks, muted, locale])
 
   const multiViewItems = useMemo<ReelMediaItem[]>(() => {
-    const socials = mediaItems.filter((m) => m.kind !== "photo")
+    const socials = mediaItems.filter(
+      (m) => m.kind !== "photo" && Boolean(m.embedUrl)
+    )
     if (socials.length >= 2) {
       return socials.slice(0, 4)
     }
@@ -385,15 +411,22 @@ function ReelSlide({
     return mediaItems.slice(0, 4)
   }, [mediaItems, photos.length])
 
+  const playableSocialCount = mediaItems.filter(
+    (m) => m.kind !== "photo" && Boolean(m.embedUrl)
+  ).length
   const canMultiView =
-    socialLinks.length >= 2 || (socialLinks.length >= 1 && photos.length >= 1)
+    playableSocialCount >= 2 || (playableSocialCount >= 1 && photos.length >= 1)
   const activeMediaIdx =
     mediaItems.length > 0 ? mediaIdx % mediaItems.length : 0
   const activeMedia = mediaItems[activeMediaIdx] ?? null
   const isVideoEmbedActive = Boolean(
     isActive &&
-    ((multiView && multiViewItems.some((m) => m.kind !== "photo")) ||
-      (!multiView && activeMedia && activeMedia.kind !== "photo"))
+    ((multiView &&
+      multiViewItems.some((m) => m.kind !== "photo" && Boolean(m.embedUrl))) ||
+      (!multiView &&
+        activeMedia &&
+        activeMedia.kind !== "photo" &&
+        Boolean(activeMedia.embedUrl)))
   )
 
   // Pause background MP3 immediately whenever a Facebook/TikTok/YouTube embed or Multi-View is active;
@@ -959,6 +992,27 @@ function ReelSlide({
                   </button>
                 )}
                 {socialLinks.map((lnk) => {
+                  const isFbPage =
+                    lnk.platform === "facebook" &&
+                    isFacebookPageOrProfileUrl(lnk.url)
+                  if (isFbPage) {
+                    return (
+                      <a
+                        key={`${cp.id}-${lnk.platform}-${lnk.url}`}
+                        href={lnk.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap backdrop-blur-md transition ${platformBadgeClasses(
+                          lnk.platform,
+                          false
+                        )}`}
+                      >
+                        <ExternalLink className="size-2.5" />
+                        <span>Facebook Page</span>
+                      </a>
+                    )
+                  }
                   const targetIdx = mediaItems.findIndex(
                     (m) => m.kind === lnk.platform && m.url === lnk.url
                   )

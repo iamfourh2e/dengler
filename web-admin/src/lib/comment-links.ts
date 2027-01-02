@@ -1,5 +1,5 @@
 export const URL_TOKEN_RE =
-  /((?:https?:\/\/|www\.|(?:youtube\.com|youtu\.be|facebook\.com|fb\.watch|tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com)\/)[^\s<]+)/gi
+  /((?:https?:\/\/|www\.|(?:youtube\.com|youtu\.be|facebook\.com|fb\.com|fb\.watch|tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com)\/)[^\s<]+)/gi
 
 export function normalizeExternalUrl(raw: string): string {
   const s = raw.trim()
@@ -178,6 +178,136 @@ export function canonicalizeFacebookVideoUrl(rawUrl: string): string {
   }
 }
 
+const FB_RESERVED_TOP_SEGMENTS = new Set([
+  "login",
+  "recover",
+  "checkpoint",
+  "policies",
+  "privacy",
+  "terms",
+  "help",
+  "settings",
+  "notifications",
+  "messages",
+  "marketplace",
+  "gaming",
+  "bookmarks",
+  "reg",
+  "r.php",
+  "l.php",
+  "share",
+  "watch",
+  "reel",
+  "reels",
+  "videos",
+  "stories",
+])
+
+export function isFacebookHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^www\./, "")
+  return (
+    h === "facebook.com" ||
+    h === "web.facebook.com" ||
+    h === "m.facebook.com" ||
+    h === "fb.watch" ||
+    h === "fb.com" ||
+    h === "m.fb.com"
+  )
+}
+
+export function isFacebookVideoUrl(rawUrl: string): boolean {
+  const normalized = normalizeExternalUrl(rawUrl)
+  if (!normalized) return false
+  try {
+    const u = new URL(normalized)
+    if (!isFacebookHost(u.hostname)) return false
+    const h = u.hostname.toLowerCase().replace(/^www\./, "")
+    if (h === "fb.watch") return true
+    if (/^\/([^?#]+\/videos\/\d+|reel\/\d+|reels\/\d+)/i.test(u.pathname)) {
+      return true
+    }
+    return /^\/watch\/?$/i.test(u.pathname) && /^\d+$/.test(u.searchParams.get("v") ?? "")
+  } catch {
+    return false
+  }
+}
+
+export function isFacebookShareUrl(rawUrl: string): boolean {
+  const normalized = normalizeExternalUrl(rawUrl)
+  if (!normalized) return false
+  try {
+    const u = new URL(normalized)
+    const h = u.hostname.toLowerCase().replace(/^www\./, "")
+    return h === "fb.watch" || /^\/share\//i.test(u.pathname)
+  } catch {
+    return false
+  }
+}
+
+export function isFacebookPageOrProfileUrl(rawUrl: string): boolean {
+  const normalized = normalizeExternalUrl(rawUrl)
+  if (!normalized) return false
+  if (isFacebookVideoUrl(normalized) || isFacebookShareUrl(normalized)) {
+    return false
+  }
+  try {
+    const u = new URL(normalized)
+    const h = u.hostname.toLowerCase().replace(/^www\./, "")
+    if (
+      h !== "facebook.com" &&
+      h !== "web.facebook.com" &&
+      h !== "m.facebook.com" &&
+      h !== "fb.com" &&
+      h !== "m.fb.com"
+    ) {
+      return false
+    }
+    const cleanPath = u.pathname.replace(/\/+$/, "")
+    if (!cleanPath || cleanPath === "/") return false
+    if (/^\/profile\.php$/i.test(cleanPath)) {
+      return Boolean(u.searchParams.get("id")?.trim())
+    }
+    const segments = cleanPath.split("/").filter(Boolean)
+    if (segments.length === 0) return false
+    const first = segments[0].toLowerCase()
+    if (FB_RESERVED_TOP_SEGMENTS.has(first)) return false
+    // Exclude specific post/photo detail URLs when checking whether it's a Page/Profile home link
+    if (
+      segments.some((seg) =>
+        /^(posts|permalink\.php|photo|photos)$/i.test(seg)
+      ) &&
+      segments.length >= 3
+    ) {
+      return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function formatFacebookPageLabel(rawUrl: string): string {
+  const normalized = normalizeExternalUrl(rawUrl)
+  if (!normalized) return "Facebook"
+  try {
+    const u = new URL(normalized)
+    const parts = u.pathname.split("/").filter(Boolean)
+    if (parts.length === 0) return "Facebook"
+    if (/^profile\.php$/i.test(parts[0])) {
+      return "Facebook Profile"
+    }
+    if ((parts[0] === "people" || parts[0] === "pages" || parts[0] === "pg") && parts[1]) {
+      return decodeURIComponent(parts[1]).replace(/[-+]/g, " ")
+    }
+    if (parts[0] === "groups" && parts[1]) {
+      return `Facebook · ${decodeURIComponent(parts[1])}`
+    }
+    return `@${decodeURIComponent(parts[0])}`
+  } catch {
+    return "Facebook"
+  }
+}
+
 export function extractFacebookPreview(
   raw: string
 ): { embedUrl: string | null; originalUrl: string } | null {
@@ -185,13 +315,8 @@ export function extractFacebookPreview(
   if (!normalized) return null
   try {
     const u = new URL(normalized)
-    const host = u.hostname.replace(/^(www\.|web\.|m\.)/, "").toLowerCase()
-    if (host === "facebook.com" || host === "fb.watch") {
-      const isDirectVideo =
-        host === "fb.watch" ||
-        /\/(videos|reel|reels|watch)\b/i.test(u.pathname) ||
-        u.searchParams.has("v")
-      if (isDirectVideo) {
+    if (isFacebookHost(u.hostname)) {
+      if (isFacebookVideoUrl(normalized)) {
         const canonical = canonicalizeFacebookVideoUrl(normalized)
         return {
           embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonical)}&show_text=false&width=360`,

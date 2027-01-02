@@ -16,9 +16,9 @@ export const USER_CHECKPOINT_ICON_SVG =
   '<path fill="#ffffff" d="M12 12.4a3.7 3.7 0 1 0 0-7.4 3.7 3.7 0 0 0 0 7.4zm-5.7 6.8c0-2.7 2.55-4.75 5.7-4.75s5.7 2.05 5.7 4.75c0 .95-.77 1.7-1.7 1.7H8c-.93 0-1.7-.75-1.7-1.7z"/>'
 
 export const CATEGORY_SVG_PATHS: Record<CheckpointCategory, string> = {
-  // Attraction — bold 5-point star (Apple/Google Landmark)
+  // Attraction — classic Google/Apple sightseeing camera glyph
   CHECKPOINT_CATEGORY_ATTRACTION:
-    '<path fill="#ffffff" d="M12 2.4c.42 0 .8.24.98.62l2.24 4.72 5.18.66c.88.11 1.24 1.2.6 1.81l-3.8 3.58.97 5.14c.16.88-.77 1.55-1.56 1.12L12 17.54l-4.61 2.51c-.79.43-1.72-.24-1.56-1.12l.97-5.14-3.8-3.58c-.64-.61-.28-1.7.6-1.81l5.18-.66 2.24-4.72c.18-.38.56-.62.98-.62z"/>',
+    '<path fill="#ffffff" fill-rule="evenodd" d="M9.4 4h5.2l1.4 2H19a2.5 2.5 0 0 1 2.5 2.5v9A2.5 2.5 0 0 1 19 20H5a2.5 2.5 0 0 1-2.5-2.5v-9A2.5 2.5 0 0 1 5 6h3l1.4-2zM12 8.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 1 1 0-9zM17.8 8.4a.95.95 0 1 1 0 1.9.95.95 0 1 1 0-1.9z"/><circle cx="12" cy="13" r="2.2" fill="#ffffff"/>',
 
   // Trailhead — bold twin mountain peaks with snow ridge
   CHECKPOINT_CATEGORY_TRAILHEAD:
@@ -125,7 +125,7 @@ export const CATEGORY_SVG_PATHS: Record<CheckpointCategory, string> = {
  * Vibrant, high-contrast Apple Maps (iOS 18) & Google Maps POI palette.
  */
 export const CATEGORY_COLORS: Record<CheckpointCategory, string> = {
-  CHECKPOINT_CATEGORY_ATTRACTION: "#ff2d78",
+  CHECKPOINT_CATEGORY_ATTRACTION: "#00897b",
   CHECKPOINT_CATEGORY_TRAILHEAD: "#16a34a",
   CHECKPOINT_CATEGORY_REST_STOP: "#0891b2",
   CHECKPOINT_CATEGORY_CAMPING: "#15803d",

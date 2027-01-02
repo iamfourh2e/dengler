@@ -84,3 +84,42 @@ func TestUpdateCheckpointProtojsonFieldMaskPaths(t *testing.T) {
 		t.Fatalf("unexpected signal_coverage: %+v", got.GetSignalCoverage())
 	}
 }
+
+func TestMemoryRepositorySearchTokensAndKeywords(t *testing.T) {
+	ctx := context.Background()
+	repo := NewMemoryRepository()
+	err := repo.Create(ctx, &Checkpoint{
+		ID:       "cp-archery",
+		Name:     domain.LocalizedText{EN: "Archery field", KM: "កន្លែងបាញ់ព្រួញ"},
+		Notes:    domain.LocalizedText{EN: "Equipment ready\nKeywords: bow, arrow, បាញ់ធ្នូ"},
+		Province: "SIEM_REAP",
+		Category: "ATTRACTION",
+		Location: domain.NewGeoJSONPoint(103.85, 13.36),
+		Safety: Safety{
+			Status:  "CAUTION",
+			Summary: domain.LocalizedText{EN: "Safe outdoor range for beginners"},
+		},
+		IsPublished: true,
+	})
+	if err != nil {
+		t.Fatalf("create checkpoint: %v", err)
+	}
+
+	for _, query := range []string{"archery", "បាញ់ធ្នូ", "bow beginners", "siem_reap arrow"} {
+		items, total, err := repo.List(ctx, ListFilter{Search: query})
+		if err != nil {
+			t.Fatalf("list(%q): %v", query, err)
+		}
+		if total != 1 || len(items) != 1 || items[0].ID != "cp-archery" {
+			t.Fatalf("expected 1 match for %q, got total=%d len=%d", query, total, len(items))
+		}
+	}
+
+	items, total, err := repo.List(ctx, ListFilter{Search: "waterfall"})
+	if err != nil {
+		t.Fatalf("list non-match: %v", err)
+	}
+	if total != 0 || len(items) != 0 {
+		t.Fatalf("expected 0 matches for waterfall, got %d", total)
+	}
+}

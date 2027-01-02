@@ -1,8 +1,12 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+  encodeSongMetadata,
   encodeSongWithTitle,
+  extractSongClipRange,
   extractSongTitle,
+  formatClipTimeSec,
+  formatSongClipBadge,
   formatUploadedAudioLabel,
   mergeUploadedAudioTracks,
   stripSongTitleFragment,
@@ -85,4 +89,30 @@ test("encodeSongWithTitle and extractSongTitle round-trip cleanly", () => {
   const encoded = encodeSongWithTitle("/media/sub-abc.mp3", "រាំវង់ ២០២៦")
   assert.equal(stripSongTitleFragment(encoded), "/media/sub-abc.mp3")
   assert.equal(extractSongTitle(encoded), "រាំវង់ ២០២៦")
+})
+
+test("encodeSongMetadata and extractSongClipRange handle short clip trims", () => {
+  const full = encodeSongMetadata("/media/sub-clip.mp3", {
+    title: "Kantrum Hook",
+    startSec: 42,
+    durationSec: 20,
+  })
+  assert.equal(stripSongTitleFragment(full), "/media/sub-clip.mp3")
+  assert.equal(extractSongTitle(full), "Kantrum Hook")
+  assert.deepEqual(extractSongClipRange(full), { startSec: 42, durationSec: 20 })
+  assert.equal(formatSongClipBadge(full), "0:42–1:02 (20s)")
+  assert.equal(formatClipTimeSec(95), "1:35")
+
+  // Renaming preserves clip start/duration
+  const renamed = encodeSongWithTitle(full, "New Name")
+  assert.equal(extractSongTitle(renamed), "New Name")
+  assert.deepEqual(extractSongClipRange(renamed), { startSec: 42, durationSec: 20 })
+
+  // Clip fragment without title still strips cleanly
+  const clipOnly = encodeSongMetadata("/media/sub-clip.mp3", {
+    startSec: 15,
+    durationSec: 15,
+  })
+  assert.equal(stripSongTitleFragment(clipOnly), "/media/sub-clip.mp3")
+  assert.deepEqual(extractSongClipRange(clipOnly), { startSec: 15, durationSec: 15 })
 })
